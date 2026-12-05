@@ -6,6 +6,6 @@ pydantic==2.14.4
 python-dateutil==4.0.0
 slowapi==0.1.10
 python-jose[cryptography]==3.5.0
-httpx==0.28.1
+httpx==0.29.0
 websockets==17.4
 prometheus-client==0.26.0
