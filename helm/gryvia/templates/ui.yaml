@@ -1,84 +1,7 @@
 {{- if .Values.ui.enabled }}
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: gryvia-ui
-  namespace: {{ include "gryvia.namespace" . }}
-  labels:
-    {{- include "gryvia.labels" . | nindent 4 }}
-    app: gryvia-ui
-spec:
-  replicas: {{ .Values.ui.replicas }}
-  selector:
-    matchLabels:
-      app: gryvia-ui
-  template:
-    metadata:
-      labels:
-        app: gryvia-ui
-    spec:
-      serviceAccountName: gryvia-ui
-      {{- with .Values.imagePullSecrets }}
-      imagePullSecrets:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
-      securityContext:
-        fsGroup: 101
-        seccompProfile:
-          type: RuntimeDefault
-      containers:
-      - name: ui
-        image: {{ include "gryvia.image" (dict "root" . "image" .Values.ui.image) | quote }}
-        imagePullPolicy: {{ .Values.global.imagePullPolicy }}
-        ports:
-        - containerPort: 8443
-          name: https
-        resources:
-          {{- toYaml .Values.ui.resources | nindent 10 }}
-        livenessProbe:
-          httpGet:
-            path: /
-            port: https
-            scheme: HTTPS
-          initialDelaySeconds: 10
-          periodSeconds: 10
-        readinessProbe:
-          httpGet:
-            path: /
-            port: https
-            scheme: HTTPS
-          initialDelaySeconds: 5
-          periodSeconds: 5
-        securityContext:
-          runAsNonRoot: true
-          runAsUser: 101
-          allowPrivilegeEscalation: false
-          readOnlyRootFilesystem: true
-          capabilities:
-            drop:
-            - ALL
-        volumeMounts:
-        - name: nginx-cache
-          mountPath: /var/cache/nginx
-        - name: nginx-run
-          mountPath: /var/run
-        - name: nginx-tmp
-          mountPath: /tmp
-        - name: tls
-          mountPath: /tls
-          readOnly: true
-      volumes:
-      - name: tls
-        secret:
-          secretName: {{ .Values.tls.secretName }}
-          defaultMode: 0440
-      - name: nginx-cache
-        emptyDir: {}
-      - name: nginx-run
-        emptyDir: {}
-      - name: nginx-tmp
-        emptyDir: {}
----
+{{- /* The dashboard is served by the API gateway itself (services/api-gateway/spa.py): there is no separate web
+       server. This Service keeps the name gryvia-ui and port 443 so port-forwards, NodePorts, the Ingress and the
+       Gateway API routes below keep working; it selects the gateway pods. */ -}}
 apiVersion: v1
 kind: Service
 metadata:
@@ -90,7 +13,7 @@ metadata:
 spec:
   type: {{ .Values.ui.service.type }}
   selector:
-    app: gryvia-ui
+    app: gryvia-api-gateway
   ports:
   - port: 443
     targetPort: https
@@ -99,14 +22,6 @@ spec:
     {{- if and (eq .Values.ui.service.type "NodePort") .Values.ui.service.nodePort }}
     nodePort: {{ .Values.ui.service.nodePort }}
     {{- end }}
----
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: gryvia-ui
-  namespace: {{ include "gryvia.namespace" . }}
-  labels:
-    {{- include "gryvia.labels" . | nindent 4 }}
 {{- if .Values.ui.ingress.enabled }}
 ---
 apiVersion: networking.k8s.io/v1
@@ -252,18 +167,5 @@ spec:
         kind: ConfigMap
         name: {{ .Values.ui.gateway.backendTLS.caConfigMapName | quote }}
     hostname: {{ default (printf "gryvia-ui.%s.svc" $ns) .Values.ui.gateway.backendTLS.hostname | quote }}
-{{- end }}
-{{- if and .Values.podDisruptionBudget.enabled (gt (int .Values.ui.replicas) 1) }}
----
-apiVersion: policy/v1
-kind: PodDisruptionBudget
-metadata:
-  name: gryvia-ui
-  namespace: {{ include "gryvia.namespace" . }}
-spec:
-  minAvailable: {{ .Values.podDisruptionBudget.minAvailable }}
-  selector:
-    matchLabels:
-      app: gryvia-ui
 {{- end }}
 {{- end }}

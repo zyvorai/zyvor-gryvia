@@ -56,8 +56,9 @@ Typed responses and request bodies live in `src/lib/api.ts`.
 
 ## Deployment
 
-The UI is served over HTTPS by nginx (port 8443, NodePort 32443 by default) and proxies `/api/` to the gateway.
-The certificate is self-signed and shared through the `gryvia-tls` Secret. Deploy everything with:
+The built UI is served by the API gateway itself (`services/api-gateway/spa.py`, HTTPS on 8080, behind the `gryvia-ui`
+Service on 443; NodePort 32443 in the examples). There is no separate web server or UI image. The certificate is
+self-signed and shared through the `gryvia-tls` Secret. Deploy everything with:
 
 ```bash
 ./scripts/deploy-remote.sh <host> <ssh-user>

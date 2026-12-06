@@ -63,51 +63,6 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: gryvia-web-ui-policy
-  namespace: gryvia-system
-spec:
-  podSelector:
-    matchLabels:
-      app: gryvia-ui
-  policyTypes:
-    - Ingress
-    - Egress
-  ingress:
-    # Allow ingress traffic from ingress controller namespace
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: ingress-nginx
-      ports:
-        - protocol: TCP
-          port: 80
-    # Allow traffic from within gryvia namespace
-    - from:
-        - podSelector: {}
-      ports:
-        - protocol: TCP
-          port: 80
-  egress:
-    # Allow API Gateway access
-    - to:
-        - podSelector:
-            matchLabels:
-              app: gryvia-api-gateway
-      ports:
-        - protocol: TCP
-          port: 8080
-    # Allow DNS
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: kube-system
-      ports:
-        - protocol: UDP
-          port: 53
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
   name: gryvia-api-gateway-policy
   namespace: gryvia-system
 spec:
@@ -118,12 +73,8 @@ spec:
     - Ingress
     - Egress
   ingress:
-    # Allow Web UI traffic
-    - from:
-        - podSelector:
-            matchLabels:
-              app: gryvia-ui
-      ports:
+    # The gateway serves the dashboard too: accept it from any client (ingress, Setura, NodePort)
+    - ports:
         - protocol: TCP
           port: 8080
     # Allow traffic from within gryvia namespace

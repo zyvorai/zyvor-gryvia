@@ -134,7 +134,7 @@ kubectl get crd | grep -c '\.gryvia\.io'    # 49 with this release
 ```
 
 With the default values you should see the `gryvia-gpu-operator`, `gryvia-ai-operator`, `gryvia-quota-operator`,
-`gryvia-api-gateway` and `gryvia-ui` deployments, plus the NVIDIA device plugin and DCGM exporter DaemonSets on nodes
+`gryvia-api-gateway` deployments (the gateway also serves the dashboard), plus the NVIDIA device plugin and DCGM exporter DaemonSets on nodes
 labelled `nvidia.com/gpu.present=true` (or the GPU Operator's pods with `nvidia.enabled=true`).
 
 ### 4.2 Verify GPU nodes

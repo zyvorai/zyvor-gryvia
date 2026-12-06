@@ -112,9 +112,8 @@ helm upgrade --install gryvia oci://ghcr.io/zyvorai/charts/gryvia -n gryvia-syst
   --set 'ui.ingress.annotations.nginx\.ingress\.kubernetes\.io/backend-protocol=HTTPS'
 ```
 
-The dashboard proxy talks to the gateway over HTTPS inside the cluster using the shared certificate and does
-not verify it. On shared clusters enable `--set networkPolicy.enabled=true` so only the dashboard pods can
-reach the gateway.
+The dashboard and the API are served by the same gateway process over HTTPS with the shared certificate (`gryvia-tls`).
+On shared clusters enable `--set networkPolicy.enabled=true` so the gateway pods accept only TCP 8080.
 
 ## Console branding
 

@@ -39,13 +39,11 @@ echo -e "${GREEN}✓ CLI built: cli/target/release/gryvia${NC}"
 # Build Web UI
 echo -e "\n${YELLOW}Building Web UI...${NC}"
 (cd web-ui && npm ci && npm run build)
-docker build -t ${REGISTRY}/gryvia-ui:${VERSION} -f docker/Dockerfile.ui .
-docker tag ${REGISTRY}/gryvia-ui:${VERSION} ${REGISTRY}/gryvia-ui:latest
 echo -e "${GREEN}✓ Web UI built${NC}"
 
 # Build API Gateway
 echo -e "\n${YELLOW}Building API Gateway...${NC}"
-docker build -t ${REGISTRY}/gryvia-api-gateway:${VERSION} services/api-gateway
+docker build -t ${REGISTRY}/gryvia-api-gateway:${VERSION} -f services/api-gateway/Dockerfile .
 docker tag ${REGISTRY}/gryvia-api-gateway:${VERSION} ${REGISTRY}/gryvia-api-gateway:latest
 echo -e "${GREEN}✓ API Gateway built${NC}"
 

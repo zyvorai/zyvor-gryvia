@@ -19,7 +19,6 @@ ghcr.io/zyvorai/gryvia-ai-operator:1.0.0
 ghcr.io/zyvorai/gryvia-api-gateway:1.0.0
 ghcr.io/zyvorai/gryvia-gpu-operator:1.0.0
 ghcr.io/zyvorai/gryvia-quota-operator:1.0.0
-ghcr.io/zyvorai/gryvia-ui:1.0.0
 ghcr.io/zyvorai/netra-agent:0.29.0
 ghcr.io/zyvorai/netra:0.29.0
 ghcr.io/zyvorai/zyntra:0.4.0-dev

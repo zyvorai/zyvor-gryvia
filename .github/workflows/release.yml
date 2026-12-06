@@ -48,8 +48,7 @@ jobs:
           # The eBPF collector builds the .o files itself (clang) and needs the repository root as context, as in images.yml.
           # It is the default image of the network-intelligence chart.
           - {name: ebpf-collector,   context: .,                          file: collector/Dockerfile}
-          - {name: api-gateway,      context: services/api-gateway,       file: services/api-gateway/Dockerfile}
-          - {name: ui,               context: .,                          file: docker/Dockerfile.ui}
+          - {name: api-gateway,      context: .,                          file: services/api-gateway/Dockerfile}  # also builds and serves the dashboard
           # Reference ingestion image of GryviaVectorIndex (the ai-operator's --rag-ingest-image default).
           - {name: rag-ingest,       context: examples/rag,               file: examples/rag/Dockerfile}
           # Reference GryviaAgent runtime (the ai-operator's --agent-image default).

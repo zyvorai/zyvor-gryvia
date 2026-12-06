@@ -153,7 +153,7 @@ Tainting GPU nodes and other scheduling policy are your cluster's business; Gryv
 ## Security
 
 - Change the API key, decide how tenants sign in (OIDC), and use a trusted certificate: [Authentication and TLS](../guides/AUTH_AND_TLS.md).
-- Enable `networkPolicy.enabled` on shared clusters so only the dashboard pods reach the gateway.
+- Enable `networkPolicy.enabled` on shared clusters so the gateway pods (which also serve the dashboard) accept only TCP 8080.
 - The operators and gateway run with broad RBAC on `gryvia.io` resources, nodes and pods. The eBPF collector, when you
   enable it, is a privileged, hostNetwork DaemonSet; most of its HTTP endpoints are unauthenticated. See
   [SECURITY.md](https://github.com/zyvorai/gryvia/blob/main/SECURITY.md).
@@ -167,7 +167,7 @@ kubectl -n gryvia-system get pods
 ```
 
 With defaults you should see the `gryvia-gpu-operator`, `gryvia-ai-operator`, `gryvia-quota-operator`,
-`gryvia-api-gateway` and `gryvia-ui` deployments (plus `gryvia-storage-operator` and `gryvia-network-operator` when
+`gryvia-api-gateway` deployments (the gateway also serves the dashboard behind the `gryvia-ui` Service; plus `gryvia-storage-operator` and `gryvia-network-operator` when
 enabled, and the NVIDIA operator pods with `nvidia.enabled=true`).
 
 ```bash

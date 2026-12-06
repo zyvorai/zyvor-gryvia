@@ -73,8 +73,7 @@ jobs:
           build ghcr.io/zyvorai/gryvia-gpu-operator:dev operators/gpu-operator operators/gpu-operator/Dockerfile &
           build ghcr.io/zyvorai/gryvia-ai-operator:dev operators/ai-operator operators/ai-operator/Dockerfile &
           build ghcr.io/zyvorai/gryvia-quota-operator:dev operators/quota-operator operators/quota-operator/Dockerfile &
-          build ghcr.io/zyvorai/gryvia-api-gateway:dev services/api-gateway services/api-gateway/Dockerfile &
-          build ghcr.io/zyvorai/gryvia-ui:dev . docker/Dockerfile.ui &
+          build ghcr.io/zyvorai/gryvia-api-gateway:dev . services/api-gateway/Dockerfile &
           build ghcr.io/zyvorai/gryvia-agent-runtime:dev examples/agents examples/agents/Dockerfile &
           build ghcr.io/zyvorai/zyntra:e2e ../zyntra ../zyntra/Dockerfile &
           wait

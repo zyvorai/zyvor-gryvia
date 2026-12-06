@@ -144,8 +144,9 @@ curl -k https://<dashboard>/api/llm/chat -H "Authorization: Bearer $SESSION" -H 
 The body takes `model`, `messages` (roles `system`, `user`, `assistant`), `temperature` (0 to 2), `max_tokens` and
 `stream`; other fields are refused. With `stream: true` the gateway's events are relayed as they arrive. A key the
 gateway rejects answers 400 (not 401, which would end the dashboard session); 404, 429 and 503 pass through; other
-gateway errors are 502. The route is limited to 30 requests a minute per client. The dashboard's nginx gives the chat
-routes (this one and agent chats) 300 s to answer and does not buffer their events; other `/api/` routes keep 30 s.
+gateway errors are 502. The route is limited to 30 requests a minute per client. The dashboard is served by the gateway itself, so
+there is no proxy timeout in front of the chat routes (this one and agent chats): they stream as the model answers.
+Behind an Ingress or Setura, set that proxy's read timeout high enough for them.
 
 ## Metering
 

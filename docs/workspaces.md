@@ -7,7 +7,7 @@ workspace from the browser through the api-gateway (the **workspace proxy**), th
 **Status:** unit-tested (operator: Go tests with a fake client and a stand-in HTTP server; gateway: pytest with a mock
 transport and a mock WebSocket upstream; CLI: Rust unit tests), and run end to end on a kind cluster
 (`GRYVIA_LOCAL_IMAGES=1 ./scripts/kind-demo.sh`, CPU workspaces with `quay.io/jupyter/minimal-notebook` and the
-default `codercom/code-server` image) through the dashboard's nginx and the gateway with `scripts/e2e-workspaces.py`:
+default `codercom/code-server` image) through the gateway with `scripts/e2e-workspaces.py`:
 launch link and cookie, refusal without a cookie or with a tampered token (HTTP and WebSocket), JupyterLab's page,
 scripts and API, a kernel running code over the WebSocket, the code-server workbench page and its scripts, its
 `/healthz`, and the editor's WebSocket upgrade. Also checked once by hand: `status.lastActivity` following Jupyter's
@@ -23,7 +23,7 @@ helm upgrade --install gryvia ./helm/gryvia -n gryvia-system \
 ```
 
 `publicURL` is the HTTPS address browsers use for the dashboard (the `gryvia-ui` Service or the ingress in front of
-it); the dashboard's nginx forwards `/ws/` to the gateway, including WebSockets. The chart generates the Secret
+it); the gateway serves `/ws/` itself, including WebSockets (behind an Ingress or Setura, that proxy must pass WebSocket upgrades and allow long sessions). The chart generates the Secret
 `gryvia-workspace-proxy` (key `key`) once and keeps it across upgrades; set `workspaceProxy.existingSecret` to bring
 your own (at least 32 bytes). The ai-operator reads it with `--workspace-proxy-key-file`, the gateway as
 `GRYVIA_WORKSPACE_PROXY_KEY`. The operator also takes `--workspace-public-url` and `--platform-namespace`.

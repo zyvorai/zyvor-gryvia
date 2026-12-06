@@ -450,13 +450,11 @@ apiGateway:
     limits: {cpu: 500m, memory: 512Mi}
     requests: {cpu: 200m, memory: 256Mi}
 
+# The dashboard is served by the API gateway itself (there is no separate web server and no gryvia-ui image or pods):
+# `enabled` renders the `gryvia-ui` Service (HTTPS on 443, selecting the gateway pods) and the optional Ingress or Gateway
+# API routes below. Replicas and resources are the apiGateway.* values.
 ui:
   enabled: true
-  image: {name: gryvia-ui, tag: ""}
-  replicas: 2
-  resources:
-    limits: {cpu: 200m, memory: 256Mi}
-    requests: {cpu: 100m, memory: 128Mi}
   service:
     # ClusterIP, NodePort or LoadBalancer. The dashboard is HTTPS on port 443.
     type: ClusterIP

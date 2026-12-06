@@ -66,8 +66,7 @@ if [[ "${GRYVIA_LOCAL_IMAGES:-}" == "1" ]]; then
   for spec in "gpu-operator:operators/gpu-operator:operators/gpu-operator/Dockerfile" \
               "ai-operator:operators/ai-operator:operators/ai-operator/Dockerfile" \
               "quota-operator:operators/quota-operator:operators/quota-operator/Dockerfile" \
-              "api-gateway:services/api-gateway:services/api-gateway/Dockerfile" \
-              "ui:.:docker/Dockerfile.ui"; do
+              "api-gateway:.:services/api-gateway/Dockerfile"; do
     IFS=: read -r name ctx df <<<"$spec"
     echo "Building gryvia-$name ..."
     docker build -f "$df" -t "ghcr.io/zyvorai/gryvia-$name:$TAG" "$ctx"

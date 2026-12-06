@@ -7,7 +7,7 @@
 #
 # Deploys to a single-node k3s (or any cluster the remote user can reach):
 #   1. rsync the repo to ~/.deployments/gryvia on the host
-#   2. build the gpu-operator, ai-operator, api-gateway and ui images with podman
+#   2. build the gpu-operator, ai-operator and api-gateway (which serves the dashboard) images with podman
 #      and import them into k3s's containerd
 #   3. install the CRDs, then the gryvia Helm chart (operators, API gateway, dashboard)
 #   4. deploy the API gateway and web UI (both HTTPS, self-signed certificates minted by
@@ -143,7 +143,7 @@ unauth_rejected() { local c; c="\$(curl -sk -o /dev/null -w '%{http_code}' "\$BA
 echo "Gryvia smoke test"
 check "namespace exists" kubectl get ns gryvia-system
 check "CRD gryviaaijobs.gryvia.io established" kubectl wait --for=condition=Established crd/gryviaaijobs.gryvia.io --timeout=30s
-for d in gryvia-gpu-operator gryvia-ai-operator gryvia-quota-operator gryvia-api-gateway gryvia-ui; do
+for d in gryvia-gpu-operator gryvia-ai-operator gryvia-quota-operator gryvia-api-gateway; do
   check "deployment \$d available" kubectl -n gryvia-system wait --for=condition=Available deployment/\$d --timeout=60s
 done
 check "UI serves index" curl -sfk "\$BASE/"
@@ -222,8 +222,7 @@ IMAGES=(
   "gpu-operator:operators/gpu-operator:operators/gpu-operator/Dockerfile"
   "ai-operator:operators/ai-operator:operators/ai-operator/Dockerfile"
   "quota-operator:operators/quota-operator:operators/quota-operator/Dockerfile"
-  "api-gateway:services/api-gateway:services/api-gateway/Dockerfile"
-  "ui:.:docker/Dockerfile.ui"
+  "api-gateway:.:services/api-gateway/Dockerfile"
 )
 
 if [[ "\$MODE" != "quick" ]]; then
@@ -345,7 +344,6 @@ WORKLOADS=(
   "ai-operator:gryvia-ai-operator:app.kubernetes.io/component=ai-operator"
   "quota-operator:gryvia-quota-operator:app.kubernetes.io/component=quota-operator"
   "api-gateway:gryvia-api-gateway:app=gryvia-api-gateway"
-  "ui:gryvia-ui:app=gryvia-ui"
 )
 for spec in "\${WORKLOADS[@]}"; do
   IFS=: read -r img dep sel <<<"\$spec"

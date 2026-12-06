@@ -264,7 +264,7 @@ kubectl set env deployment/gryvia-api-gateway -n gryvia-system \
 
 ### Web UI Shows "Failed to load cluster stats"
 
-Check that the API gateway pods are running and the nginx proxy is configured:
+Check that the API gateway pods are running (the gateway serves the dashboard and the API):
 ```bash
 kubectl get pods -n gryvia-system -l app=gryvia-api-gateway
 kubectl logs -n gryvia-system deployment/gryvia-api-gateway
