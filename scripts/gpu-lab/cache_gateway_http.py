@@ -1,5 +1,6 @@
 """Local authenticated non-streaming OpenAI-compatible gateway."""
 import json,hmac
+from cache_gateway_guard import Rejected
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 def handler(tokens,upstream,limiter):
     if not tokens or any(len(t)<32 for t in tokens):raise ValueError("strong tokens required")
@@ -15,12 +16,17 @@ def handler(tokens,upstream,limiter):
             if tenant is None:return self.reply(401,{"error":"unauthorized"})
             if not limiter.allow(tenant):return self.reply(429,{"error":"rate limited"})
             try:
-                n=int(self.headers.get("Content-Length","0"))
+                lengths=self.headers.get_all("Content-Length",[])
+                if len(lengths)!=1:raise ValueError()
+                n=int(lengths[0])
                 if not 0<n<=1048576 or self.headers.get("Transfer-Encoding"):raise ValueError()
-                body=json.loads(self.rfile.read(n))
+                raw=self.rfile.read(n)
+                if len(raw)!=n:raise ValueError()
+                body=json.loads(raw)
                 if not isinstance(body,dict) or not isinstance(body.get("model"),str) or not isinstance(body.get("messages"),list) or body.get("stream"):raise ValueError()
             except (ValueError,TimeoutError):return self.reply(400,{"error":"invalid request"})
             try:result=upstream(tenant,body)
+            except Rejected as exc:return self.reply(exc.status,{"error":str(exc)})
             except Exception:return self.reply(502,{"error":"upstream unavailable"})
             return self.reply(200,result)
         def log_message(self,*args):pass
