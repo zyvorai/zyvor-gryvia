@@ -19,7 +19,7 @@ class Lt:
             ("cublasLtMatmulDescDestroy",[p]),
             ("cublasLtMatrixLayoutCreate",[C.POINTER(p),i,u,u,C.c_int64]),
             ("cublasLtMatrixLayoutDestroy",[p]),
-            ("cublasLtMatmul",[p,p,p,p,p,p,p,p,p,p,p,p,p,C.c_size_t,p]),
+            ("cublasLtMatmul",[p,p,p,p,p,p,p,p,p,p,p,p,p,p,C.c_size_t,p]),
         ):
             f=getattr(self.lib,name)
             f.argtypes=args
