@@ -158,6 +158,14 @@ spec:
           value: /tls/tls.crt
         {{- end }}
         {{- end }}
+        {{- if (dig "apiGateway" "branding" "name" "" .Values.AsMap) }}
+        - name: GRYVIA_BRAND_NAME
+          value: {{ .Values.apiGateway.branding.name | quote }}
+        - name: GRYVIA_BRAND_LOGO_URL
+          value: {{ (dig "apiGateway" "branding" "logoUrl" "" .Values.AsMap) | quote }}
+        - name: GRYVIA_BRAND_SUPPORT_URL
+          value: {{ (dig "apiGateway" "branding" "supportUrl" "" .Values.AsMap) | quote }}
+        {{- end }}
         {{- if (dig "llmGateway" "enabled" nil .Values.AsMap) }}
         - name: GRYVIA_LLM_KEY_NAMESPACE
           value: {{ (dig "llmGateway" "keyNamespace" "gryvia-llm-keys" .Values.AsMap) | quote }}

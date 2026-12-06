@@ -1,6 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
+import { getProductName, setProductName } from '@/lib/brand'
 import { useState, useEffect, useCallback, type ReactNode } from 'react'
 import {
   AuthContext,
@@ -33,7 +34,11 @@ export default function AuthProvider({ children }: AuthProviderProps) {
   // Load auth config on mount
   useEffect(() => {
     fetchAuthConfig()
-      .then((config) => setAuthConfig(config))
+      .then((config) => {
+        setProductName(config.branding?.name)
+        document.title = getProductName()
+        setAuthConfig(config)
+      })
       .catch(() => {
         // If config endpoint is unreachable, default to API key only
         setAuthConfig({ oidcEnabled: false, apiKeyEnabled: true })
