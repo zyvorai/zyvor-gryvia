@@ -252,3 +252,15 @@ th.num .th-sort { justify-content: flex-end; }
   /* Table rows and list rows brighten under the pointer smoothly. */
   .list-row, tr { transition: background-color 0.2s var(--ease-apple); }
 }
+
+/* Gryvia mark and lockup (components/GryviaMark.tsx) */
+.gryvia-lockup { display: inline-flex; align-items: center; gap: 0.55rem; }
+.gryvia-wordmark { font-weight: 600; letter-spacing: -0.02em; line-height: 1; }
+.brand-mark { width: 26px; height: 26px; }
+.login-brand .gryvia-mark { width: 2.4rem; height: 2.4rem; }
+.login-brand .gryvia-wordmark { font-size: 1.4rem; color: hsl(240 6% 10%); }
+:root[data-theme='dark'] .login-brand .gryvia-wordmark { color: #f5f5f7; }
+@media (prefers-reduced-motion: no-preference) {
+  .gryvia-mark-node { transform-box: fill-box; transform-origin: center; animation: nodePulse 2.8s ease-in-out infinite; }
+  @keyframes nodePulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.35); opacity: 0.8; } }
+}

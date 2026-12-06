@@ -23,7 +23,8 @@ import {
 } from 'lucide-react'
 import { kubectlCommand, useAuth } from '@/lib/auth'
 import { LoginError, LoginField, LoginShell, type LoginAbout } from '@/components/LoginShell'
-import { ZyvorLockup, ZYVOR_URL } from '@/components/ZyvorMark'
+import { GryviaLockup } from '@/components/GryviaMark'
+import { ZYVOR_URL } from '@/components/ZyvorMark'
 import { DEFAULT_PRODUCT } from '@/lib/brand'
 
 const SAVE_KEY = 'gryvia-saved-login'
@@ -227,10 +228,9 @@ export default function Login() {
             </span>
           ) : null
         ) : (
-          <a href={ZYVOR_URL} target="_blank" rel="noopener noreferrer" className="login-brand" aria-label="zyvor.dev">
-            <ZyvorLockup />
-            <span className="login-brand-product">{DEFAULT_PRODUCT}</span>
-          </a>
+          <span className="login-brand" aria-label={DEFAULT_PRODUCT}>
+            <GryviaLockup />
+          </span>
         )
       }
       wordmark={product}

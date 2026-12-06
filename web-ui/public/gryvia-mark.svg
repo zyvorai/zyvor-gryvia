@@ -1,4 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Gryvia">
-  <rect width="64" height="64" rx="14" fill="#0071e3"/>
-  <path d="M44 24.5A14 14 0 1 0 46 32H33" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="Gryvia">
+  <defs><linearGradient id="g" x1="4" y1="4" x2="28" y2="28" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#64d2ff"/><stop offset=".55" stop-color="#0a84ff"/><stop offset="1" stop-color="#bf5af2"/></linearGradient></defs>
+  <rect width="32" height="32" rx="7" fill="#000"/>
+  <path d="M25.2 9.6A11 11 0 1 0 27 16.8H17.6" fill="none" stroke="url(#g)" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="17.6" cy="16.8" r="2.1" fill="#fff"/>
 </svg>
