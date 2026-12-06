@@ -46,7 +46,10 @@ class Blas:
             raise RuntimeError("cuBLAS closed")
         # CUDA_R_32F=0, CUDA_R_16F=2, CUDA_R_16BF=14;
         # CUBLAS_COMPUTE_32F=68, CUBLAS_GEMM_DEFAULT=-1.
-        kind={"fp32":0,"fp16":2,"bf16":14}[dtype]
+        kind={"fp32":0,"fp16":2,"bf16":14,"int8":3}[dtype]
+        integer=dtype=="int8"
+        output_kind=10 if integer else 0  # CUDA_R_32I
+        compute_kind=72 if integer else 68  # CUBLAS_COMPUTE_32I
         ptr=C.c_void_p
         i=C.c_int
         stride=C.c_longlong
@@ -58,11 +61,13 @@ class Blas:
             raise RuntimeError("cuBLAS batched GEMM unavailable") from exc
         self.call("cublasSetStream_v2",self.handle,stream)
         alpha,beta=C.c_float(1),C.c_float(0)
-        # Contiguous row-major inputs, FP32 output; strides are elements.
+        if integer:
+            alpha,beta=C.c_int32(1),C.c_int32(0)
+        # Contiguous row-major inputs; strides are elements.
         self.call("cublasGemmStridedBatchedEx",self.handle,0,0,n,m,k,
                   C.byref(alpha),ptr(b),kind,n,k*n,
                   ptr(a),kind,k,m*k,C.byref(beta),
-                  ptr(out),0,n,m*n,batch,68,-1)
+                  ptr(out),output_kind,n,m*n,batch,compute_kind,-1)
 
     def close(self):
         if self.handle:
