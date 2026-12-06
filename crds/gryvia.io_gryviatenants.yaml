@@ -51,6 +51,36 @@ spec:
                   billingContact:
                     description: BillingContact email
                     type: string
+                  commitment:
+                    description: |-
+                      Commitment is a monthly minimum spend: a month's invoice bills the usage, and the difference up to the
+                      minimum when usage is below it
+                    properties:
+                      currency:
+                        default: USD
+                        description: Currency of the minimum; it must match the currency
+                          of the tenant's usage
+                        pattern: ^[A-Z]{3}$
+                        type: string
+                      endPeriod:
+                        description: EndPeriod is the last month it applies to, YYYY-MM;
+                          empty means until removed
+                        pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+                        type: string
+                      monthlyMinimum:
+                        description: MonthlyMinimum is the least a month is billed
+                          for GPU and token usage
+                        minimum: 0
+                        type: number
+                      startPeriod:
+                        description: StartPeriod is the first UTC month the commitment
+                          applies to, YYYY-MM
+                        pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+                        type: string
+                    required:
+                    - monthlyMinimum
+                    - startPeriod
+                    type: object
                   costCenter:
                     description: CostCenter identifier
                     type: string

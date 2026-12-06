@@ -50,6 +50,16 @@ type InvoicePayment struct {
 	LiveMode bool `json:"liveMode"`
 }
 
+// InvoiceCommitment records the monthly commitment applied when an invoice was finalized, as decimal strings.
+type InvoiceCommitment struct {
+	// Minimum committed for the month.
+	Minimum string `json:"minimum"`
+	// Usage is what the ledger lines add up to.
+	Usage string `json:"usage"`
+	// Shortfall billed on top of the usage; "0.00" when usage reached the minimum.
+	Shortfall string `json:"shortfall"`
+}
+
 // GryviaInvoiceSpec is a tenant's invoice for one month. Created as Draft by the gateway's finalize call, then
 // Finalized with frozen lines; the webhook rejects any change to a non-Draft invoice other than the allowed state
 // transitions, and deleting one.
@@ -77,6 +87,9 @@ type GryviaInvoiceSpec struct {
 
 	// Subtotal is the sum of the line amounts, a decimal string.
 	Subtotal string `json:"subtotal"`
+
+	// Commitment is set when a monthly commitment applied; a shortfall is also the line "commitment-shortfall".
+	Commitment *InvoiceCommitment `json:"commitment,omitempty"`
 
 	// Jobs is the number of distinct jobs billed.
 	Jobs int32 `json:"jobs,omitempty"`
