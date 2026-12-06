@@ -20,6 +20,7 @@ def main():
         upstream=Pool({name:(row["models"],adapter(row["origin"],Path(row["token_file"]).read_text().strip())) for name,row in cfg["backends"].items()})
     else:
         upstream=adapter(cfg["origin"],Path(cfg["upstream_token_file"]).read_text().strip())
-    guarded=wrap(upstream,Capacity(cfg.get("concurrency",32),cfg.get("tenant_concurrency",4)),Metrics(),lambda t,m:m in models.get(t,()))
-    serve(tokens,guarded,Limiter(cfg.get("rate",10),cfg.get("burst",20)),args.port)
+    metrics=Metrics()
+    guarded=wrap(upstream,Capacity(cfg.get("concurrency",32),cfg.get("tenant_concurrency",4)),metrics,lambda t,m:m in models.get(t,()))
+    serve(tokens,guarded,Limiter(cfg.get("rate",10),cfg.get("burst",20)),args.port,metrics=metrics)
 if __name__=="__main__":main()
