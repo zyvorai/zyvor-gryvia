@@ -4,9 +4,9 @@
 package controllers
 
 import (
-	"math"
 	"context"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -146,10 +146,6 @@ func (r *GryviaUsageRecordReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		t := metav1.NewTime(end)
 		endPtr = &t
 	}
-	hours := billableHours(start, end, sku.Spec.BillingGranularity)
-	if hours < 0 {
-		hours = 0
-	}
 	wholeGPUs := job.Spec.TotalGPUs()
 
 	tenantName, tenant, err := r.resolveTenant(ctx, job)
@@ -163,6 +159,14 @@ func (r *GryviaUsageRecordReconciler) Reconcile(ctx context.Context, req ctrl.Re
 	skuName, skuSpec := "", (*gryviav1.GryviaGpuSkuSpec)(nil)
 	if sku != nil {
 		skuName, skuSpec = sku.Name, &sku.Spec
+	}
+	granularity := ""
+	if skuSpec != nil {
+		granularity = skuSpec.BillingGranularity
+	}
+	hours := billableHours(start, end, granularity)
+	if hours < 0 {
+		hours = 0
 	}
 	billing := job.Spec.Bill(job.Annotations, skuSpec)
 	gpuHours := hours * billing.GPUs
@@ -281,7 +285,7 @@ func (r *GryviaUsageRecordReconciler) closeOrphans(ctx context.Context, namespac
 		if rec.Spec.Final {
 			continue
 		}
-		hours := billableHours(rec.Spec.Start.Time, now, rec.Spec.BillingGranularity) // note: may need to store granularity on record
+		hours := billableHours(rec.Spec.Start.Time, now.Time, rec.Spec.BillingGranularity)
 		if hours < 0 {
 			hours = 0
 		}
