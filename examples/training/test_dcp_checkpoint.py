@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import traceback
 import unittest
 
 import torch
@@ -113,6 +114,13 @@ def worker(rank, world, phase, root, store, kind):
             Path(root, 'result-%d-%d.json' % (world, rank)).write_text(json.dumps(
                 {'found': list(found) if found else None, 'diff': diff, 'consistent': consistent,
                  'adamSteps': [float(s['step']) for s in opt.state_dict()['state'].values()]}))
+    except BaseException:
+        # Print before tearing the group down: closing it makes the other ranks fail with "Connection closed by peer",
+        # and mp.spawn reports whichever rank exits first, which hides the real error.
+        print('rank %d failed:' % rank, file=sys.stderr)
+        traceback.print_exc()
+        sys.stderr.flush()
+        raise
     finally:
         dist.destroy_process_group()
 
