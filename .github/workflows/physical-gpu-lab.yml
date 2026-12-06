@@ -2,6 +2,15 @@ name: Physical GPU lab
 on:
   workflow_dispatch:
     inputs:
+      mode:
+        description: Physical test to run
+        type: choice
+        options: [cuda, nccl]
+        default: cuda
+      resource:
+        description: NVIDIA extended resource (GPU or existing MIG profile)
+        default: nvidia.com/gpu
+        type: string
       context:
         description: Dedicated Kubernetes test context configured on runner
         required: true
@@ -23,10 +32,14 @@ jobs:
     env:
       GPU_LAB_CONTEXT: ${{ inputs.context }}
       GPU_LAB_NAMESPACE: ${{ inputs.namespace }}
+      GPU_LAB_MODE: ${{ inputs.mode }}
+      GPU_RESOURCE: ${{ inputs.resource }}
       GPU_COUNT: ${{ inputs.gpu_count }}
     steps:
       - uses: actions/checkout@v4
-      - name: Physical CUDA probe
+        with:
+          persist-credentials: false
+      - name: Physical accelerator probe
         run: bash scripts/gpu-lab/run.sh
       - uses: actions/upload-artifact@v4
         if: always()
