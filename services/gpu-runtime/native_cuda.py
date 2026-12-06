@@ -335,6 +335,20 @@ class NativeEngine:
             if op=="synchronize":
                 self.driver.synchronize()
                 return {"synchronized":True}
+            if op=="convolution":
+                from native_dnn_plan import convolution_plan
+                src,sn=self.buffers[r["src"]]
+                weights,wn=self.buffers[r["weights"]]
+                out,on=self.buffers[r["out"]]
+                if out in (src,weights):
+                    raise ValueError("separate convolution output required")
+                shape,filters=r["shape"],r["filters"]
+                stride,padding,dilation=r.get("stride",[1,1]),r.get("padding",[0,0]),r.get("dilation",[1,1])
+                groups=r.get("groups",1)
+                output=convolution_plan(shape,filters,stride,padding,dilation,groups,sn,wn,on)
+                stream=self.streams[r["stream"]] if "stream" in r else None
+                self.driver.dnn_operation("convolution",(src,weights,out,shape,filters,output,stride,padding,dilation,groups),stream)
+                return {"shape":output,"dtype":"fp32"}
             if op in ("activation","pooling"):
                 src,sn=self.buffers[r["src"]]
                 out,on=self.buffers[r["out"]]
