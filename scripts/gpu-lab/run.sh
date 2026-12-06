@@ -20,17 +20,22 @@ if [[ "$GPU_LAB_MODE" == nccl ]]; then
   [[ "$GPU_RESOURCE" == nvidia.com/gpu ]] || exit 2
 fi
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-k=(kubectl --context "$GPU_LAB_CONTEXT" -n "$GPU_LAB_NAMESPACE")
+k=(kubectl --context "$GPU_LAB_CONTEXT" -n "$GPU_LAB_NAMESPACE" --request-timeout=30s)
 name="gryvia-gpu-lab-$(date +%s)-$RANDOM"
 out="${GPU_LAB_OUTPUT:-gpu-lab-results}"
 mkdir -p "$out"
+job_created=false
+config_created=false
 cleanup() {
-  "${k[@]}" delete job "$name" --ignore-not-found --wait=false >&2 || true
-  "${k[@]}" delete configmap "$name" --ignore-not-found >&2 || true
+  local rc=0
+  if $job_created; then "${k[@]}" delete job "$name" --ignore-not-found --wait=true --timeout=25s >&2 || rc=1; fi
+  if $config_created; then "${k[@]}" delete configmap "$name" --ignore-not-found >&2 || rc=1; fi
+  return "$rc"
 }
-trap cleanup EXIT
+trap 'rc=$?; cleanup || rc=1; exit "$rc"' EXIT
 "${k[@]}" get namespace "$GPU_LAB_NAMESPACE" >/dev/null
 "${k[@]}" create configmap "$name" --from-file=probe.py="$root/${GPU_LAB_MODE}_probe.py"
+config_created=true
 python3 - "$name" "$GPU_COUNT" "$GPU_RESOURCE" "$GPU_IMAGE" "$TIMEOUT" "$GPU_LAB_MODE" <<'PY' | "${k[@]}" create -f -
 import json,sys
 name,count,resource,image,timeout,mode=sys.argv[1:]
@@ -45,8 +50,9 @@ print(json.dumps({"apiVersion":"batch/v1","kind":"Job","metadata":{"name":name},
 "volumeMounts":[{"name":"probe","mountPath":"/probe","readOnly":True}]}],
 "volumes":[{"name":"probe","configMap":{"name":name}}]}}}}))
 PY
+job_created=true
 rc=0
-"${k[@]}" wait --for=condition=complete "job/$name" --timeout="${TIMEOUT}s" || rc=1
+"${k[@]}" --request-timeout=0 wait --for=condition=complete "job/$name" --timeout="${TIMEOUT}s" || rc=1
 "${k[@]}" logs "job/$name" > "$out/${GPU_LAB_MODE}-probe.log" 2>&1 || rc=1
 "${k[@]}" get job "$name" -o json > "$out/job.json" || rc=1
 "${k[@]}" get pods -l "job-name=$name" -o json > "$out/pods.json" || rc=1
