@@ -31,10 +31,16 @@ run() { # run <bindir> [env...] : run the installer with HOME empty; prints "RC|
   local bin="$1"; shift
   : > "$TMP/calls.log"
   local out rc
-  out="$(env -i HOME="$TMP/home" PATH="$bin:/usr/bin:/bin" "$@" bash "$ROOT/scripts/install.sh" 2>&1)"; rc=$?
+  out="$(env -i HOME="$TMP/home" PATH="$bin:$TMP/sys" "$@" bash "$ROOT/scripts/install.sh" 2>&1)"; rc=$?
   printf '%s|%s' "$rc" "$out"
 }
 mkdir -p "$TMP/home"
+# The system directories minus kubectl, helm, k3s and zkube: CI runners ship a real kubectl and helm in /usr/bin.
+mkdir -p "$TMP/sys"
+for f in /usr/bin/* /bin/*; do
+  case "${f##*/}" in kubectl|helm|k3s|zkube) continue ;; esac
+  [[ -e "$TMP/sys/${f##*/}" ]] || ln -s "$f" "$TMP/sys/${f##*/}"
+done
 
 # 1. Only k3s: the installer uses `k3s kubectl`.
 B1="$TMP/b1"; fake "$B1" k3s; fake "$B1" helm

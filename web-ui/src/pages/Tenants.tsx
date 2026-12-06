@@ -9,7 +9,7 @@ import { errorMessage } from '@/lib/errors'
 import { notify } from '@/lib/notify'
 import { fieldAria } from '@/lib/forms'
 import { useIsAdmin } from '@/lib/useRole'
-import { EMPTY_TENANT_FORM, buildTenantBody, tenantErrors, toggleValue, type TenantForm, type TenantResource } from '@/lib/cloud'
+import { EMPTY_TENANT_FORM, buildCommitment, buildTenantBody, commitmentErrors, commitmentToForm, tenantErrors, toggleValue, type CommitmentForm, type TenantForm, type TenantResource } from '@/lib/cloud'
 import type { SortAccessor } from '@/lib/tableState'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { useTableState } from '@/hooks/useTableState'
@@ -36,6 +36,7 @@ export default function Tenants() {
   const queryClient = useQueryClient()
   const [creating, setCreating] = useState(false)
   const [deleting, setDeleting] = useState<string | null>(null)
+  const [committing, setCommitting] = useState<TenantResource | null>(null)
 
   const { data, isLoading, isError, error, refetch, isRefetching } = useQuery({ queryKey: ['tenants'], queryFn: api.getTenants, refetchInterval: 30000 })
   const fairshare = useQuery({ queryKey: ['fairshare', 7], queryFn: () => api.getFairshare(7), enabled: admin, refetchInterval: 60000 })
@@ -162,14 +163,28 @@ export default function Tenants() {
     { key: 'namespace', header: 'Namespace', render: (t) => <span className="mono">{t.spec?.namespace ?? '—'}</span> },
     { key: 'gpus', header: 'GPU limit', sortable: true, numeric: true, render: (t) => t.spec?.quotas?.maxGPUs ?? '—' },
     { key: 'members', header: 'Members', sortable: true, numeric: true, render: (t) => t.status?.memberCount ?? '—' },
+    {
+      key: 'commitment',
+      header: 'Monthly minimum',
+      numeric: true,
+      render: (t) => {
+        const c = t.spec?.billing?.commitment
+        return c ? `${c.monthlyMinimum.toLocaleString()} ${c.currency}` : <span className="faint">None</span>
+      },
+    },
     { key: 'skus', header: 'Allowed SKUs', render: (t) => ((t.spec?.allowedSkus ?? []).length ? t.spec?.allowedSkus?.join(', ') : <span className="faint">None</span>) },
     {
       key: 'actions',
       header: 'Actions',
       render: (t) => (
-        <button type="button" className="danger" onClick={() => setDeleting(nameOf(t))} aria-label={`Delete tenant ${nameOf(t)}`}>
-          Delete
-        </button>
+        <div className="row">
+          <button type="button" className="btn-secondary" onClick={() => setCommitting(t)} aria-label={`Set billing commitment for ${nameOf(t)}`}>
+            Commitment
+          </button>
+          <button type="button" className="danger" onClick={() => setDeleting(nameOf(t))} aria-label={`Delete tenant ${nameOf(t)}`}>
+            Delete
+          </button>
+        </div>
       ),
     },
   ]
@@ -250,6 +265,7 @@ export default function Tenants() {
         </ConfirmDialog>
       )}
       {creating && <CreateTenantModal onClose={() => setCreating(false)} />}
+      {committing && <CommitmentModal tenant={committing} onClose={() => setCommitting(null)} />}
     </>
   )
 }
@@ -339,6 +355,77 @@ function CreateTenantModal({ onClose }: { onClose: () => void }) {
           <button type="submit" className="primary" disabled={create.isPending}>
             {create.isPending ? 'Creating…' : 'Create tenant'}
           </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+function CommitmentModal({ tenant, onClose }: { tenant: TenantResource; onClose: () => void }) {
+  const queryClient = useQueryClient()
+  const uid = useId()
+  const name = tenant.metadata.name
+  const existing = tenant.spec?.billing?.commitment
+  const initial = commitmentToForm(existing)
+  const [form, setForm] = useState<CommitmentForm>(initial)
+  const [touched, setTouched] = useState(false)
+  const set = (patch: Partial<CommitmentForm>) => setForm((f) => ({ ...f, ...patch }))
+  const errors = commitmentErrors(form)
+  const done = (msg: string) => {
+    notify.success(msg)
+    queryClient.invalidateQueries({ queryKey: ['tenants'] })
+    onClose()
+  }
+  const save = useMutation({
+    mutationFn: (f: CommitmentForm) => api.setCommitment(name, buildCommitment(f)),
+    onSuccess: () => done(`Saved the commitment for ${name}`),
+    onError: (err) => notify.error('Could not save the commitment', err),
+  })
+  const clear = useMutation({
+    mutationFn: () => api.clearCommitment(name),
+    onSuccess: () => done(`Removed the commitment for ${name}`),
+    onError: (err) => notify.error('Could not remove the commitment', err),
+  })
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault()
+    setTouched(true)
+    if (Object.keys(errors).length) return
+    save.mutate(form)
+  }
+  const err = (k: keyof CommitmentForm) => (touched ? errors[k] : undefined)
+  return (
+    <Modal title={`Billing commitment · ${name}`} onClose={onClose} dirty={JSON.stringify(form) !== JSON.stringify(initial)}>
+      <form onSubmit={submit} className="stack" noValidate>
+        <p className="faint">When the month's usage is below the minimum, the invoice is topped up to it. Leave the end period blank to keep it running.</p>
+        <label className="field">
+          Monthly minimum
+          <input type="number" min={0} step="any" data-autofocus value={form.monthlyMinimum} onChange={(e) => set({ monthlyMinimum: e.target.value })} placeholder="500" {...fieldAria(`${uid}-min`, err('monthlyMinimum'), true)} />
+          {err('monthlyMinimum') && <span id={`${uid}-min-msg`} className="warning">{err('monthlyMinimum')}</span>}
+        </label>
+        <label className="field">
+          Currency
+          <input type="text" value={form.currency} onChange={(e) => set({ currency: e.target.value.toUpperCase() })} maxLength={3} autoComplete="off" spellCheck={false} {...fieldAria(`${uid}-cur`, err('currency'))} />
+          {err('currency') && <span id={`${uid}-cur-msg`} className="warning">{err('currency')}</span>}
+        </label>
+        <label className="field">
+          Starts (YYYY-MM)
+          <input type="text" value={form.startPeriod} onChange={(e) => set({ startPeriod: e.target.value })} placeholder="2026-01" autoComplete="off" {...fieldAria(`${uid}-start`, err('startPeriod'))} />
+          {err('startPeriod') && <span id={`${uid}-start-msg`} className="warning">{err('startPeriod')}</span>}
+        </label>
+        <label className="field">
+          Ends (YYYY-MM, optional)
+          <input type="text" value={form.endPeriod} onChange={(e) => set({ endPeriod: e.target.value })} placeholder="open-ended" autoComplete="off" {...fieldAria(`${uid}-end`, err('endPeriod'))} />
+          {err('endPeriod') && <span id={`${uid}-end-msg`} className="warning">{err('endPeriod')}</span>}
+        </label>
+        {(save.isError || clear.isError) && <p className="warning" role="alert">{errorMessage(save.error ?? clear.error)}</p>}
+        <div className="toolbar">
+          {existing && (
+            <button type="button" className="danger" disabled={clear.isPending} onClick={() => clear.mutate()}>
+              {clear.isPending ? 'Removing…' : 'Remove commitment'}
+            </button>
+          )}
+          <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+          <button type="submit" className="primary" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save commitment'}</button>
         </div>
       </form>
     </Modal>
