@@ -65,6 +65,14 @@ spec:
                 - vram
                 - max
                 type: string
+              billingGranularity:
+                default: hour
+                description: 'BillingGranularity controls proration: hour (default,
+                  wall-clock hours) or minute (ceil to minutes then /60).'
+                enum:
+                - hour
+                - minute
+                type: string
               currency:
                 default: USD
                 description: Currency is the ISO currency code of hourlyRate
