@@ -175,6 +175,7 @@ func Run(args []string) error {
 	gw := &Gateway{
 		Overflow:    overflow,
 		Idempotency: idempotency,
+		Latency:     NewLatencyTracker(),
 		Intent:      intent,
 		Source:      source,
 		Indexes:     source,

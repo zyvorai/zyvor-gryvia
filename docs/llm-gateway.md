@@ -23,6 +23,7 @@ It runs as `/manager llm-gateway`, a mode of the ai-operator binary (same image)
 | A real model engine behind the gateway: llama.cpp's server (CPU) with Qwen2.5-0.5B Instruct as a `GryviaInferenceService`, a chat completion with its real usage, a streamed answer with many content chunks and the usage chunk the gateway asks for, and the tokens metered under the model | The "Real model" step of `.github/workflows/e2e-ml.yml`; passed in kind CI on main ([run 36990962579](https://github.com/zyvorai/gryvia/actions/runs/36990962579), 2026-10-02: 22 streamed content chunks plus the usage chunk) |
 
 | Idempotency keys: a repeat returns the stored reply (streamed too) and is billed once, a different body is 422, a duplicate while the first runs is 409, 5xx/429 are not kept, per-namespace scoping, TTL and size bounds | `operators/ai-operator/pkg/llmgateway/idempotency_test.go` (race detector, `httptest` upstreams) |
+| Latency targets: sliding-window quantiles, a slow local model overflowing to a provider within the residency rules, fast models and thin data staying local, faster providers first and slow ones skipped, fallback to local, steering between shared replicas, tracker fed by real request timing | `operators/ai-operator/pkg/llmgateway/latency_test.go` (race detector, `httptest` stand-ins that delay their first token) |
 
 | Not verified | Why |
 | --- | --- |
@@ -314,6 +315,46 @@ llmGateway:
 - Metrics: `gryvia_llm_overflow_requests_total{tenant,model,provider,reason}` and
   `gryvia_llm_overflow_failures_total{provider}`. A changed policy restarts the pods; changed key files are read on
   the next request.
+
+## Latency targets
+
+A latency target in the overflow policy (`latencyTargets`) makes observed latency a routing input. It uses the same
+measurements as the histograms above, but read inside the gateway: Prometheus quantiles are computed outside the
+process and lag by minutes, so each replica keeps the last 256 samples (at most 2 minutes old) per local model and per
+provider model and reads a quantile from them for every request.
+
+```json
+{
+  "providers": [ ... ], "allow": [ ... ],
+  "latencyTargets": [
+    {"namespaces": ["tenant-research"], "models": ["chat"], "metric": "ttft", "percentile": 95, "maxMs": 800, "minSamples": 20}
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `namespaces` | Key namespaces the target applies to (`"*"` for any); required |
+| `models` | Local models; empty means all |
+| `metric` | `ttft` (streamed replies only, default) or `duration` (whole reply) |
+| `percentile` | 1 to 100, default 95 |
+| `maxMs` | The limit, in milliseconds |
+| `minSamples` | Recent samples needed before the target is enforced (default 20) |
+
+- **Overflow on latency.** If the local model's recent quantile is over `maxMs`, the request goes to an eligible
+  provider first (reason `latency`, so `X-Gryvia-Overflow: latency`; it can be listed in `on`). The residency rules
+  apply exactly as for the other reasons. Providers whose own observed quantile is over the target, or not better than
+  the local one, are skipped; the rest are ordered by observed quantile, unmeasured ones last. If no provider
+  answers 2xx the request is served locally. Only one target applies: the first that matches.
+- **Replica choice.** When a key's own namespace does not publish the model and several namespaces publish it as
+  shared, the replica that meets the target (or has no data yet) with the lowest quantile is used. If every replica
+  misses the target the default order stays. A model in the key's own namespace always wins.
+- **Recovery.** Samples older than 2 minutes are dropped, so a model that was diverted gets traffic again once its
+  samples age out (fewer than `minSamples` means the target is not enforced) and is re-measured.
+- Windows are per replica, in memory, and based on the gateway's own timing (so they include the network to the
+  model). The target steers new requests; it does not interrupt running ones and is not an SLA guarantee. Replicas
+  with little traffic have few samples and enforce nothing.
+- Without an overflow policy (`--overflow-policy-file`) there are no targets.
 
 ## Scale to zero
 

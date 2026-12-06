@@ -50,6 +50,8 @@ type Gateway struct {
 	// Idempotency replays the stored reply of a repeated request that carries an Idempotency-Key header; nil
 	// ignores the header.
 	Idempotency *IdempotencyStore
+	// Latency holds recent latency samples for the latency targets of the overflow policy; nil disables them.
+	Latency *LatencyTracker
 
 	wakes, touches throttle
 }
@@ -212,9 +214,9 @@ func (g *Gateway) proxy(w http.ResponseWriter, r *http.Request, k Key) {
 		WriteError(w, http.StatusServiceUnavailable, "api_error", "models are not available yet")
 		return
 	}
-	route, ok := pick(routes, k, resolved)
+	route, ok := g.pickRoute(routes, k, resolved, g.now())
 	if !ok && resolved != model {
-		route, ok = pick(routes, k, model)
+		route, ok = g.pickRoute(routes, k, model, g.now())
 		resolved = model
 	}
 	if !ok {
@@ -284,6 +286,15 @@ func (g *Gateway) proxy(w http.ResponseWriter, r *http.Request, k Key) {
 		}
 		return g.client().Do(req)
 	}
+	// The local model is up but slower than its latency target: a faster provider may answer instead.
+	if resp == nil && !burst {
+		if ps := g.latencyProviders(k.Namespace, route, g.now()); len(ps) > 0 {
+			began := g.now()
+			if pr, p, served := g.overflow(r.Context(), r.URL.Path, r.Header.Get("Accept"), body, route.Model, ps); served {
+				resp, provider, overflowed, started = pr, p, OverflowLatency, began
+			}
+		}
+	}
 	if resp == nil {
 		// Latency is measured from here, so time spent waking a scaled-to-zero model is not counted.
 		started = g.now()
@@ -347,6 +358,11 @@ func (g *Gateway) proxy(w http.ResponseWriter, r *http.Request, k Key) {
 			ttft = firstToken.Sub(started)
 		}
 		g.Meter.Latency(k.Tenant, route.Model, now.Sub(started), ttft, usage.CompletionTokens)
+		if overflowed != "" && provider.Name != "" {
+			g.Latency.Observe(providerSeries(provider.Name, route.Model), ttft, now.Sub(started), now)
+		} else if overflowed == "" && !burst {
+			g.Latency.Observe(localSeries(route.Namespace, route.Model), ttft, now.Sub(started), now)
+		}
 	}
 	if overflowed != "" {
 		g.Meter.RecordOverflow(k, route, provider, overflowed, usage.PromptTokens, usage.CompletionTokens, now)
