@@ -47,6 +47,32 @@ from its Secret:
 kubectl -n gryvia-system get secret gryvia-api-key -o jsonpath='{.data.GRYVIA_API_KEY}' | base64 -d
 ```
 
+### On a Kubeza or K3s node
+
+`scripts/install.sh` also runs on a node that has no standalone `kubectl` and no `~/.kube/config`, as on a fresh
+Kubeza or K3s install. It falls back to `k3s kubectl` or
+`zkube kubectl`, and reads `/etc/rancher/k3s/k3s.yaml` (override with `GRYVIA_K3S_KUBECONFIG`). That file is readable
+by root only, so run the installer as root and pass the variables on the command line (`sudo -E` is ignored by some
+`sudo` implementations, such as sudo-rs on recent Ubuntu):
+
+```bash
+git clone https://github.com/zyvorai/zyvor-gryvia && cd zyvor-gryvia
+sudo env GRYVIA_API_KEY="$(openssl rand -base64 24 | tr -d '=+/')" GRYVIA_NODEPORT=32443 ./scripts/install.sh
+```
+
+Helm must be installed (`helm version`); the installer stops with a message if it is not. Use your own key, not the lab
+default, and note it: the banner prints it once. Run Helm yourself with `--kubeconfig /etc/rancher/k3s/k3s.yaml` when
+you use `sudo helm`.
+
+The chart published to ghcr.io (0.1.0) predates the newer features (VRAM billing, billing commitments, console
+branding, LLM rate limits and overflow). To get them, install the chart from your checkout with
+`GRYVIA_CHART=./helm/gryvia` and the matching images with `HELM_EXTRA_ARGS="--set global.imageTag=main"`.
+
+Checked on a fresh Ubuntu 26.04 host with a pre-release Kubeza v1.0.0 build (`zkube up`; `zkube doctor --smoke` 7 of 7): this install
+brought all eight Gryvia pods to Running in about a minute, and the LLM gateway, rate limits, overflow, branding,
+commitments, invoice finalizing and VRAM billing were then exercised against it (no GPU on that host, so the GPU
+paths ran against stand-ins).
+
 ## Option 3: A fresh GPU server (k3s, drivers and Gryvia in one step)
 
 On Ubuntu 22.04/24.04 with an NVIDIA GPU, as root:

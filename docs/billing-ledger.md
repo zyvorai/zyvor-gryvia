@@ -114,6 +114,17 @@ acknowledged and ignored. Point the Stripe test-mode webhook endpoint at `https:
   external WORM storage; anyone who can write etcd directly can still rewrite history, which `verify` would detect but
   not prevent.
 
+## What was run on a cluster
+
+On a real k3s cluster (Kubeza v1.0.0, December 2026, no GPU, `GryviaAIJob` status patched to `Succeeded` so the
+quota-operator produced the usage records): turning `billing.ledger.enabled` on with `helm upgrade --reuse-values`
+backfilled the sealed records into the ledger (the chain verified, `valid: true`); finalizing before enabling it
+answered 503 "billing ledger is disabled"; a $20 November against a $100 commitment finalized to `commitment-shortfall`
+$80 with the commitment recorded on the invoice; finalizing again answered 409 "already finalized; void it first" and
+the current month 409 "has not ended"; the admission webhooks refused deleting a sealed usage record, a ledger entry or
+a finalized invoice; voiding with a reason returned the month to an estimate. With the ledger on, test objects can be
+removed only after turning it off again. Stripe was not exercised.
+
 ## Monthly commitments
 
 A tenant can commit to a minimum monthly spend; usage above it is billed at the normal rates.

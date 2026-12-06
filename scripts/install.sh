@@ -22,6 +22,9 @@
 #                     first only if the cluster has none (scripts/install-setura-gateway.sh) and creates
 #                     the gryvia-ui-ca ConfigMap Setura uses to verify the dashboard's certificate
 #   GRYVIA_GATEWAY_TLS_SECRET  kubernetes.io/tls Secret for the HTTPS listener (port ui.gateway.httpsPort, 7443)
+#   KUBECONFIG        cluster to install into. Unset on a K3s or Kubeza node, the installer uses K3s's kubeconfig
+#                     (/etc/rancher/k3s/k3s.yaml, readable by root: run it with sudo) and `k3s kubectl` or
+#                     `zkube kubectl` when there is no standalone kubectl
 #   HELM_EXTRA_ARGS   extra arguments passed to `helm upgrade --install`
 set -euo pipefail
 
@@ -29,8 +32,33 @@ NS="${GRYVIA_NAMESPACE:-gryvia-system}"
 CHART="${GRYVIA_CHART:-oci://ghcr.io/zyvorai/charts/gryvia}"
 KEY="${GRYVIA_API_KEY:-Admin@321}"
 
+# K3s and Zyvor Kubeza nodes ship kubectl inside their own binary (`k3s kubectl`, `zkube kubectl`) and no
+# standalone kubectl. Use it when there is none, so the installer runs on such a node as it is.
+if ! command -v kubectl >/dev/null 2>&1; then
+  if command -v k3s >/dev/null 2>&1; then
+    kubectl() { k3s kubectl "$@"; }
+  elif command -v zkube >/dev/null 2>&1; then
+    kubectl() { zkube kubectl "$@"; }
+  fi
+fi
+# K3s writes its admin kubeconfig to a fixed path (root and its group only, mode 0640 by default). Helm and
+# kubectl do not look there by themselves, so use it when nothing else says which cluster to talk to.
+K3S_KUBECONFIG="${GRYVIA_K3S_KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}"
+if [[ -z "${KUBECONFIG:-}" && ! -f "$HOME/.kube/config" && -f "$K3S_KUBECONFIG" ]]; then
+  if [[ -r "$K3S_KUBECONFIG" ]]; then
+    export KUBECONFIG="$K3S_KUBECONFIG"
+  else
+    echo "found $K3S_KUBECONFIG but cannot read it: run the installer as root (sudo env GRYVIA_API_KEY=... ./scripts/install.sh) or point KUBECONFIG at a readable copy" >&2
+    exit 1
+  fi
+fi
+
 for tool in kubectl helm; do
-  command -v "$tool" >/dev/null 2>&1 || { echo "$tool is required but not installed" >&2; exit 1; }
+  if [[ "$tool" == kubectl ]]; then
+    type -t kubectl >/dev/null 2>&1 || { echo "kubectl is required but not installed (on a K3s or Kubeza node the installer uses \`k3s kubectl\` or \`zkube kubectl\`)" >&2; exit 1; }
+  else
+    command -v "$tool" >/dev/null 2>&1 || { echo "$tool is required but not installed" >&2; exit 1; }
+  fi
 done
 kubectl version --request-timeout=10s >/dev/null 2>&1 || { echo "cannot reach a cluster with kubectl (current context: $(kubectl config current-context 2>&1))" >&2; exit 1; }
 

@@ -85,7 +85,10 @@ ConfigMap, `devicePlugin.config.name`). See `examples/nvidia/mps-policy.yaml`.
 - A pod still requests `nvidia.com/gpu: 1`, which is metered as a whole GPU. To bill the share, annotate the job with
   `gryvia.io/gpu-share` (for example `"0.25"` with 4 replicas); nothing derives it from the policy.
 - Removing the policy does not remove node labels, as with the other strategies.
-- Not run on a GPU node: the controller is tested against a fake API server.
+- Not run on a GPU node: the controller is tested against a fake API server. It was also started on a real k3s
+  cluster with no GPU (`gpuOperator.gpuSharing` on): the policy was reconciled and reported Ready=False
+  `NoMatchingNodes`, which is the right answer without GPU nodes. The device-plugin ConfigMap, the node label and a
+  real MPS daemon were not exercised.
 
 ## Fabric Manager
 

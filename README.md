@@ -148,6 +148,9 @@ helm install gryvia oci://ghcr.io/zyvorai/charts/gryvia \
   --set auth.apiKey='a-long-random-secret'
 ```
 
+On a Kubeza or K3s node without `kubectl`, run `sudo env GRYVIA_API_KEY=... ./scripts/install.sh` instead; it finds
+the K3s kubeconfig itself ([details](website/docs/getting-started/quickstart.md#on-a-kubeza-or-k3s-node)).
+
 The chart installs the CRDs, the GPU, AI workload and quota operators, the API gateway and the dashboard; the storage
 and network operators are off by default, and network intelligence is a separate chart. Then submit work with the CLI
 or `kubectl`:
