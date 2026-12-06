@@ -202,12 +202,12 @@ class Driver:
             self.synchronize()
         else:
             self.stream_sync(stream)
-    def lt_matmul(self,a,b,out,m,n,k,dtype,stream=None):
+    def lt_matmul(self,a,b,out,m,n,k,dtype,stream=None,epilogue="default",bias=None):
         from native_lt import Lt
         self.current()
         if self.lt is None:
             self.lt=Lt()
-        self.lt.matmul(a,b,out,m,n,k,dtype,stream)
+        self.lt.matmul(a,b,out,m,n,k,dtype,stream,epilogue,bias)
         if stream is None:
             self.synchronize()
         else:
@@ -425,7 +425,21 @@ class NativeEngine:
                 if out in (a,b) or an<m*k*width or bn<k*n*width or on<m*n*4:
                     raise ValueError("invalid Lt matrix buffers")
                 stream=self.streams[r["stream"]] if "stream" in r else None
-                self.driver.lt_matmul(a,b,out,m,n,k,dtype,stream)
+                epilogue=r.get("epilogue","default")
+                if epilogue not in ("default","relu","gelu","bias","relu_bias","gelu_bias"):
+                    raise ValueError("invalid Lt epilogue")
+                needs_bias=epilogue in ("bias","relu_bias","gelu_bias")
+                if needs_bias!=("bias" in r):
+                    raise ValueError("invalid Lt bias argument")
+                bias=None
+                if needs_bias:
+                    bias,bias_size=self.buffers[r["bias"]]
+                    if bias==out or bias_size<n*4:
+                        raise ValueError("invalid Lt bias buffer")
+                if epilogue=="default":
+                    self.driver.lt_matmul(a,b,out,m,n,k,dtype,stream)
+                else:
+                    self.driver.lt_matmul(a,b,out,m,n,k,dtype,stream,epilogue,bias)
                 return {"shape":[m,n],"dtype":"fp32"}
             if op=="matmul":
                 m,n,k=(r[x] for x in ("m","n","k"))
