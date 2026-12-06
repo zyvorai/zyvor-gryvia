@@ -17,6 +17,14 @@ const (
 	BillingBasisMax = "max"
 )
 
+// Billing granularity of a SKU.
+const (
+	// BillingGranularityHour bills in whole hours (default, wall-clock hours).
+	BillingGranularityHour = "hour"
+	// BillingGranularityMinute prorates to the minute (ceil duration to minutes / 60).
+	BillingGranularityMinute = "minute"
+)
+
 // GryviaGpuSkuSpec defines one entry of the provider's GPU price catalog.
 // +kubebuilder:validation:XValidation:rule="!has(self.billingBasis) || self.billingBasis == 'share' || has(self.memoryGiB)",message="billingBasis vram or max needs memoryGiB"
 type GryviaGpuSkuSpec struct {
@@ -54,6 +62,11 @@ type GryviaGpuSkuSpec struct {
 	// vram and max need memoryGiB.
 	// +kubebuilder:validation:Enum=share;vram;max
 	BillingBasis string `json:"billingBasis,omitempty"`
+
+	// BillingGranularity controls proration: hour (default, wall-clock hours) or minute (ceil to minutes then /60).
+	// +kubebuilder:validation:Enum=hour;minute
+	// +kubebuilder:default=hour
+	BillingGranularity string `json:"billingGranularity,omitempty"`
 
 	// Description is shown in the catalog
 	Description string `json:"description,omitempty"`
