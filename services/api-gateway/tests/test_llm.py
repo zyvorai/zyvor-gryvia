@@ -228,3 +228,24 @@ def test_chat_validation(fake_k8s):
                 {**MSG, "messages": [{"role": "tool", "content": "x"}]}):
         assert c.post("/api/llm/chat", headers={"X-LLM-Key": KEY}, json=bad).status_code == 422, bad
     assert calls == []
+
+
+def test_overflow_provider_costs_are_for_administrators_only(fake_k8s):
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:00:00Z")
+    seed_tokens(fake_k8s, "local", "tenant-alpha", "chat", today, 100, 50, 1.0)
+    seed_tokens(fake_k8s, "remote", "tenant-alpha", "chat", today, 10, 5, 0.4)
+    fake_k8s.store[("gryviausagerecords", "tenant-alpha", "remote")]["spec"].update(
+        {"provider": "partner-eu", "providerCost": 0.25})
+
+    admin = client(fake_k8s, FakeCore()).get("/api/llm/usage?groupBy=provider").json()
+    assert admin["items"] == [
+        {"provider": "local", "inputTokens": 100, "outputTokens": 50, "cost": 1.0},
+        {"provider": "partner-eu", "inputTokens": 10, "outputTokens": 5, "cost": 0.4,
+         "overflowCost": 0.4, "providerCost": 0.25}]
+    assert (admin["total"]["cost"], admin["total"]["overflowCost"], admin["total"]["providerCost"]) == (1.4, 0.4, 0.25)
+
+    tenant = client(fake_k8s, FakeCore(), role="tenant", tenants=["alpha"])
+    r = tenant.get("/api/llm/usage")
+    assert r.json()["total"] == {"inputTokens": 110, "outputTokens": 55, "cost": 1.4}
+    assert "partner-eu" not in r.text
+    assert tenant.get("/api/llm/usage?groupBy=provider").status_code == 403

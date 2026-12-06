@@ -71,6 +71,13 @@ type GryviaUsageRecordSpec struct {
 
 	// OutputTokens is the completion tokens of a tokens record
 	OutputTokens int64 `json:"outputTokens,omitempty"`
+
+	// Provider is the LLM gateway overflow provider that served a tokens record; empty for local models
+	Provider string `json:"provider,omitempty"`
+
+	// ProviderCost is what that provider charges for the record's tokens, in the record's currency; cost stays
+	// what the tenant is billed
+	ProviderCost float64 `json:"providerCost,omitempty"`
 }
 
 //+kubebuilder:object:root=true
