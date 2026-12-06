@@ -61,6 +61,14 @@ def validate(ordinal=0, mixed=False, int8=False, dnn=False, lt=False):
             if lt:
                 call("lt_matmul",a=x,b=y,out=z,m=2,n=2,k=2,dtype=dtype,stream=s)
                 check("lt_"+dtype,struct.unpack("<4f",read(z,16)),[19,22,43,50])
+        if lt:
+            x=alloc(struct.pack("<4f",1,2,3,4))
+            y=alloc(struct.pack("<4f",5,6,7,8))
+            z=alloc(bytes(16))
+            bias=alloc(struct.pack("<2f",-20,1))
+            for mode,expected in (("bias",[-1,23,23,51]),("relu_bias",[0,23,23,51])):
+                call("lt_matmul",a=x,b=y,out=z,m=2,n=2,k=2,epilogue=mode,bias=bias,stream=s)
+                check("lt_"+mode,struct.unpack("<4f",read(z,16)),expected)
         if int8:
             x=alloc(bytes([1]*16)); y=alloc(bytes([2]*16)); z=alloc(bytes(64))
             call("gemm_batched",a=x,b=y,out=z,m=4,n=4,k=4,batch=1,dtype="int8",stream=s)
