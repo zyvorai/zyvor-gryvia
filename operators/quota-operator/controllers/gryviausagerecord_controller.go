@@ -4,6 +4,7 @@
 package controllers
 
 import (
+	"math"
 	"context"
 	"fmt"
 	"strconv"
@@ -145,7 +146,7 @@ func (r *GryviaUsageRecordReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		t := metav1.NewTime(end)
 		endPtr = &t
 	}
-	hours := end.Sub(start).Hours()
+	hours := billableHours(start, end, sku.Spec.BillingGranularity)
 	if hours < 0 {
 		hours = 0
 	}
@@ -280,7 +281,7 @@ func (r *GryviaUsageRecordReconciler) closeOrphans(ctx context.Context, namespac
 		if rec.Spec.Final {
 			continue
 		}
-		hours := now.Sub(rec.Spec.Start.Time).Hours()
+		hours := billableHours(rec.Spec.Start.Time, now, rec.Spec.BillingGranularity) // note: may need to store granularity on record
 		if hours < 0 {
 			hours = 0
 		}
@@ -379,4 +380,17 @@ func (r *GryviaUsageRecordReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Named("gryviausagerecord").
 		For(&gryviav1.GryviaAIJob{}).
 		Complete(r)
+}
+
+// billableHours returns wall-clock hours, optionally prorated to the minute when the SKU requests it.
+func billableHours(start, end time.Time, granularity string) float64 {
+	d := end.Sub(start)
+	if d < 0 {
+		return 0
+	}
+	if granularity == gryviav1.BillingGranularityMinute {
+		mins := math.Ceil(d.Minutes())
+		return mins / 60.0
+	}
+	return d.Hours()
 }
