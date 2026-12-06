@@ -30,6 +30,7 @@ class Driver:
         self.bind("cuEventSynchronize",[C.c_void_p])
         self.bind("cuEventElapsedTime",[C.POINTER(C.c_float),C.c_void_p,C.c_void_p])
         self.module=None
+        self.blas=None
         self.call("cuInit",0)
         device=C.c_int()
         self.call("cuDeviceGet",C.byref(device),ordinal)
@@ -83,6 +84,16 @@ class Driver:
             self.call("cuCtxSynchronize")
         else:
             self.call("cuStreamSynchronize",stream)
+    def matmul(self,a,b,out,m,n,k,stream=None):
+        from native_blas import Blas
+        self.current()
+        if self.blas is None:
+            self.blas=Blas()
+        self.blas.matmul(a,b,out,m,n,k,stream)
+        if stream is None:
+            self.synchronize()
+        else:
+            self.stream_sync(stream)
     def stream_create(self):
         self.current()
         stream=C.c_void_p()
@@ -119,6 +130,10 @@ class Driver:
     def close(self):
         if self.ctx:
             self.current()
+            if self.blas is not None:
+                self.synchronize()
+                self.blas.close()
+                self.blas=None
             self.call("cuCtxDestroy_v2",self.ctx)
             self.ctx=None
 
@@ -194,6 +209,18 @@ class NativeEngine:
             if op=="synchronize":
                 self.driver.synchronize()
                 return {"synchronized":True}
+            if op=="matmul":
+                m,n,k=(r[x] for x in ("m","n","k"))
+                if any(type(x) is not int or not 1<=x<=4096 for x in (m,n,k)) or m*n*k>134217728:
+                    raise ValueError("matrix operation too large")
+                a,an=self.buffers[r["a"]]
+                b,bn=self.buffers[r["b"]]
+                out,on=self.buffers[r["out"]]
+                if out in (a,b) or an<m*k*4 or bn<k*n*4 or on<m*n*4:
+                    raise ValueError("invalid matrix buffers")
+                stream=self.streams[r["stream"]] if "stream" in r else None
+                self.driver.matmul(a,b,out,m,n,k,stream)
+                return {"shape":[m,n]}
             if op=="vector_add":
                 n=r["count"]
                 if type(n) is not int or not 1<=n<=16777216:
