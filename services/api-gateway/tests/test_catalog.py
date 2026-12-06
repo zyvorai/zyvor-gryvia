@@ -72,6 +72,24 @@ def test_admin_create_update_delete(make_client, fake_k8s):
     assert c.delete("/api/skus/l40-1x").status_code == 404
 
 
+def test_put_keeps_the_fields_it_omits(make_client, fake_k8s):
+    c = make_client("catalog")
+    body = {"name": "h100-a", "gpuType": "H100", "hourlyRate": 8, "spotDiscount": 60, "description": "prod",
+            "currency": "EUR", "gpusPerUnit": 8, "enabled": False}
+    assert c.post("/api/skus", json=body).status_code == 201
+    r = c.put("/api/skus/h100-a", json={"gpuType": "H100", "hourlyRate": 9})
+    assert r.status_code == 200
+    spec = fake_k8s.store[("gryviagpuskus", None, "h100-a")]["spec"]
+    assert (spec["hourlyRate"], spec["spotDiscount"], spec["description"]) == (9, 60, "prod")
+    assert (spec["currency"], spec["gpusPerUnit"], spec["enabled"]) == ("EUR", 8, False)
+    # A field that is sent still changes, including back to its default.
+    c.put("/api/skus/h100-a", json={"gpuType": "H100", "hourlyRate": 9, "spotDiscount": 0, "description": ""})
+    spec = fake_k8s.store[("gryviagpuskus", None, "h100-a")]["spec"]
+    assert spec["spotDiscount"] == 0 and spec["description"] == ""
+    # gpuType and hourlyRate stay required: an incomplete body is rejected.
+    assert c.put("/api/skus/h100-a", json={"spotDiscount": 10}).status_code == 422
+
+
 @pytest.mark.parametrize("body", [
     {"name": "x", "gpuType": "L40", "hourlyRate": -1},
     {"name": "Bad_Name", "gpuType": "L40", "hourlyRate": 1},

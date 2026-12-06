@@ -39,10 +39,15 @@ class SkuFields(BaseModel):
             raise ValueError("billingBasis vram or max needs memoryGiB")
         return self
 
-    def to_spec(self) -> Dict[str, Any]:
+    def to_spec(self, partial: bool = False) -> Dict[str, Any]:
         spec = self.model_dump()
-        # Left out of the request: keep what the SKU has (the PUT is a merge patch). Sent as null: remove it.
-        for name in ("memoryGiB", "billingBasis"):
+        # memoryGiB and billingBasis left out of the request: keep what the SKU has. Sent as null: remove it.
+        names = ["memoryGiB", "billingBasis"]
+        if partial:
+            # An update (PUT) is a merge patch: every field the body leaves out keeps its stored value instead of
+            # taking the model default (which used to reset spotDiscount, description, ... on any partial PUT).
+            names = [n for n in spec if n not in ("gpuType", "hourlyRate")]
+        for name in names:
             if name not in self.model_fields_set:
                 spec.pop(name)
         return spec
@@ -141,7 +146,7 @@ def build_router(deps: Deps) -> APIRouter:
     async def update_sku(request: Request, body: SkuFields, name: str, _=Depends(deps.verify_auth),
                          __=Depends(require_admin)):
         await get_item(deps, SKU_PLURAL, name)  # 404 when missing
-        return to_ui(await patch_item(deps, SKU_PLURAL, name, {"spec": body.to_spec()}))
+        return to_ui(await patch_item(deps, SKU_PLURAL, name, {"spec": body.to_spec(partial=True)}))
 
     @router.delete("/api/skus/{name}")
     @deps.limiter.limit("10/minute")

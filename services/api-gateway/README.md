@@ -109,7 +109,8 @@ The API key and dashboard sessions are one shared admin identity, so those entri
 ```
 GET    /api/skus[/{name}]        # any user; tenants see enabled SKUs, limited to spec.allowedSkus of their tenant
 POST   /api/skus                 # admin: {name, gpuType, gpusPerUnit, hourlyRate, currency, spotDiscount, description, enabled}
-PUT    /api/skus/{name}          # admin: same fields without name
+PUT    /api/skus/{name}          # admin: same fields without name; gpuType and hourlyRate are required, any other
+                                 # field left out keeps its stored value (merge patch), sent as null removes memoryGiB/billingBasis
 DELETE /api/skus/{name}          # admin
 GET    /api/audit                # admin: recent state-changing requests (?limit&outcome&method)
 GET    /api/federations[/{name}] # admin: GryviaFederation cluster health (read-only, no credentials)
