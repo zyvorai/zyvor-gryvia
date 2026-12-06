@@ -116,9 +116,11 @@ function ProtectedLayout() {
   return (
     <Layout>
       <ErrorBoundary key={location.pathname}>
-        <Suspense fallback={<Skeleton rows={4} />}>
-          <Outlet />
-        </Suspense>
+        <div className="route-enter">
+          <Suspense fallback={<Skeleton rows={4} />}>
+            <Outlet />
+          </Suspense>
+        </div>
       </ErrorBoundary>
     </Layout>
   )

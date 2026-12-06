@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 // Port of netra's components/kit/PagePulse.tsx (same markup and classes, styled by
-// netra-story.css). Differences: no sparkline series, no count-up animation, and the live
+// netra-story.css). Differences: no sparkline series, a count-up on numeric figures (CountUp, off for reduced motion), and the live
 // pill takes a timestamp (react-query's dataUpdatedAt) instead of tracking a tick in an effect.
 import { useNow } from '@/lib/useNow'
+import CountUp from '@/components/CountUp'
 import { compact } from './format'
 import type { Tone } from './tone'
 
@@ -20,7 +21,7 @@ export function PulseFigure({ label, value, format = compact, tone }: PulseFigur
   return (
     <div className={`kit-pulse__cell${tone ? ' tone-' + tone : ''}`}>
       <span>{label}</span>
-      <b>{numeric ? format(value as number) : value === undefined || value === '' ? '—' : value}</b>
+      <b>{numeric ? <CountUp value={value as number} format={format} /> : value === undefined || value === '' ? '—' : value}</b>
     </div>
   )
 }
