@@ -99,7 +99,7 @@ class Driver:
         if code:
             raise RuntimeError(f"cuEventQuery failed: CUDA error {code}")
         return True
-    def add(self,a,b,out,n,stream=None):
+    def vector_function(self):
         from kernels import VECTOR_ADD
         self.current()
         if not self.module:
@@ -108,19 +108,74 @@ class Driver:
             self.module=module
         fn=C.c_void_p()
         self.call("cuModuleGetFunction",C.byref(fn),self.module,b"vector_add")
+        return fn
+    def enqueue_add(self,fn,a,b,out,n,stream):
         values=[C.c_uint64(a),C.c_uint64(b),C.c_uint64(out),C.c_uint32(n)]
         args=(C.c_void_p*4)(*[C.cast(C.byref(v),C.c_void_p) for v in values])
         self.call("cuLaunchKernel",fn,(n+255)//256,1,1,256,1,1,0,stream,args,None)
+    def add(self,a,b,out,n,stream=None):
+        self.enqueue_add(self.vector_function(),a,b,out,n,stream)
         if stream is None:
             self.call("cuCtxSynchronize")
         else:
             self.call("cuStreamSynchronize",stream)
+    def graph_create(self,calls):
+        self.current()
+        ptr=C.c_void_p
+        # CUDA 11.4+ flags-based instantiation; fail explicitly on older drivers.
+        try:
+            self.bind("cuStreamBeginCapture_v2",[ptr,C.c_int])
+            self.bind("cuStreamEndCapture",[ptr,C.POINTER(ptr)])
+            self.bind("cuGraphInstantiateWithFlags",[C.POINTER(ptr),ptr,C.c_uint64])
+            self.bind("cuGraphDestroy",[ptr])
+            self.bind("cuGraphExecDestroy",[ptr])
+            self.bind("cuGraphLaunch",[ptr,ptr])
+        except AttributeError as exc:
+            raise RuntimeError("CUDA graph APIs unavailable") from exc
+        fn=self.vector_function()
+        stream=self.stream_create()
+        graph=ptr()
+        executable=ptr()
+        capturing=False
+        try:
+            self.call("cuStreamBeginCapture_v2",stream,0)
+            capturing=True
+            for args in calls:
+                self.enqueue_add(fn,*args,stream)
+            capturing=False
+            self.call("cuStreamEndCapture",stream,C.byref(graph))
+            self.call("cuGraphInstantiateWithFlags",C.byref(executable),graph,0)
+            return executable
+        finally:
+            if capturing:
+                # End invalidated capture before destroying its stream.
+                self.lib.cuStreamEndCapture(stream,C.byref(graph))
+            if graph:
+                self.call("cuGraphDestroy",graph)
+            self.stream_destroy(stream)
+    def graph_launch(self,executable):
+        self.current()
+        self.call("cuGraphLaunch",executable,None)
+        self.synchronize()
+    def graph_destroy(self,executable):
+        self.current()
+        self.call("cuGraphExecDestroy",executable)
     def matmul(self,a,b,out,m,n,k,stream=None):
         from native_blas import Blas
         self.current()
         if self.blas is None:
             self.blas=Blas()
         self.blas.matmul(a,b,out,m,n,k,stream)
+        if stream is None:
+            self.synchronize()
+        else:
+            self.stream_sync(stream)
+    def gemm_batched(self,a,b,out,m,n,k,batch,dtype,stream=None):
+        from native_blas import Blas
+        self.current()
+        if self.blas is None:
+            self.blas=Blas()
+        self.blas.gemm_batched(a,b,out,m,n,k,batch,dtype,stream)
         if stream is None:
             self.synchronize()
         else:
@@ -180,6 +235,8 @@ class NativeEngine:
         self.recorded=set()
         from transfers import Transfers
         self.transfers=Transfers(driver,self.buffers,self.streams)
+        from graphs import Graphs
+        self.graphs=Graphs(driver,self.buffers)
         self.lock=threading.RLock()
         self.closed=False
     def execute(self,r):
@@ -195,6 +252,9 @@ class NativeEngine:
             # could mutate/free its source, destination or stream.
             if self.transfers.pending and op not in ("stream_create","event_create"):
                 raise ValueError("collect pending transfers first")
+            if op=="graph_create": return self.graphs.create(r["steps"])
+            if op=="graph_launch": return self.graphs.launch(r["handle"])
+            if op=="graph_destroy": return self.graphs.destroy(r["handle"])
             if op=="stream_create":
                 if len(self.streams)>=64: raise ValueError("stream limit")
                 handle=uuid.uuid4().hex
@@ -250,6 +310,24 @@ class NativeEngine:
             if op=="synchronize":
                 self.driver.synchronize()
                 return {"synchronized":True}
+            if op=="gemm_batched":
+                m,n,k,batch=(r[x] for x in ("m","n","k","batch"))
+                dtype=r["dtype"]
+                if not isinstance(dtype,str) or dtype not in ("fp32","fp16","bf16","int8"):
+                    raise ValueError("unsupported input dtype")
+                if any(type(x) is not int or not 1<=x<=4096 for x in (m,n,k)) or type(batch) is not int or not 1<=batch<=128 or m*n*k*batch>134217728:
+                    raise ValueError("batched operation too large")
+                a,an=self.buffers[r["a"]]
+                b,bn=self.buffers[r["b"]]
+                out,on=self.buffers[r["out"]]
+                if dtype=="int8" and (n%4 or k%4):
+                    raise ValueError("INT8 requires n and k divisible by four")
+                width={"fp32":4,"fp16":2,"bf16":2,"int8":1}[dtype]
+                if out in (a,b) or an<batch*m*k*width or bn<batch*k*n*width or on<batch*m*n*4:
+                    raise ValueError("invalid batch buffers")
+                stream=self.streams[r["stream"]] if "stream" in r else None
+                self.driver.gemm_batched(a,b,out,m,n,k,batch,dtype,stream)
+                return {"shape":[batch,m,n],"dtype":"int32" if dtype=="int8" else "fp32"}
             if op=="matmul":
                 m,n,k=(r[x] for x in ("m","n","k"))
                 if any(type(x) is not int or not 1<=x<=4096 for x in (m,n,k)) or m*n*k>134217728:
@@ -279,6 +357,7 @@ class NativeEngine:
             if op not in ("free","write","read"): raise ValueError("unsupported operation")
             ptr,n=self.buffers[r["handle"]]
             if op=="free":
+                if self.graphs.references(r["handle"]): raise ValueError("buffer retained by graph")
                 self.driver.free(ptr)
                 del self.buffers[r["handle"]]
                 self.used-=n
@@ -297,6 +376,7 @@ class NativeEngine:
         with self.lock:
             if not self.closed:
                 self.transfers.close()
+                self.graphs.close()
                 self.driver.close()
                 self.closed=True
                 self.buffers.clear()
