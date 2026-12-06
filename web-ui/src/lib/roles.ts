@@ -19,6 +19,7 @@ export const NAVIGATION: NavItem[] = [
     children: [
       { name: 'Jobs', href: '/jobs', blurb: 'Submit and track training jobs' },
       { name: 'Intelligence', href: '/intelligence', blurb: 'Preflight, evidence, cost and recovery' },
+      { name: 'GPU Operations', href: '/gpu-operations', blurb: 'GPU diagnostics and planning', adminOnly: true },
       { name: 'Workflows', href: '/workflows', blurb: 'Multi-step pipelines' },
       { name: 'Tuner', href: '/tuner', blurb: 'Hyperparameter search' },
       { name: 'Experiments', href: '/experiments', blurb: 'Leaderboards for compared runs' },
