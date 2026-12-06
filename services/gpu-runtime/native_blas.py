@@ -41,6 +41,29 @@ class Blas:
                   C.byref(alpha),C.c_void_p(b),n,C.c_void_p(a),k,
                   C.byref(beta),C.c_void_p(out),n)
 
+    def gemm_batched(self,a,b,out,m,n,k,batch,dtype,stream=None):
+        if not self.handle:
+            raise RuntimeError("cuBLAS closed")
+        # CUDA_R_32F=0, CUDA_R_16F=2, CUDA_R_16BF=14;
+        # CUBLAS_COMPUTE_32F=68, CUBLAS_GEMM_DEFAULT=-1.
+        kind={"fp32":0,"fp16":2,"bf16":14}[dtype]
+        ptr=C.c_void_p
+        i=C.c_int
+        stride=C.c_longlong
+        try:
+            self.bind("cublasGemmStridedBatchedEx",
+                      [ptr,i,i,i,i,i,ptr,ptr,i,i,stride,
+                       ptr,i,i,stride,ptr,ptr,i,i,stride,i,i,i])
+        except AttributeError as exc:
+            raise RuntimeError("cuBLAS batched GEMM unavailable") from exc
+        self.call("cublasSetStream_v2",self.handle,stream)
+        alpha,beta=C.c_float(1),C.c_float(0)
+        # Contiguous row-major inputs, FP32 output; strides are elements.
+        self.call("cublasGemmStridedBatchedEx",self.handle,0,0,n,m,k,
+                  C.byref(alpha),ptr(b),kind,n,k*n,
+                  ptr(a),kind,k,m*k,C.byref(beta),
+                  ptr(out),0,n,m*n,batch,68,-1)
+
     def close(self):
         if self.handle:
             self.call("cublasDestroy_v2",self.handle)
