@@ -160,6 +160,37 @@ func TestNodeLossReplacesPodsAfterGrace(t *testing.T) {
 	}
 }
 
+// Job pods carry the job-tracking finalizer, so a force-deleted pod stays until the Job controller lets it go, and a Job
+// with a podFailurePolicy replaces it only once it is Failed, which no kubelet will report from a lost node.
+func TestNodeLossFailsThePodAndCountsItOnce(t *testing.T) {
+	now := time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC)
+	job := runningGuardedJob()
+	pod := trainerPod("run-0", "gone")
+	pod.Finalizers = []string{"batch.kubernetes.io/job-tracking"}
+	r, c := newAIJobReconciler(job, guardFor(map[string]string{"team": "ml"}), pod)
+	r.CheckpointGuard = true
+
+	for i := 0; i < 3; i++ {
+		if err := r.recoverFromNodeLoss(context.Background(), job, now.Add(time.Duration(i)*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := &corev1.Pod{}
+	if !exists(t, c, got, "run-0") || got.DeletionTimestamp == nil {
+		t.Fatalf("the pod is deleted and held by its finalizer: %+v", got.ObjectMeta)
+	}
+	disrupted := false
+	for _, cond := range got.Status.Conditions {
+		disrupted = disrupted || (cond.Type == corev1.DisruptionTarget && cond.Status == corev1.ConditionTrue)
+	}
+	if got.Status.Phase != corev1.PodFailed || !disrupted {
+		t.Fatalf("want a Failed pod with DisruptionTarget, got %+v", got.Status)
+	}
+	if cp := job.Status.Checkpoint; cp.NodeLossRecoveries != 1 || cp.LostSteps != 7 {
+		t.Fatalf("one loss counted once: %+v", cp)
+	}
+}
+
 func TestNodeLossLeavesElasticAndNonAutoRestoreJobsAlone(t *testing.T) {
 	now := time.Now()
 	for name, mutate := range map[string]func(*gryviav1.GryviaAIJob, *gryviav1.GryviaCheckpointGuard){
