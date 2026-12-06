@@ -1,0 +1,98 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: gryviagpupools.gryvia.io
+spec:
+  group: gryvia.io
+  names:
+    kind: GryviaGpuPool
+    listKind: GryviaGpuPoolList
+    plural: gryviagpupools
+    singular: gryviagpupool
+    shortNames:
+    - gpupool
+  scope: Cluster
+  versions:
+  - name: v1alpha1
+    served: true
+    storage: true
+    subresources:
+      status: {}
+    additionalPrinterColumns:
+    - name: Physical
+      type: integer
+      jsonPath: .status.physicalGPUs
+    - name: Allocated
+      type: integer
+      jsonPath: .status.allocatedVGpus
+    - name: Capacity
+      type: integer
+      jsonPath: .status.effectiveCapacity
+    - name: Util
+      type: number
+      jsonPath: .status.utilization
+    - name: Age
+      type: date
+      jsonPath: .metadata.creationTimestamp
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          spec:
+            type: object
+            properties:
+              nodeSelector:
+                type: object
+                additionalProperties:
+                  type: string
+              sharingRatio:
+                type: number
+                minimum: 1
+                maximum: 16
+              isolation:
+                type: string
+                enum: [dedicated, mig, mps, time-slice]
+              overcommit:
+                type: string
+                enum: [none, soft, hard]
+              maxVGpusPerCard:
+                type: integer
+                minimum: 1
+                maximum: 48
+              allowedTenants:
+                type: array
+                items:
+                  type: string
+              sharingPolicyRef:
+                type: string
+          status:
+            type: object
+            properties:
+              physicalGPUs:
+                type: integer
+              allocatedVGpus:
+                type: integer
+              effectiveCapacity:
+                type: integer
+              utilization:
+                type: number
+              nodes:
+                type: array
+                items:
+                  type: string
+              conditions:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    type:
+                      type: string
+                    status:
+                      type: string
+                    reason:
+                      type: string
+                    message:
+                      type: string
+                    lastTransitionTime:
+                      type: string
+                      format: date-time
