@@ -6,6 +6,7 @@
 # (fictional GPU nodes, a quota and a job).
 #
 #   ./scripts/kind-demo.sh                 # published images built from main (GRYVIA_IMAGE_TAG=0.1.0 for a release)
+#                                          # those are linux/amd64 only: on arm64 the script builds locally instead
 #   GRYVIA_LOCAL_IMAGES=1 ./scripts/kind-demo.sh   # build images from this checkout (needs docker)
 #   ./scripts/kind-demo.sh --delete        # remove the cluster
 #
@@ -28,6 +29,26 @@ if [[ "${1:-}" == "--delete" ]]; then stop_forward; kind delete cluster --name "
 for tool in kind kubectl helm; do
   command -v "$tool" >/dev/null 2>&1 || { echo "$tool is required but not installed" >&2; exit 1; }
 done
+
+# The images published from main (ghcr.io/zyvorai/gryvia-*:main) are linux/amd64 only; only release tags such as
+# 0.1.0 are multi-arch. On an arm64 host (Apple Silicon, Graviton) pulling :main fails with
+# "no match for platform in manifest" and every pod sits in ImagePullBackOff, so build from this checkout instead.
+# kind nodes run the host's architecture, so the host's `uname -m` is the right test (GRYVIA_DEMO_ARCH overrides it).
+arch="${GRYVIA_DEMO_ARCH:-$(uname -m)}"
+case "$arch" in x86_64|amd64) ;; *)
+  if [[ "${GRYVIA_LOCAL_IMAGES:-}" != "1" && -z "${GRYVIA_IMAGE_TAG:-}" ]]; then
+    if command -v docker >/dev/null 2>&1; then
+      echo "This host is $arch and the published :main images are linux/amd64 only: building the images from this checkout" >&2
+      echo "(GRYVIA_LOCAL_IMAGES=1, about 10 minutes). GRYVIA_IMAGE_TAG=0.1.0 uses the published multi-arch release instead." >&2
+      GRYVIA_LOCAL_IMAGES=1
+    else
+      echo "This host is $arch and the published :main images are linux/amd64 only. Either install docker and run" >&2
+      echo "  GRYVIA_LOCAL_IMAGES=1 ./scripts/kind-demo.sh" >&2
+      echo "or use the published multi-arch release: GRYVIA_IMAGE_TAG=0.1.0 ./scripts/kind-demo.sh" >&2
+      exit 1
+    fi
+  fi ;;
+esac
 
 if kind get clusters 2>/dev/null | grep -qx "$CLUSTER"; then
   echo "Reusing kind cluster $CLUSTER"
