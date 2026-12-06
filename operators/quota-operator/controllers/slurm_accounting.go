@@ -308,12 +308,15 @@ func (a *SlurmAccounting) Sync(ctx context.Context) (int, error) {
 		}
 		hours := end.Sub(start).Hours() * float64(gpus)
 		sku, rate, currency := "", 0.0, ""
+		priceRegion, priceTier := "", ""
 		vramGiB := 0.0
 		if gpus > 0 {
 			var s *gryviav1.GryviaGpuSku
-			if s, rate, currency, err = rates.resolveRate(ctx, gpuType, tenant); err != nil {
+			var price gryviav1.Price
+			if s, price, err = rates.resolveRate(ctx, gpuType, tenant); err != nil {
 				return created, err
 			}
+			rate, currency, priceRegion, priceTier = price.HourlyRate, price.Currency, price.Region, price.Tier
 			if s != nil {
 				// Slurm allocates whole GPUs, so every billing basis charges them in full.
 				sku, vramGiB = s.Name, float64(gpus)*float64(s.Spec.MemoryGiB)
@@ -334,7 +337,7 @@ func (a *SlurmAccounting) Sync(ctx context.Context) (int, error) {
 			},
 			Spec: gryviav1.GryviaUsageRecordSpec{
 				Tenant: tenantName, Job: "slurm:" + j.Name, JobUID: j.RecordName(), Kind: KindSlurm,
-				GpuType: gpuType, Sku: sku, Gpus: gpus,
+				GpuType: gpuType, Sku: sku, Gpus: gpus, PriceRegion: priceRegion, PriceTier: priceTier,
 				Start: metav1.NewTime(start), End: &metav1.Time{Time: end},
 				GpuHours: hours, Rate: rate, Cost: hours * rate, Currency: currency, Final: true,
 				VramGiB: vramGiB, VramGiBHours: end.Sub(start).Hours() * vramGiB,

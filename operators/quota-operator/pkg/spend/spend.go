@@ -248,17 +248,20 @@ func contains(list []string, v string) bool {
 }
 
 // ResolveRate prices a GPU type exactly like the usage record producer: the matching enabled
-// SKU, or the shared default table when the cluster has no SKU at all.
+// SKU, or the shared default table when the cluster has no SKU at all. It uses the SKU's base price;
+// ResolveRateFor applies a tenant's region and tier.
 func ResolveRate(skus []gryviav1.GryviaGpuSku, gpuType string, allowedSkus []string) Rate {
+	return ResolveRateFor(skus, gpuType, allowedSkus, "", "")
+}
+
+// ResolveRateFor is ResolveRate at the price of a billing region and tier (GryviaGpuSkuSpec.PriceFor).
+func ResolveRateFor(skus []gryviav1.GryviaGpuSku, gpuType string, allowedSkus []string, region, tier string) Rate {
 	if len(skus) == 0 {
 		return Rate{PerGPUHour: pricing.DefaultRate(gpuType), Currency: pricing.DefaultCurrency, Found: true}
 	}
 	if s := FindSKU(skus, gpuType, allowedSkus); s != nil {
-		cur := s.Spec.Currency
-		if cur == "" {
-			cur = pricing.DefaultCurrency
-		}
-		return Rate{Sku: s.Name, PerGPUHour: s.Spec.HourlyRate, Currency: strings.ToUpper(cur), Found: true}
+		p := s.Spec.PriceFor(region, tier)
+		return Rate{Sku: s.Name, PerGPUHour: p.HourlyRate, Currency: p.Currency, Found: true}
 	}
 	return Rate{Currency: pricing.DefaultCurrency}
 }

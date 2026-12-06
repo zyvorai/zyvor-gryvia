@@ -25,6 +25,27 @@ const (
 	BillingGranularityMinute = "minute"
 )
 
+// GryviaSkuPrice is one price of a SKU for a region and/or tier. At least one of region and tier is set; an
+// entry with only a region applies to every tier of that region, and the other way round.
+// +kubebuilder:validation:XValidation:rule="has(self.region) || has(self.tier)",message="a price needs a region, a tier or both"
+type GryviaSkuPrice struct {
+	// Region this price applies to (compared case-insensitively with the tenant's spec.billing.region)
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9]([-A-Za-z0-9._]{0,61}[A-Za-z0-9])?$`
+	Region string `json:"region,omitempty"`
+
+	// Tier this price applies to (compared case-insensitively with the tenant's spec.billing.tier)
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9]([-A-Za-z0-9._]{0,61}[A-Za-z0-9])?$`
+	Tier string `json:"tier,omitempty"`
+
+	// HourlyRate is the price per GPU-hour
+	// +kubebuilder:validation:Minimum=0
+	HourlyRate float64 `json:"hourlyRate"`
+
+	// Currency is the ISO currency code of hourlyRate; empty means the SKU's currency
+	// +kubebuilder:validation:Pattern=`^[A-Z]{3}$`
+	Currency string `json:"currency,omitempty"`
+}
+
 // GryviaGpuSkuSpec defines one entry of the provider's GPU price catalog.
 // +kubebuilder:validation:XValidation:rule="!has(self.billingBasis) || self.billingBasis == 'share' || has(self.memoryGiB)",message="billingBasis vram or max needs memoryGiB"
 type GryviaGpuSkuSpec struct {
@@ -55,6 +76,13 @@ type GryviaGpuSkuSpec struct {
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:validation:Maximum=4096
 	MemoryGiB int32 `json:"memoryGiB,omitempty"`
+
+	// Prices overrides hourlyRate and currency for a tenant's region and/or tier (GryviaTenant spec.billing.region
+	// and spec.billing.tier). The best match wins: region and tier both equal, then region only, then tier only,
+	// then hourlyRate. Each entry may use its own currency.
+	// +kubebuilder:validation:MaxItems=64
+	// +listType=atomic
+	Prices []GryviaSkuPrice `json:"prices,omitempty"`
 
 	// BillingBasis is what a job that asks for part of a GPU is billed for: share (the compute share, default),
 	// vram (the memory fraction: gryvia.io/gpu-memory in MiB, else the share or MIG slice) or max (the larger of

@@ -201,6 +201,15 @@ type TenantBilling struct {
 	// PaymentMethod (credit, invoice, prepaid)
 	PaymentMethod string `json:"paymentMethod,omitempty"`
 
+	// Region selects the region price of a GryviaGpuSku (spec.prices); empty uses the base price
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9]([-A-Za-z0-9._]{0,61}[A-Za-z0-9])?$`
+	Region string `json:"region,omitempty"`
+
+	// Tier selects the tier price of a GryviaGpuSku (spec.prices), for example standard or premium. It is a price
+	// class the provider assigns; it does not change scheduling priority.
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9]([-A-Za-z0-9._]{0,61}[A-Za-z0-9])?$`
+	Tier string `json:"tier,omitempty"`
+
 	// Commitment is a monthly minimum spend: a month's invoice bills the usage, and the difference up to the
 	// minimum when usage is below it
 	Commitment *TenantCommitment `json:"commitment,omitempty"`

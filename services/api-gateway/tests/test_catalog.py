@@ -131,3 +131,54 @@ def test_sku_without_memory_stores_no_vram_fields(make_client, fake_k8s):
 def test_vram_billing_validation(make_client, fake_k8s, extra):
     body = {"name": "x", "gpuType": "H100", "hourlyRate": 8, **extra}
     assert make_client("catalog").post("/api/skus", json=body).status_code == 422
+
+
+def priced_sku():
+    s = sku("h100", "H100", 8)
+    s["spec"]["prices"] = [{"region": "eu", "hourlyRate": 9, "currency": "EUR"},
+                           {"region": "eu", "tier": "premium", "hourlyRate": 11, "currency": "EUR"},
+                           {"tier": "premium", "hourlyRate": 10}]
+    return s
+
+
+def test_price_for_matches_the_operator_rule():
+    from routers.pricing import price_for
+    spec = priced_sku()["spec"]
+    assert price_for(spec) == {"hourlyRate": 8.0, "currency": "USD"}
+    assert price_for(spec, "us") == {"hourlyRate": 8.0, "currency": "USD"}
+    assert price_for(spec, "EU") == {"hourlyRate": 9.0, "currency": "EUR", "region": "eu"}
+    assert price_for(spec, "eu", "premium") == {"hourlyRate": 11.0, "currency": "EUR", "region": "eu",
+                                                 "tier": "premium"}
+    assert price_for(spec, "us", "premium") == {"hourlyRate": 10.0, "currency": "USD", "tier": "premium"}
+    assert price_for({"hourlyRate": 3, "currency": "gbp"}) == {"hourlyRate": 3.0, "currency": "GBP"}
+    assert price_for({"hourlyRate": 3, "prices": [{"hourlyRate": 1}]}, "a", "b")["hourlyRate"] == 3.0
+
+
+def test_tenant_sees_its_own_effective_price_not_the_price_book(make_client, fake_k8s):
+    fake_k8s.add("gryviagpuskus", priced_sku())
+    fake_k8s.add("gryviatenants", {"metadata": {"name": "eu-gold"},
+                                   "spec": {"billing": {"region": "eu", "tier": "premium"}}})
+    fake_k8s.add("gryviatenants", {"metadata": {"name": "plain"}, "spec": {}})
+    gold = make_client("catalog", role="tenant", tenants=["eu-gold"]).get("/api/skus").json()["items"][0]["spec"]
+    assert gold["effectivePrice"]["hourlyRate"] == 11.0 and gold["effectivePrice"]["currency"] == "EUR"
+    assert "prices" not in gold
+    plain = make_client("catalog", role="tenant", tenants=["plain"]).get("/api/skus").json()["items"][0]["spec"]
+    assert plain["effectivePrice"] == {"hourlyRate": 8.0, "currency": "USD"} and "prices" not in plain
+    admin = make_client("catalog").get("/api/skus").json()["items"][0]["spec"]
+    assert len(admin["prices"]) == 3 and "effectivePrice" not in admin
+    what_if = make_client("catalog").get("/api/skus/h100?region=eu").json()["spec"]
+    assert what_if["effectivePrice"]["hourlyRate"] == 9.0
+
+
+def test_prices_are_validated_and_survive_a_partial_update(make_client, fake_k8s):
+    c = make_client("catalog")
+    body = {"name": "h", "gpuType": "H100", "hourlyRate": 8, "prices": [{"region": "eu", "hourlyRate": 9}]}
+    assert c.post("/api/skus", json=body).status_code == 201
+    stored = fake_k8s.store[("gryviagpuskus", None, "h")]["spec"]["prices"]
+    assert stored == [{"region": "eu", "hourlyRate": 9.0}]
+    assert c.put("/api/skus/h", json={"gpuType": "H100", "hourlyRate": 7}).status_code == 200
+    assert fake_k8s.store[("gryviagpuskus", None, "h")]["spec"]["prices"] == stored
+    for bad in ([{"hourlyRate": 1}], [{"region": "eu", "hourlyRate": -1}], [{"region": "bad region", "hourlyRate": 1}],
+                [{"region": "eu", "hourlyRate": 1, "currency": "eur"}],
+                [{"region": "eu", "hourlyRate": 1}, {"region": "EU", "hourlyRate": 2}]):
+        assert c.post("/api/skus", json={**body, "name": "x", "prices": bad}).status_code == 422, bad

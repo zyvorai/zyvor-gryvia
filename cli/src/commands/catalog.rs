@@ -22,6 +22,8 @@ pub struct Sku {
     pub hourly_rate: f64,
     pub currency: String,
     pub spot_discount: u64,
+    /// Region/tier price entries (spec.prices) on top of the base rate
+    pub price_entries: usize,
     pub enabled: bool,
 }
 
@@ -51,6 +53,10 @@ pub fn sku_from_json(v: &Value) -> Sku {
             .pointer("/spec/spotDiscount")
             .and_then(Value::as_u64)
             .unwrap_or(0),
+        price_entries: v
+            .pointer("/spec/prices")
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len),
         enabled: v
             .pointer("/spec/enabled")
             .and_then(Value::as_bool)
@@ -84,6 +90,14 @@ pub fn catalog_lines(skus: &[Sku], color: bool) -> Vec<String> {
                 (s.gpus_per_unit.to_string(), None),
                 (format!("{:.2} {}", s.hourly_rate, s.currency), None),
                 (spot, None),
+                (
+                    if s.price_entries > 0 {
+                        s.price_entries.to_string()
+                    } else {
+                        "-".to_string()
+                    },
+                    None,
+                ),
                 (enabled.to_string(), Some(marker)),
             ]
         })
@@ -95,6 +109,7 @@ pub fn catalog_lines(skus: &[Sku], color: bool) -> Vec<String> {
             "GPUs/UNIT",
             "RATE/HOUR",
             "SPOT DISCOUNT",
+            "REGION/TIER PRICES",
             "ENABLED",
         ],
         &rows,
@@ -136,7 +151,7 @@ mod tests {
 
     fn fixture() -> Vec<Sku> {
         [
-            json!({"metadata": {"name": "h100-8x"}, "spec": {"gpuType": "H100", "gpusPerUnit": 8, "hourlyRate": 24.5, "currency": "USD", "spotDiscount": 60, "enabled": true}}),
+            json!({"metadata": {"name": "h100-8x"}, "spec": {"gpuType": "H100", "gpusPerUnit": 8, "hourlyRate": 24.5, "currency": "USD", "spotDiscount": 60, "enabled": true, "prices": [{"region": "eu", "hourlyRate": 26.0, "currency": "EUR"}]}}),
             json!({"metadata": {"name": "a100"}, "spec": {"gpuType": "A100", "hourlyRate": 2.0, "enabled": false}}),
         ]
         .iter()
@@ -160,9 +175,9 @@ mod tests {
         let expected = "\
 ━━━ GPU Catalog ━━━
 
-NAME     GPU TYPE  GPUs/UNIT  RATE/HOUR  SPOT DISCOUNT  ENABLED
-h100-8x  H100      8          24.50 USD  60%            yes
-a100     A100      1          2.00 USD   -              no
+NAME     GPU TYPE  GPUs/UNIT  RATE/HOUR  SPOT DISCOUNT  REGION/TIER PRICES  ENABLED
+h100-8x  H100      8          24.50 USD  60%            1                   yes
+a100     A100      1          2.00 USD   -              -                   no
 
 Total: 2 SKUs (1 enabled)";
         assert_eq!(text, expected);

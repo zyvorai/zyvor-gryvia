@@ -63,6 +63,13 @@ spec:
                 description: BillingBasis is the SKU's billing basis when it is vram
                   or max; empty means the compute share
                 type: string
+              billingGranularity:
+                description: BillingGranularity is copied from the SKU at record creation
+                  so refresh uses the same proration
+                enum:
+                - hour
+                - minute
+                type: string
               cost:
                 description: Cost is gpuHours multiplied by rate
                 type: number
@@ -125,6 +132,12 @@ spec:
                 description: OutputTokens is the completion tokens of a tokens record
                 format: int64
                 type: integer
+              priceRegion:
+                description: PriceRegion and PriceTier name the SKU price entry that
+                  set rate (empty when the base price applied)
+                type: string
+              priceTier:
+                type: string
               provider:
                 description: Provider is the LLM gateway overflow provider that served
                   a tokens record; empty for local models
