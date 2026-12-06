@@ -1,0 +1,41 @@
+{
+  "title": "Gryvia inference gateway",
+  "uid": "gryvia-inference",
+  "schemaVersion": 39,
+  "panels": [
+    {
+      "id": 1,
+      "title": "Guarded requests per second",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (status) (rate(gryvia_gateway_requests_total[5m]))"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Mean guarded request duration",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(gryvia_gateway_duration_seconds_sum[5m])) / clamp_min(sum(rate(gryvia_gateway_requests_total[5m])), 0.000001)"
+        }
+      ]
+    }
+  ]
+}

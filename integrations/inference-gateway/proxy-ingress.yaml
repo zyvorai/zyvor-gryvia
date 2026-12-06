@@ -1,0 +1,17 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: gryvia-gateway-authorized-clients
+spec:
+  podSelector:
+    matchLabels:
+      app: gryvia-gateway
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          gryvia-gateway-client: "true"
+    ports:
+    - protocol: TCP
+      port: 8443
