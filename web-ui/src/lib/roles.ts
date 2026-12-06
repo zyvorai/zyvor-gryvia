@@ -18,6 +18,7 @@ export const NAVIGATION: NavItem[] = [
     name: 'Work',
     children: [
       { name: 'Jobs', href: '/jobs', blurb: 'Submit and track training jobs' },
+      { name: 'Queue', href: '/queue', blurb: 'Who is waiting, their place in line and wait times' },
       { name: 'Intelligence', href: '/intelligence', blurb: 'Preflight, evidence, cost and recovery' },
       { name: 'GPU Operations', href: '/gpu-operations', blurb: 'GPU diagnostics and planning', adminOnly: true },
       { name: 'Workflows', href: '/workflows', blurb: 'Multi-step pipelines' },
@@ -49,6 +50,7 @@ export const NAVIGATION: NavItem[] = [
       { name: 'Usage', href: '/usage', blurb: 'GPU hours and estimated cost' },
       { name: 'Reservations', href: '/reservations', blurb: 'Reserve GPU nodes for a team' },
       { name: 'Budgets', href: '/budgets', blurb: 'Spend against limits' },
+      { name: 'Efficiency', href: '/efficiency', blurb: 'Idle GPU hours and right-sizing advice' },
       { name: 'Invoices', href: '/invoices', blurb: 'Monthly estimated invoices' },
       { name: 'Tenants', href: '/tenants', blurb: 'Tenant accounts and allowed SKUs' },
       { name: 'GPU Pools', href: '/pools', blurb: 'Multi-tenant pools with sharing and overcommit' },
