@@ -57,6 +57,10 @@ type GryviaUsageRecordSpec struct {
 	// Rate is the price per GPU-hour used for cost
 	Rate float64 `json:"rate"`
 
+	// BillingGranularity is copied from the SKU at record creation so refresh uses the same proration
+	// +kubebuilder:validation:Enum=hour;minute
+	BillingGranularity string `json:"billingGranularity,omitempty"`
+
 	// Cost is gpuHours multiplied by rate
 	Cost float64 `json:"cost"`
 
