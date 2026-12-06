@@ -386,6 +386,14 @@ rules:
   - gryviagpuskus
   - gryviatenants
   verbs: ["create", "delete", "patch", "update"]
+# Budgets (read only) and reservations (the Reservations page also creates and deletes them): the Budgets and
+# Reservations pages return 502 "gateway is not permitted" without these.
+- apiGroups: ["gryvia.io"]
+  resources: ["gryviabudgets", "gryviareservations"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["gryvia.io"]
+  resources: ["gryviareservations"]
+  verbs: ["create", "delete"]
 - apiGroups: [""]
   resources: ["nodes", "pods", "namespaces"]
   verbs: ["get", "list", "watch"]

@@ -120,43 +120,43 @@ export const intelligenceApi = {
   schemas: async () =>
     (
       await apiClient.get<{ items: Record<string, Schema> }>(
-        '/api/intelligence/schemas',
+        '/intelligence/schemas',
       )
     ).data.items,
   capabilities: async () =>
     (
       await apiClient.get<{ actionsEnabled: boolean; limitations: string[] }>(
-        '/api/intelligence/capabilities',
+        '/intelligence/capabilities',
       )
     ).data,
   analyze: async (area: string, inputs: unknown) =>
-    (await apiClient.post(`/api/intelligence/${area}`, inputs)).data as Record<
+    (await apiClient.post(`/intelligence/${area}`, inputs)).data as Record<
       string,
       unknown
     >,
   explain: async (job: string) =>
     (
       await apiClient.get(
-        `/api/intelligence/jobs/${encodeURIComponent(job)}/explain`,
+        `/intelligence/jobs/${encodeURIComponent(job)}/explain`,
       )
     ).data as Record<string, unknown>,
   economics: async (job: string) =>
     (
       await apiClient.get(
-        `/api/intelligence/jobs/${encodeURIComponent(job)}/economics`,
+        `/intelligence/jobs/${encodeURIComponent(job)}/economics`,
       )
     ).data as Record<string, unknown>,
   actions: async () =>
     (
       await apiClient.get<{ items: Operation[]; truncated: boolean }>(
-        '/api/intelligence/actions',
+        '/intelligence/actions',
       )
     ).data,
   propose: async (proposal: unknown) =>
-    (await apiClient.post('/api/intelligence/actions', proposal))
+    (await apiClient.post('/intelligence/actions', proposal))
       .data as Operation,
   transition: async (id: string, transition: string) =>
-    (await apiClient.post(`/api/intelligence/actions/${id}/${transition}`))
+    (await apiClient.post(`/intelligence/actions/${id}/${transition}`))
       .data as Operation,
 }
 
