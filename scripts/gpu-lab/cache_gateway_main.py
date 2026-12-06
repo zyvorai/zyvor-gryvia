@@ -7,6 +7,7 @@ from cache_rate_limit import Limiter
 from cache_gateway_guard import wrap
 from cache_gateway_concurrency import Capacity
 from cache_gateway_metrics import Metrics
+from cache_backend_pool import Pool
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--config",required=True)
@@ -15,7 +16,10 @@ def main():
     cfg=json.loads(Path(args.config).read_text())
     tokens=cfg["tokens"]
     models={t:frozenset(m) for t,m in cfg["models"].items()}
-    upstream=adapter(cfg["origin"],Path(cfg["upstream_token_file"]).read_text().strip())
+    if "backends" in cfg:
+        upstream=Pool({name:(row["models"],adapter(row["origin"],Path(row["token_file"]).read_text().strip())) for name,row in cfg["backends"].items()})
+    else:
+        upstream=adapter(cfg["origin"],Path(cfg["upstream_token_file"]).read_text().strip())
     guarded=wrap(upstream,Capacity(cfg.get("concurrency",32),cfg.get("tenant_concurrency",4)),Metrics(),lambda t,m:m in models.get(t,()))
     serve(tokens,guarded,Limiter(cfg.get("rate",10),cfg.get("burst",20)),args.port)
 if __name__=="__main__":main()
