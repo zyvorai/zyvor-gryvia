@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/go-logr/logr"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -32,6 +33,7 @@ type GryviaGpuPoolReconciler struct {
 //+kubebuilder:rbac:groups=gryvia.io,resources=gryviagpupools/status,verbs=get;update;patch
 //+kubebuilder:rbac:groups=gryvia.io,resources=gryviagpupools/finalizers,verbs=update
 //+kubebuilder:rbac:groups=gryvia.io,resources=gryviagpunodes,verbs=get;list;watch
+//+kubebuilder:rbac:groups="",resources=nodes,verbs=get;list;watch;update;patch
 
 func (r *GryviaGpuPoolReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	log := r.Log.WithValues("gryviagpupool", req.NamespacedName)
@@ -61,6 +63,19 @@ func (r *GryviaGpuPoolReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 	for _, n := range matching {
 		physical += n.Spec.GpuCount
 		nodeNames = append(nodeNames, n.Name)
+		// Label the Kubernetes Node so the AI operator can select it with gryvia.io/pool
+		if n.Spec.NodeName != "" {
+			k8sNode := &corev1.Node{}
+			if err := r.Get(ctx, client.ObjectKey{Name: n.Spec.NodeName}, k8sNode); err == nil {
+				if k8sNode.Labels == nil {
+					k8sNode.Labels = map[string]string{}
+				}
+				if k8sNode.Labels["gryvia.io/pool"] != pool.Name {
+					k8sNode.Labels["gryvia.io/pool"] = pool.Name
+					_ = r.Update(ctx, k8sNode)
+				}
+			}
+		}
 	}
 
 	ratio := pool.Spec.SharingRatio
@@ -69,11 +84,9 @@ func (r *GryviaGpuPoolReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 	}
 	effective := int(math.Ceil(float64(physical) * ratio))
 
-	// Allocated is a placeholder until the AI operator reports usage against the pool.
-	// For now we surface capacity so admission can consult it.
 	pool.Status.PhysicalGPUs = physical
 	pool.Status.EffectiveCapacity = effective
-	pool.Status.AllocatedVGpus = 0 // filled by later integration
+	pool.Status.AllocatedVGpus = 0
 	pool.Status.Nodes = nodeNames
 	if effective > 0 {
 		pool.Status.Utilization = float64(pool.Status.AllocatedVGpus) / float64(effective)
