@@ -249,3 +249,14 @@ def test_overflow_provider_costs_are_for_administrators_only(fake_k8s):
     assert r.json()["total"] == {"inputTokens": 110, "outputTokens": 55, "cost": 1.4}
     assert "partner-eu" not in r.text
     assert tenant.get("/api/llm/usage?groupBy=provider").status_code == 403
+
+
+def test_quotas_report_rate_limits_without_a_daily_cap(fake_k8s):
+    fake_k8s.add("gryviaquotas", {"metadata": {"name": "rl"}, "spec": {"namespaces": ["tenant-alpha"], "requestsPerMinute": 60, "tokensPerMinute": 9000}})
+    fake_k8s.add("gryviaquotas", {"metadata": {"name": "none"}, "spec": {"namespaces": ["tenant-alpha"]}})
+    r = client(fake_k8s, FakeCore()).get("/api/llm/usage")
+    assert r.status_code == 200
+    rows = {q["name"]: q for q in r.json()["quotas"]}
+    assert rows["rl"]["requestsPerMinute"] == 60 and rows["rl"]["tokensPerMinute"] == 9000
+    assert "tokensPerDay" not in rows["rl"]
+    assert "none" not in rows
