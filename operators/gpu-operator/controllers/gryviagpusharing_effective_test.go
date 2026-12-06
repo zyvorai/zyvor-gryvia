@@ -45,6 +45,13 @@ func TestCalculateEffectiveGPUs(t *testing.T) {
 		{"fractional unknown granularity falls back to 1/4", policy("fractional", func(s *gryviav1.GryviaGPUSharingPolicySpec) {
 			s.FractionalGPU = &gryviav1.GPUFractionalConfig{Granularity: "1/3"}
 		}), 32},
+		{"spatial default 4x", policy("spatial", func(s *gryviav1.GryviaGPUSharingPolicySpec) {
+			s.Spatial = &gryviav1.GPUSpatialConfig{Enabled: true}
+		}), 32},
+		{"spatial ratio", policy("spatial", func(s *gryviav1.GryviaGPUSharingPolicySpec) {
+			s.Spatial = &gryviav1.GPUSpatialConfig{Enabled: true, ReplicasPerGPU: 10}
+		}), 80},
+		{"spatial not enabled", policy("spatial", nil), 8},
 		{"mig default 7 per GPU", policy("mig", nil), 56},
 		{"mig profile counts", policy("mig", func(s *gryviav1.GryviaGPUSharingPolicySpec) {
 			s.MIG = &gryviav1.GPUMIGConfig{Profiles: []gryviav1.GPUMIGProfile{{Name: "3g.40gb", Count: 1}, {Name: "2g.20gb", Count: 2}}}
