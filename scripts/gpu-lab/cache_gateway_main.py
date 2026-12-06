@@ -11,6 +11,7 @@ from cache_backend_pool import Pool
 from cache_stream_router import Router
 from cache_stream_upstream import adapter as stream_adapter
 from cache_stream_guard import wrap as stream_wrap
+from cache_stream_deadline import bounded
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--config",required=True)
@@ -33,6 +34,6 @@ def main():
             source=Router({name:(row["models"],stream_adapter(row["origin"],Path(row["token_file"]).read_text().strip())) for name,row in cfg["backends"].items()})
         else:
             source=stream_adapter(cfg["origin"],Path(cfg["upstream_token_file"]).read_text().strip())
-        streaming=stream_wrap(source,capacity,metrics,allowed)
-    serve(tokens,guarded,Limiter(cfg.get("rate",10),cfg.get("burst",20)),args.port,metrics=metrics,streaming=streaming)
+        streaming=stream_wrap(lambda t,b:bounded(source(t,b),cfg.get('stream_deadline_seconds',300)),capacity,metrics,allowed)
+    serve(tokens,guarded,Limiter(cfg.get("rate",10),cfg.get("burst",20)),args.port,metrics=metrics,streaming=streaming,permissions=models)
 if __name__=="__main__":main()
