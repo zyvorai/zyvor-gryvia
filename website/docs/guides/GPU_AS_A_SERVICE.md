@@ -43,6 +43,36 @@ spec:
   spotDiscount: 60     # percent, informational
 ```
 
+### Billing by VRAM
+
+A job can ask for part of a GPU (`gryvia.io/gpu-share`) and for an amount of its memory (`gryvia.io/gpu-memory`, MiB
+per GPU). By default only the compute share is billed. A SKU that declares its card's memory can bill differently:
+
+```yaml
+spec:
+  gpuType: H100
+  hourlyRate: 8        # per whole GPU-hour, so 0.1 per GiB-hour here
+  memoryGiB: 80        # memory of one GPU
+  billingBasis: max    # share (default) | vram | max
+```
+
+| `billingBasis` | A job with `gpu-share: "0.25"` and `gpu-memory: "40960"` (40 GiB) on this SKU is billed |
+|---|---|
+| `share` | 0.25 GPU (the record still reports 40 VRAM GiB) |
+| `vram` | 0.5 GPU, the memory fraction |
+| `max` | 0.5 GPU, the larger of the two |
+
+- The billed fraction is the record's `effectiveGpus`, so `cost = gpuHours x rate` holds as before and budgets,
+  invoices and the billing ledger need no change. Records also carry `vramGiB`, `vramGiBHours` and `billingBasis`.
+- `gpu-memory` counts only for a share below 1, which is when the sharing backends apply it; without it the memory
+  fraction is the share (or the MIG slice over `memoryGiB`). It is capped at one card.
+- A request is billed as declared, not as measured. Whether a job can use more memory than it asked for depends on the
+  sharing backend (MPS pinned-memory limit, MIG, or your scheduler's isolation mode); use `vram` only where the limit is
+  enforced, otherwise `max`.
+- Budget admission forecasts still assume whole GPUs, an upper bound.
+
+Tested with Go, gateway and web-ui unit tests against fake clients; not run on GPUs.
+
 Or `gryvia catalog`, the dashboard **Catalog** page (admin can add and edit), or `POST /api/skus`. With no SKUs at
 all, Gryvia prices jobs from a built-in default table so a fresh install still shows costs.
 

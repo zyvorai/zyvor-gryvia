@@ -59,6 +59,10 @@ spec:
               time (start to end); they are not invoices. Records of kind tokens are written by the
               LLM gateway instead (job "llm:<model>", gpus and gpuHours 0, cost from token prices).
             properties:
+              billingBasis:
+                description: BillingBasis is the SKU's billing basis when it is vram
+                  or max; empty means the compute share
+                type: string
               cost:
                 description: Cost is gpuHours multiplied by rate
                 type: number
@@ -136,6 +140,13 @@ spec:
               tenant:
                 description: Tenant the usage is attributed to
                 type: string
+              vramGiB:
+                description: VramGiB is the GPU memory the job asked for, over all
+                  its GPUs; set when the SKU declares memoryGiB
+                type: number
+              vramGiBHours:
+                description: VramGiBHours is wall-clock hours multiplied by vramGiB
+                type: number
             required:
             - cost
             - final

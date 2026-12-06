@@ -14,10 +14,23 @@ export interface Sku {
     spotDiscount?: number
     description?: string
     enabled?: boolean
+    memoryGiB?: number
+    billingBasis?: BillingBasis
+    /** Derived by the gateway: hourlyRate / memoryGiB. */
+    vramGiBHourlyRate?: number
   }
 }
 
+export type BillingBasis = 'share' | 'vram' | 'max'
+export const BILLING_BASES: { value: BillingBasis; label: string }[] = [
+  { value: 'share', label: 'Compute share' },
+  { value: 'vram', label: 'VRAM' },
+  { value: 'max', label: 'Larger of the two' },
+]
+
 export interface SkuBody {
+  memoryGiB: number | null
+  billingBasis: BillingBasis
   gpuType: string
   gpusPerUnit: number
   hourlyRate: number
@@ -110,9 +123,11 @@ export interface SkuForm {
   spotDiscount: string
   description: string
   enabled: boolean
+  memoryGiB: string
+  billingBasis: BillingBasis
 }
 
-export const EMPTY_SKU_FORM: SkuForm = { name: '', gpuType: '', gpusPerUnit: '1', hourlyRate: '', currency: 'USD', spotDiscount: '0', description: '', enabled: true }
+export const EMPTY_SKU_FORM: SkuForm = { name: '', gpuType: '', gpusPerUnit: '1', hourlyRate: '', currency: 'USD', spotDiscount: '0', description: '', enabled: true, memoryGiB: '', billingBasis: 'share' }
 
 export function skuToForm(s: Sku): SkuForm {
   return {
@@ -124,6 +139,8 @@ export function skuToForm(s: Sku): SkuForm {
     spotDiscount: String(s.spec.spotDiscount ?? 0),
     description: s.spec.description ?? '',
     enabled: s.spec.enabled !== false,
+    memoryGiB: s.spec.memoryGiB ? String(s.spec.memoryGiB) : '',
+    billingBasis: s.spec.billingBasis ?? 'share',
   }
 }
 
@@ -133,7 +150,7 @@ export function parseRate(raw: string): number | null {
   return /^\d+(\.\d+)?$/.test(t) ? Number(t) : null
 }
 
-export type SkuErrors = Partial<Record<'name' | 'gpuType' | 'gpusPerUnit' | 'hourlyRate' | 'currency' | 'spotDiscount', string>>
+export type SkuErrors = Partial<Record<'name' | 'gpuType' | 'gpusPerUnit' | 'hourlyRate' | 'currency' | 'spotDiscount' | 'memoryGiB', string>>
 
 export function skuErrors(f: SkuForm, editing: boolean): SkuErrors {
   const e: SkuErrors = {}
@@ -148,6 +165,12 @@ export function skuErrors(f: SkuForm, editing: boolean): SkuErrors {
   if (!/^[A-Za-z]{3}$/.test(f.currency.trim())) e.currency = 'Use a 3-letter currency code, for example USD.'
   const d = parseIntStrict(f.spotDiscount)
   if (d === null || d < 0 || d > 100) e.spotDiscount = 'Enter a whole percent from 0 to 100.'
+  if (f.memoryGiB.trim() === '') {
+    if (f.billingBasis !== 'share') e.memoryGiB = 'Billing by VRAM needs the memory of one GPU.'
+  } else {
+    const m = parseIntStrict(f.memoryGiB)
+    if (m === null || m < 1 || m > 4096) e.memoryGiB = 'Enter whole GiB from 1 to 4096.'
+  }
   return e
 }
 
@@ -160,6 +183,8 @@ export function buildSkuBody(f: SkuForm): SkuBody & { name: string } {
     hourlyRate: parseRate(f.hourlyRate) ?? 0,
     currency: f.currency.trim().toUpperCase(),
     spotDiscount: parseIntStrict(f.spotDiscount) ?? 0,
+    memoryGiB: parseIntStrict(f.memoryGiB),
+    billingBasis: f.billingBasis,
     description: f.description.trim(),
     enabled: f.enabled,
   }
