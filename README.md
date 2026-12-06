@@ -35,7 +35,7 @@ Gryvia ships Flight Recorder, eBPF fabric intelligence, workload intelligence, t
 ```bash
 ./scripts/kind-demo.sh                                   # whole platform on kind, demo data, dashboard, no GPUs needed
 gryvia submit --image pytorch/pytorch --gpu 0.5 -- python train.py   # half a GPU, queued and placed for you
-gryvia status                                            # what is running, where, and what it costs
+gryvia status                                            # platform health: components, workloads and nodes (spend: gryvia cost)
 ```
 
 Full walk-through: [Quickstart](#quickstart).
@@ -107,7 +107,19 @@ chart installs it on your cluster; one script turns a fresh GPU server into a no
 ## Quickstart
 
 Requirements: a Kubernetes 1.30+ cluster and Helm for an install; [kind](https://kind.sigs.k8s.io) (with a container
-runtime) and `kubectl` for the demo. The CLI builds with `cargo build --release` in `cli/`.
+runtime) and `kubectl` for the demo. The CLI is built from source (Rust); see [Install the CLI](#install-the-cli).
+
+### Install the CLI
+
+`cargo build --release` in `cli/` leaves the binary at `cli/target/release/gryvia`, which is not on your `PATH`. Put it
+there with one of:
+
+```bash
+cd cli && make install                  # builds, then sudo cp target/release/gryvia /usr/local/bin/
+cd cli && cargo install --path .        # installs to ~/.cargo/bin (on your PATH if Rust's env is loaded)
+```
+
+Check with `gryvia --version`. More in [cli/README.md](cli/README.md).
 
 ### Try it in five minutes (no GPUs)
 
@@ -139,7 +151,8 @@ or `kubectl`:
 ```bash
 gryvia -n gryvia-system submit --file examples/training/simple-pytorch-training.yaml
 gryvia -n gryvia-system list jobs
-gryvia status                      # platform report; `gryvia status <job-name>` for one job
+gryvia status                      # platform report (health, not cost); `gryvia status <job-name>` for one job
+gryvia cost --period month        # spend per team
 ```
 
 The example requests storage from a StorageClass named `vast-fast`; edit or remove that line unless you have one.
@@ -283,6 +296,24 @@ gryvia invoice --month 2026-09         # estimate: JSON or CSV, no payments
 Also in the dashboard (Catalog, Usage, Tenants, Invoices) and under `/api/skus`, `/api/tenants`, `/api/usage`,
 `/api/invoices`. See [GPU as a Service](website/docs/guides/GPU_AS_A_SERVICE.md) and
 [GPU cloud platform](docs/gpu-cloud-platform.md).
+
+</details>
+
+<details>
+<summary><b>Physical GPU certification lab</b></summary>
+
+`scripts/gpu-lab/` holds read-mostly probes that run as a one-off Kubernetes Job on a dedicated GPU test cluster, in an
+existing namespace you name. They need real GPUs: nothing here has been run on GPU hardware yet, so it certifies
+nothing until you attach results. Pick a probe with `GPU_LAB_MODE`:
+
+```bash
+GPU_LAB_CONTEXT=lab GPU_LAB_NAMESPACE=gpu-lab GPU_LAB_MODE=cuda bash scripts/gpu-lab/run.sh
+GPU_LAB_CONTEXT=lab GPU_LAB_NAMESPACE=gpu-lab GPU_DRA_CLASS=gpu.nvidia.com bash scripts/gpu-lab/dra.sh
+```
+
+`cuda` (default), `nccl`, `power`, `transfer` and `diagnostics` are described in
+[docs/hardware-certification-roadmap.md](docs/hardware-certification-roadmap.md), together with the DRA probe, the
+manual `Physical GPU lab` workflow and the gates still open.
 
 </details>
 

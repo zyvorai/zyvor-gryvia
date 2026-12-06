@@ -265,6 +265,8 @@ llmGateway:
   and the provider's `region` (`"*"` matches any). The policy is validated at start and unknown fields are refused, so
   a misspelt restriction stops the gateway instead of widening it. Region labels are your declaration; the gateway
   cannot check where a provider runs.
+- A provider `url` must be `https`, with no credentials or query. A provider inside your own network that serves plain
+  `http` needs `"allowHTTP": true` on that provider; without it the policy is refused at start.
 - Providers are tried in order and only a 2xx reply is used; otherwise the caller gets the local answer, never the
   provider's error. Redirects are not followed. The caller's key is not forwarded.
 - Failover happens only before anything was written to the caller. A request that timed out locally may have run on
