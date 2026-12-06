@@ -65,6 +65,14 @@ spec:
                 - vram
                 - max
                 type: string
+              billingGranularity:
+                default: hour
+                description: 'BillingGranularity controls proration: hour (default,
+                  wall-clock hours) or minute (ceil to minutes then /60).'
+                enum:
+                - hour
+                - minute
+                type: string
               currency:
                 default: USD
                 description: Currency is the ISO currency code of hourlyRate
@@ -101,6 +109,44 @@ spec:
                 maximum: 4096
                 minimum: 1
                 type: integer
+              prices:
+                description: |-
+                  Prices overrides hourlyRate and currency for a tenant's region and/or tier (GryviaTenant spec.billing.region
+                  and spec.billing.tier). The best match wins: region and tier both equal, then region only, then tier only,
+                  then hourlyRate. Each entry may use its own currency.
+                items:
+                  description: |-
+                    GryviaSkuPrice is one price of a SKU for a region and/or tier. At least one of region and tier is set; an
+                    entry with only a region applies to every tier of that region, and the other way round.
+                  properties:
+                    currency:
+                      description: Currency is the ISO currency code of hourlyRate;
+                        empty means the SKU's currency
+                      pattern: ^[A-Z]{3}$
+                      type: string
+                    hourlyRate:
+                      description: HourlyRate is the price per GPU-hour
+                      minimum: 0
+                      type: number
+                    region:
+                      description: Region this price applies to (compared case-insensitively
+                        with the tenant's spec.billing.region)
+                      pattern: ^[A-Za-z0-9]([-A-Za-z0-9._]{0,61}[A-Za-z0-9])?$
+                      type: string
+                    tier:
+                      description: Tier this price applies to (compared case-insensitively
+                        with the tenant's spec.billing.tier)
+                      pattern: ^[A-Za-z0-9]([-A-Za-z0-9._]{0,61}[A-Za-z0-9])?$
+                      type: string
+                  required:
+                  - hourlyRate
+                  type: object
+                  x-kubernetes-validations:
+                  - message: a price needs a region, a tier or both
+                    rule: has(self.region) || has(self.tier)
+                maxItems: 64
+                type: array
+                x-kubernetes-list-type: atomic
               spotDiscount:
                 description: SpotDiscount is the percentage discount for spot capacity
                   (0-100)

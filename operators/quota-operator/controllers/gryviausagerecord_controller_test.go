@@ -534,3 +534,47 @@ func TestUsage_SkuWithoutBasisKeepsComputeShareAndReportsVram(t *testing.T) {
 		t.Fatalf("record = %+v", rec.Spec)
 	}
 }
+
+func TestUsage_RegionAndTierPricing(t *testing.T) {
+	priced := sku("h100", "H100", 4, nil) // base currency EUR
+	priced.Spec.Prices = []gryviav1.GryviaSkuPrice{
+		{Region: "us-east", HourlyRate: 4.5, Currency: "USD"},
+		{Region: "us-east", Tier: "premium", HourlyRate: 6.25, Currency: "USD"},
+		{Tier: "premium", HourlyRate: 5},
+	}
+	withBilling := func(name, region, tier string) *gryviav1.GryviaTenant {
+		tn := tenantObj(name)
+		tn.Spec.Billing = &gryviav1.TenantBilling{Region: region, Tier: tier}
+		return tn
+	}
+	tests := []struct {
+		name       string
+		tenant     *gryviav1.GryviaTenant
+		wantRate   float64
+		wantCur    string
+		wantRegion string
+		wantTier   string
+	}{
+		{"no billing block uses the base price", tenantObj("acme"), 4, "EUR", "", ""},
+		{"region price in another currency", withBilling("acme", "us-east", ""), 4.5, "USD", "us-east", ""},
+		{"region and tier price", withBilling("acme", "us-east", "premium"), 6.25, "USD", "us-east", "premium"},
+		{"tier price inherits the SKU currency", withBilling("acme", "", "premium"), 5, "EUR", "", "premium"},
+		{"unlisted region falls back to base", withBilling("acme", "ap-south", ""), 4, "EUR", "", ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			now := t0.Add(2 * time.Hour)
+			start := t0
+			r, c := newUsageReconciler(&now,
+				usageJob("tenant-acme", "j", "u1", "Running", "H100", 2, &start, nil), priced, tc.tenant)
+			reconcileJob(t, r, "tenant-acme", "j")
+			s := getRecord(t, c, "tenant-acme", "u1").Spec
+			if !near(s.Rate, tc.wantRate) || s.Currency != tc.wantCur || s.PriceRegion != tc.wantRegion || s.PriceTier != tc.wantTier {
+				t.Errorf("got rate %v %s region %q tier %q", s.Rate, s.Currency, s.PriceRegion, s.PriceTier)
+			}
+			if want := 2 * 2 * tc.wantRate; !near(s.Cost, want) { // 2 GPUs for 2 hours
+				t.Errorf("cost = %v, want %v", s.Cost, want)
+			}
+		})
+	}
+}

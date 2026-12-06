@@ -152,7 +152,7 @@ func (r *GryviaUsageRecordReconciler) Reconcile(ctx context.Context, req ctrl.Re
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	sku, rate, currency, err := r.resolveRate(ctx, job.Spec.GpuType, tenant)
+	sku, price, err := r.resolveRate(ctx, job.Spec.GpuType, tenant)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -185,9 +185,11 @@ func (r *GryviaUsageRecordReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		Start:         runStart,
 		End:           endPtr,
 		GpuHours:      gpuHours,
-		Rate:          rate,
-		Cost:          gpuHours * rate,
-		Currency:      currency,
+		Rate:          price.HourlyRate,
+		Cost:          gpuHours * price.HourlyRate,
+		Currency:      price.Currency,
+		PriceRegion:   price.Region,
+		PriceTier:     price.Tier,
 		Final:         final,
 	}
 
@@ -334,29 +336,27 @@ func (r *GryviaUsageRecordReconciler) resolveTenant(ctx context.Context, job *gr
 }
 
 // resolveRate prices a GPU type: the matching enabled GryviaGpuSku (restricted to the
-// tenant's allowedSkus when set) or, only when the cluster has no SKUs at all, the
+// tenant's allowedSkus when set), at the price of the tenant's billing region and tier (see
+// GryviaGpuSkuSpec.PriceFor), or, only when the cluster has no SKUs at all, the
 // shared default table. A type no SKU covers is metered at rate 0 (and is rejected by
 // the quota controller when the tenant restricts SKUs).
-func (r *GryviaUsageRecordReconciler) resolveRate(ctx context.Context, gpuType string, tenant *gryviav1.GryviaTenant) (sku *gryviav1.GryviaGpuSku, rate float64, currency string, err error) {
+func (r *GryviaUsageRecordReconciler) resolveRate(ctx context.Context, gpuType string, tenant *gryviav1.GryviaTenant) (*gryviav1.GryviaGpuSku, gryviav1.Price, error) {
 	skus := &gryviav1.GryviaGpuSkuList{}
-	if err = r.List(ctx, skus); err != nil {
-		return nil, 0, "", err
+	if err := r.List(ctx, skus); err != nil {
+		return nil, gryviav1.Price{}, err
 	}
 	if len(skus.Items) == 0 {
-		return nil, pricing.DefaultRate(gpuType), pricing.DefaultCurrency, nil
+		return nil, gryviav1.Price{HourlyRate: pricing.DefaultRate(gpuType), Currency: pricing.DefaultCurrency}, nil
 	}
 	var allowed []string
 	if tenant != nil {
 		allowed = tenant.Spec.AllowedSkus
 	}
 	if s := findSku(skus.Items, gpuType, allowed); s != nil {
-		cur := s.Spec.Currency
-		if cur == "" {
-			cur = pricing.DefaultCurrency
-		}
-		return s, s.Spec.HourlyRate, cur, nil
+		region, tier := tenant.PricingFor()
+		return s, s.Spec.PriceFor(region, tier), nil
 	}
-	return nil, 0, pricing.DefaultCurrency, nil
+	return nil, gryviav1.Price{Currency: pricing.DefaultCurrency}, nil
 }
 
 // skuEnabled treats an unset enabled flag as true (the CRD default).

@@ -18,7 +18,18 @@ export interface Sku {
     billingBasis?: BillingBasis
     /** Derived by the gateway: hourlyRate / memoryGiB. */
     vramGiBHourlyRate?: number
+    /** Region and tier prices; the gateway sends them to admins only. */
+    prices?: SkuPrice[]
+    /** The price for the caller's tenant (or the region and tier asked for). */
+    effectivePrice?: { hourlyRate: number; currency: string; region?: string; tier?: string }
   }
+}
+
+export interface SkuPrice {
+  region?: string
+  tier?: string
+  hourlyRate: number
+  currency?: string
 }
 
 export type BillingBasis = 'share' | 'vram' | 'max'
@@ -38,6 +49,7 @@ export interface SkuBody {
   spotDiscount: number
   description: string
   enabled: boolean
+  prices: SkuPrice[]
 }
 
 export interface TenantResource {
@@ -48,6 +60,9 @@ export interface TenantResource {
     namespace?: string
     quotas?: { maxGPUs?: number } & Record<string, unknown>
     networkPolicy?: { isolated?: boolean } & Record<string, unknown>
+    /** Price region and tier (spec.billing). */
+    region?: string
+    tier?: string
   }
   status?: { health?: string; memberCount?: number; namespacesManaged?: number; currentUsage?: Record<string, unknown> }
 }
@@ -125,9 +140,41 @@ export interface SkuForm {
   enabled: boolean
   memoryGiB: string
   billingBasis: BillingBasis
+  /** One price per line: "region", "region/tier" or "/tier", then the rate and optionally a currency. */
+  prices: string
 }
 
-export const EMPTY_SKU_FORM: SkuForm = { name: '', gpuType: '', gpusPerUnit: '1', hourlyRate: '', currency: 'USD', spotDiscount: '0', description: '', enabled: true, memoryGiB: '', billingBasis: 'share' }
+export const EMPTY_SKU_FORM: SkuForm = { name: '', gpuType: '', gpusPerUnit: '1', hourlyRate: '', currency: 'USD', spotDiscount: '0', description: '', enabled: true, memoryGiB: '', billingBasis: 'share', prices: '' }
+
+const PRICE_LABEL = /^[A-Za-z0-9]([-A-Za-z0-9._]{0,61}[A-Za-z0-9])?$/
+
+/** Parse the price lines of the SKU form. Returns the prices, or the message for the first bad line. */
+export function parsePrices(text: string): { prices: SkuPrice[]; error?: string } {
+  const prices: SkuPrice[] = []
+  const seen = new Set<string>()
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean)
+  for (const [i, line] of lines.entries()) {
+    const bad = (why: string) => ({ prices: [], error: `Price line ${i + 1}: ${why}` })
+    const parts = line.split(/\s+/)
+    if (parts.length < 2 || parts.length > 3) return bad('write "region/tier rate currency", for example "eu-west/premium 5.50 EUR".')
+    const [key, rawRate, cur] = parts
+    const [region = '', tier = '', ...extra] = key.split('/')
+    if (extra.length || (!region && !tier)) return bad('name a region, a tier or both ("eu-west", "eu-west/premium", "/premium").')
+    if ((region && !PRICE_LABEL.test(region)) || (tier && !PRICE_LABEL.test(tier))) return bad('region and tier use letters, digits, ".", "_" and "-".')
+    const rate = parseRate(rawRate)
+    if (rate === null) return bad('the rate must be a number, for example 2.50.')
+    if (cur !== undefined && !/^[A-Za-z]{3}$/.test(cur)) return bad('the currency is a 3-letter code.')
+    const id = `${region.toLowerCase()}/${tier.toLowerCase()}`
+    if (seen.has(id)) return bad('the same region and tier appear twice.')
+    seen.add(id)
+    prices.push({ ...(region && { region }), ...(tier && { tier }), hourlyRate: rate, ...(cur && { currency: cur.toUpperCase() }) })
+  }
+  return { prices }
+}
+
+export function pricesToText(prices?: SkuPrice[]): string {
+  return (prices ?? []).map((p) => [`${p.region ?? ''}${p.tier ? `/${p.tier}` : ''}`, p.hourlyRate, p.currency].filter((x) => x !== undefined && x !== '').join(' ')).join('\n')
+}
 
 export function skuToForm(s: Sku): SkuForm {
   return {
@@ -141,6 +188,7 @@ export function skuToForm(s: Sku): SkuForm {
     enabled: s.spec.enabled !== false,
     memoryGiB: s.spec.memoryGiB ? String(s.spec.memoryGiB) : '',
     billingBasis: s.spec.billingBasis ?? 'share',
+    prices: pricesToText(s.spec.prices),
   }
 }
 
@@ -150,7 +198,7 @@ export function parseRate(raw: string): number | null {
   return /^\d+(\.\d+)?$/.test(t) ? Number(t) : null
 }
 
-export type SkuErrors = Partial<Record<'name' | 'gpuType' | 'gpusPerUnit' | 'hourlyRate' | 'currency' | 'spotDiscount' | 'memoryGiB', string>>
+export type SkuErrors = Partial<Record<'name' | 'gpuType' | 'gpusPerUnit' | 'hourlyRate' | 'currency' | 'spotDiscount' | 'memoryGiB' | 'prices', string>>
 
 export function skuErrors(f: SkuForm, editing: boolean): SkuErrors {
   const e: SkuErrors = {}
@@ -171,6 +219,8 @@ export function skuErrors(f: SkuForm, editing: boolean): SkuErrors {
     const m = parseIntStrict(f.memoryGiB)
     if (m === null || m < 1 || m > 4096) e.memoryGiB = 'Enter whole GiB from 1 to 4096.'
   }
+  const p = parsePrices(f.prices)
+  if (p.error) e.prices = p.error
   return e
 }
 
@@ -187,6 +237,7 @@ export function buildSkuBody(f: SkuForm): SkuBody & { name: string } {
     billingBasis: f.billingBasis,
     description: f.description.trim(),
     enabled: f.enabled,
+    prices: parsePrices(f.prices).prices,
   }
 }
 

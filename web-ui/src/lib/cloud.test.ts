@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   EMPTY_SKU_FORM, EMPTY_TENANT_FORM, buildSkuBody, buildTenantBody, defaultUsageRange, exportFilename, formatRate, keyHeader, parseGroupBy,
-  parseRate, rangeError, skuErrors, skuToForm, spotRate, tenantErrors, toggleValue, usageParams, visibleSkus, type Sku,
+  parsePrices, parseRate, pricesToText, rangeError, skuErrors, skuToForm, spotRate, tenantErrors, toggleValue, usageParams, visibleSkus, type Sku,
 } from './cloud'
 
 const sku = (name: string, enabled?: boolean): Sku => ({ metadata: { name }, spec: { gpuType: 'A100', hourlyRate: 2.5, enabled } })
@@ -45,13 +45,28 @@ describe('sku form', () => {
   })
   it('builds the request body', () => {
     expect(buildSkuBody({ ...valid, currency: 'eur', spotDiscount: '30', description: ' 80GB ' })).toEqual({
-      name: 'a100', gpuType: 'A100-80G', gpusPerUnit: 1, hourlyRate: 2.5, currency: 'EUR', spotDiscount: 30, description: '80GB', enabled: true, memoryGiB: null, billingBasis: 'share',
+      name: 'a100', gpuType: 'A100-80G', gpusPerUnit: 1, hourlyRate: 2.5, currency: 'EUR', spotDiscount: 30, description: '80GB', enabled: true, memoryGiB: null, billingBasis: 'share', prices: [],
     })
     expect(buildSkuBody({ ...valid, memoryGiB: ' 80 ', billingBasis: 'vram' })).toMatchObject({ memoryGiB: 80, billingBasis: 'vram' })
   })
   it('round-trips through the form', () => {
     const s: Sku = { metadata: { name: 'x' }, spec: { gpuType: 'H100', gpusPerUnit: 8, hourlyRate: 30, currency: 'USD', spotDiscount: 40, description: 'd', enabled: false, memoryGiB: 80, billingBasis: 'max' } }
-    expect(skuToForm(s)).toEqual({ name: 'x', gpuType: 'H100', gpusPerUnit: '8', hourlyRate: '30', currency: 'USD', spotDiscount: '40', description: 'd', enabled: false, memoryGiB: '80', billingBasis: 'max' })
+    expect(skuToForm(s)).toEqual({ name: 'x', gpuType: 'H100', gpusPerUnit: '8', hourlyRate: '30', currency: 'USD', spotDiscount: '40', description: 'd', enabled: false, memoryGiB: '80', billingBasis: 'max', prices: '' })
+  })
+  it('parses and prints region and tier prices', () => {
+    const text = 'eu-west 4.40 eur\neu-west/premium 5.5 EUR\n\n/premium 5'
+    expect(parsePrices(text)).toEqual({
+      prices: [
+        { region: 'eu-west', hourlyRate: 4.4, currency: 'EUR' },
+        { region: 'eu-west', tier: 'premium', hourlyRate: 5.5, currency: 'EUR' },
+        { tier: 'premium', hourlyRate: 5 },
+      ],
+    })
+    expect(parsePrices('').prices).toEqual([])
+    expect(pricesToText(parsePrices(text).prices)).toBe('eu-west 4.4 EUR\neu-west/premium 5.5 EUR\n/premium 5')
+    for (const bad of ['eu', 'eu x', '/ 2', 'a/b/c 2', 'bad! 2', 'eu 2 EURO', 'eu 2\nEU 3', '-eu 2']) expect(parsePrices(bad).error, bad).toBeTruthy()
+    expect(skuErrors({ ...valid, prices: 'eu' }, false).prices).toContain('Price line 1')
+    expect(buildSkuBody({ ...valid, prices: 'eu 3' }).prices).toEqual([{ region: 'eu', hourlyRate: 3 }])
   })
   it('parses rates strictly', () => {
     expect(parseRate('2.5')).toBe(2.5)

@@ -137,3 +137,46 @@ It is stored as `GryviaTenant` `spec.billing.commitment` (`endPeriod` is optiona
 - A prorated first month, prepaid balances, rollover of unused commitment and discounted commit rates are not
   implemented. Upgrade the CRDs (`GryviaTenant`, `GryviaInvoice`) before using it: Helm does not upgrade CRDs, and an
   older schema drops the fields.
+
+## Region and tier pricing
+
+A `GryviaGpuSku` has one base price (`hourlyRate`, `currency`). `spec.prices` adds prices for a region, a tier, or
+both, each in its own currency:
+
+```yaml
+spec:
+  gpuType: H100
+  hourlyRate: 6.5          # base price, USD
+  currency: USD
+  prices:
+    - {region: eu-west, hourlyRate: 6.9, currency: EUR}
+    - {region: eu-west, tier: premium, hourlyRate: 8.4, currency: EUR}
+    - {tier: premium, hourlyRate: 7.5}      # no currency: the SKU's (USD)
+```
+
+A tenant picks its price with `GryviaTenant` `spec.billing.region` and `spec.billing.tier`
+(`PUT /api/tenants/{name}/pricing {"region": "eu-west", "tier": "premium"}`, admin; a missing field clears it).
+Rules:
+
+- An entry applies when each of its `region` and `tier` that is set equals the tenant's (case-insensitive). Among
+  the entries that apply the most specific wins: region and tier, then region only, then tier only; none applies:
+  the base price. A tenant without a region or tier only matches entries that do not name one. Two entries with
+  the same region and tier are refused by the API; if the CRD is edited directly the first listed wins.
+- The usage-record controller (and Slurm accounting) prices a record with the match at every refresh of an open
+  record and stores `rate`, `currency` and the matched `priceRegion` / `priceTier` on it. A sealed record keeps
+  its price; changing a tenant's region, a tier or a price re-prices only records that are still open, and every
+  entry the ledger copied from a sealed record keeps the old price.
+- A **tier is a price class the provider assigns to a tenant. It does not change scheduling priority or
+  preemption**; use `GryviaPriority`/quotas for that.
+- An invoice has one currency. A tenant whose region price is in another currency than an earlier month's usage
+  can still be invoiced, but one month that mixes currencies cannot be finalized (409), so change a tenant's
+  region at a month boundary.
+- Catalog: `GET /api/skus` (and `/api/skus/{name}`) returns `effectivePrice` for the caller's tenant (when the
+  caller belongs to one tenant), or for `?region=&tier=` as a what-if. Only admins see the full `prices` list.
+  `gryvia catalog` shows the number of region/tier prices; `gryvia tenant get` shows the tenant's region and tier;
+  the Catalog page edits prices (one per line, `region/tier rate currency`) and shows each tenant its own price.
+- Not done: the admission-time budget forecast of the ai-operator still uses the SKU's base price, so a budget
+  check for a tenant with a regional price can be off by the difference; network egress and token prices have no
+  region or tier; no per-tenant price overrides below the SKU; no currency conversion (each price is stated, never
+  derived). Upgrade the CRDs (`GryviaGpuSku`, `GryviaTenant`, `GryviaUsageRecord`) first: Helm does not upgrade
+  CRDs, and an older schema drops the new fields.

@@ -179,3 +179,15 @@ func TestResolveRateAndForecast(t *testing.T) {
 		t.Error("default hours")
 	}
 }
+
+func TestResolveRateForRegionAndTier(t *testing.T) {
+	s := gryviav1.GryviaGpuSku{ObjectMeta: metav1.ObjectMeta{Name: "h"}, Spec: gryviav1.GryviaGpuSkuSpec{
+		GpuType: "H100", HourlyRate: 8, Prices: []gryviav1.GryviaSkuPrice{{Region: "eu", HourlyRate: 9, Currency: "EUR"}}}}
+	skus := []gryviav1.GryviaGpuSku{s}
+	if r := ResolveRateFor(skus, "H100", nil, "eu", ""); r.PerGPUHour != 9 || r.Currency != "EUR" || !r.Found {
+		t.Errorf("eu: %+v", r)
+	}
+	if r := ResolveRate(skus, "H100", nil); r.PerGPUHour != 8 || r.Currency != "USD" {
+		t.Errorf("base: %+v", r)
+	}
+}

@@ -42,6 +42,14 @@ class Commitment(BaseModel):
         return self
 
 
+class Pricing(BaseModel):
+    """The region and tier whose GryviaGpuSku prices the tenant pays; null or absent clears the field."""
+    model_config = ConfigDict(extra="forbid")
+
+    region: Optional[str] = Field(default=None, pattern=r"^[A-Za-z0-9]([-A-Za-z0-9._]{0,61}[A-Za-z0-9])?$")
+    tier: Optional[str] = Field(default=None, pattern=r"^[A-Za-z0-9]([-A-Za-z0-9._]{0,61}[A-Za-z0-9])?$")
+
+
 def to_ui(obj: Dict[str, Any]) -> Dict[str, Any]:
     name = (obj.get("metadata") or {}).get("name", "")
     s, st = obj.get("spec") or {}, obj.get("status") or {}
@@ -55,6 +63,8 @@ def to_ui(obj: Dict[str, Any]) -> Dict[str, Any]:
             "quotas": quotas or None,
             "networkPolicy": s.get("networkPolicy"),
             "commitment": (s.get("billing") or {}).get("commitment"),
+            "region": (s.get("billing") or {}).get("region"),
+            "tier": (s.get("billing") or {}).get("tier"),
         }),
         "status": prune({
             "health": st.get("health"),
@@ -109,6 +119,17 @@ def build_router(deps: Deps) -> APIRouter:
                              __=Depends(require_admin)):
         patched = await patch_item(deps, PLURAL, name, {"spec": {"billing": {
             "commitment": {**body.model_dump(), "endPeriod": body.endPeriod}}}})  # null removes an old end
+        tenancy.clear_cache()
+        return to_ui(patched)
+
+    @router.put("/api/tenants/{name}/pricing")
+    @deps.limiter.limit("10/minute")
+    async def set_pricing(request: Request, name: str, body: Pricing, _=Depends(deps.verify_auth),
+                          __=Depends(require_admin)):
+        """Set the billing region and tier. Records of running jobs are re-priced at their next refresh;
+        sealed usage records keep the price they were sealed with."""
+        patched = await patch_item(deps, PLURAL, name, {"spec": {"billing": {
+            "region": body.region, "tier": body.tier}}})  # null removes the field
         tenancy.clear_cache()
         return to_ui(patched)
 
