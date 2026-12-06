@@ -1,4 +1,4 @@
-"""Render a dedicated indexed NCCL validation Job with rank-scoped credentials."""
+"""Render a dedicated indexed NCCL validation Job with shared per-job credentials."""
 import json
 import argparse
 from deployment import LABEL, IMAGE
