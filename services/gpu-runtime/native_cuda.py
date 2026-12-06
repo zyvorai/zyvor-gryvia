@@ -36,6 +36,7 @@ class Driver:
         self.bind("cuEventQuery",[C.c_void_p])
         self.module=None
         self.blas=None
+        self.dnn=None
         self.call("cuInit",0)
         device=C.c_int()
         self.call("cuDeviceGet",C.byref(device),ordinal)
@@ -180,6 +181,16 @@ class Driver:
             self.synchronize()
         else:
             self.stream_sync(stream)
+    def softmax(self,src,out,rows,cols,stream=None):
+        from native_dnn import Dnn
+        self.current()
+        if self.dnn is None:
+            self.dnn=Dnn()
+        self.dnn.softmax(src,out,rows,cols,stream)
+        if stream is None:
+            self.synchronize()
+        else:
+            self.stream_sync(stream)
     def stream_create(self):
         self.current()
         stream=C.c_void_p()
@@ -220,6 +231,10 @@ class Driver:
                 self.synchronize()
                 self.blas.close()
                 self.blas=None
+            if self.dnn is not None:
+                self.synchronize()
+                self.dnn.close()
+                self.dnn=None
             self.call("cuCtxDestroy_v2",self.ctx)
             self.ctx=None
 
@@ -310,6 +325,17 @@ class NativeEngine:
             if op=="synchronize":
                 self.driver.synchronize()
                 return {"synchronized":True}
+            if op=="softmax":
+                rows,cols=r["rows"],r["cols"]
+                if any(type(x) is not int or not 1<=x<=65536 for x in (rows,cols)) or rows*cols>16777216:
+                    raise ValueError("invalid softmax dimensions")
+                src,sn=self.buffers[r["src"]]
+                out,on=self.buffers[r["out"]]
+                if src==out or min(sn,on)<rows*cols*4:
+                    raise ValueError("invalid softmax buffers")
+                stream=self.streams[r["stream"]] if "stream" in r else None
+                self.driver.softmax(src,out,rows,cols,stream)
+                return {"shape":[rows,cols],"dtype":"fp32"}
             if op=="gemm_batched":
                 m,n,k,batch=(r[x] for x in ("m","n","k","batch"))
                 dtype=r["dtype"]
