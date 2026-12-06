@@ -357,6 +357,10 @@ rules:
   - gryviatenants
   - gryviausagerecords
   - gryviafabricsignals
+  # Read-only pages: GPU pools, live experiments and federations (these 502'd without a rule).
+  - gryviagpupools
+  - gryvialiveexperiments
+  - gryviafederations
   verbs: ["get", "list", "watch"]
 {{- if (dig "apiGateway" "networkCost" "enabled" nil .Values.AsMap) }}
 # apiGateway.networkCost.enabled: read the measured network usage and its price list.
