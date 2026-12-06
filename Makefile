@@ -62,7 +62,7 @@ test-api-gateway: ## Test API Gateway
 	cd services/api-gateway && pytest
 
 ## Docker targets
-docker-build: docker-build-operators docker-build-cli docker-build-web-ui docker-build-api-gateway ## Build all Docker images
+docker-build: docker-build-operators docker-build-cli docker-build-api-gateway ## Build all Docker images
 
 docker-build-operators: ## Build operator Docker images
 	@echo "${GREEN}Building operator images...${RESET}"
@@ -77,14 +77,9 @@ docker-build-cli: ## Build CLI Docker image
 	docker build -t $(REGISTRY)/gryvia-cli:$(VERSION) cli
 	docker tag $(REGISTRY)/gryvia-cli:$(VERSION) $(REGISTRY)/gryvia-cli:latest
 
-docker-build-web-ui: ## Build Web UI Docker image
-	@echo "${GREEN}Building Web UI image...${RESET}"
-	docker build -t $(REGISTRY)/gryvia-ui:$(VERSION) -f docker/Dockerfile.ui .
-	docker tag $(REGISTRY)/gryvia-ui:$(VERSION) $(REGISTRY)/gryvia-ui:latest
-
-docker-build-api-gateway: ## Build API Gateway Docker image
+docker-build-api-gateway: ## Build the API Gateway image (it also builds and serves the dashboard)
 	@echo "${GREEN}Building API Gateway image...${RESET}"
-	docker build -t $(REGISTRY)/gryvia-api-gateway:$(VERSION) services/api-gateway
+	docker build -t $(REGISTRY)/gryvia-api-gateway:$(VERSION) -f services/api-gateway/Dockerfile .
 	docker tag $(REGISTRY)/gryvia-api-gateway:$(VERSION) $(REGISTRY)/gryvia-api-gateway:latest
 
 docker-push: ## Push all Docker images
@@ -95,8 +90,6 @@ docker-push: ## Push all Docker images
 	done
 	docker push $(REGISTRY)/gryvia-cli:$(VERSION)
 	docker push $(REGISTRY)/gryvia-cli:latest
-	docker push $(REGISTRY)/gryvia-ui:$(VERSION)
-	docker push $(REGISTRY)/gryvia-ui:latest
 	docker push $(REGISTRY)/gryvia-api-gateway:$(VERSION)
 	docker push $(REGISTRY)/gryvia-api-gateway:latest
 

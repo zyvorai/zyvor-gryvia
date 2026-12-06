@@ -42,7 +42,7 @@ fi
 VER="${TAG#v}"
 HOST="${REGISTRY%%/*}"
 ORG="${REGISTRY#*/}"
-IMAGES=(gpu-operator ai-operator quota-operator storage-operator network-operator network-intelligence-operator ebpf-collector api-gateway ui)
+IMAGES=(gpu-operator ai-operator quota-operator storage-operator network-operator network-intelligence-operator ebpf-collector api-gateway)
 CHARTS=(gryvia network-intelligence)
 CLI_TARGETS=(linux-amd64 linux-arm64 darwin-arm64)
 IDENTITY_RE="^https://github.com/${REPO}/\\.github/workflows/release\\.yml@refs/.+\$"

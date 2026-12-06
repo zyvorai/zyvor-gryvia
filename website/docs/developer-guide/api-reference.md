@@ -17,7 +17,7 @@ it or skip verification):
 https://gryvia-api-gateway.gryvia-system.svc.cluster.local:8080
 ```
 
-Through the dashboard (`gryvia-ui`, port 443, or the NodePort/Ingress you configured) the same routes are proxied under
+Through the `gryvia-ui` Service (port 443, or the NodePort/Ingress you configured), which is the same gateway, the routes are under
 `/api/`:
 
 ```

@@ -5,6 +5,19 @@ and the project aims to follow [Semantic Versioning](https://semver.org/) once i
 
 ## [Unreleased]
 
+### Changed
+- The dashboard is served by the API gateway itself; the nginx-based `gryvia-ui` image and Deployment are gone. The
+  `gryvia-ui` Service (443, HTTPS) remains and selects the gateway pods, so port-forwards, NodePorts, the Ingress and the
+  Gateway API routes keep working. `ui.image`, `ui.replicas` and `ui.resources` are no longer used (size the dashboard with
+  `apiGateway.*`), the gateway image is built from the repository root (`docker build -f services/api-gateway/Dockerfile .`),
+  and with `networkPolicy.enabled` the gateway pods accept TCP 8080 from any client. Behind an Ingress or Setura, set that
+  proxy's read timeout high enough for streamed chats. `gryvia status` shows the Dashboard as the gateway when there is no
+  separate UI workload.
+
+### Fixed
+- nginx no longer substitutes `Bearer demo-key-change-me` for a request without an `Authorization` header (the proxy that did
+  it is removed): an unauthenticated request now gets the gateway's 401.
+
 ### Added
 - LLM gateway idempotency keys: an `Idempotency-Key` header makes a retried request return the stored reply (billed once); a different body is 422, a concurrent duplicate 409; bounded in-memory retention per replica. Unit tests with stand-in upstreams only. See docs/llm-gateway.md.
 - LLM gateway latency targets (`latencyTargets` in the overflow policy): a recent TTFT or duration percentile over `maxMs` sends requests to a faster, residency-allowed overflow provider (reason `latency`) and steers between shared replicas. Unit tests with delaying stand-in servers only. See docs/llm-gateway.md.

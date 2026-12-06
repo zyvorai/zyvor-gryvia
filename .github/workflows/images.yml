@@ -12,6 +12,7 @@ on:
       - 'collector/**'
       - 'ebpf/**'
       - 'services/api-gateway/**'
+      - 'web-ui/**'
       - 'docker/**'
       - 'web-ui/**'
       - 'examples/rag/**'
@@ -46,7 +47,6 @@ jobs:
           - network-intelligence-operator
           - ebpf-collector
           - api-gateway
-          - ui
           - rag-ingest
           - agent-runtime
     steps:
@@ -66,11 +66,9 @@ jobs:
               echo "context=." >> "$GITHUB_OUTPUT"
               echo "file=collector/Dockerfile" >> "$GITHUB_OUTPUT" ;;
             api-gateway)
-              echo "context=services/api-gateway" >> "$GITHUB_OUTPUT"
-              echo "file=services/api-gateway/Dockerfile" >> "$GITHUB_OUTPUT" ;;
-            ui)
+              # The repository root: the image also builds the dashboard (web-ui) that the gateway serves.
               echo "context=." >> "$GITHUB_OUTPUT"
-              echo "file=docker/Dockerfile.ui" >> "$GITHUB_OUTPUT" ;;
+              echo "file=services/api-gateway/Dockerfile" >> "$GITHUB_OUTPUT" ;;
             rag-ingest)
               echo "context=examples/rag" >> "$GITHUB_OUTPUT"
               echo "file=examples/rag/Dockerfile" >> "$GITHUB_OUTPUT" ;;

@@ -261,7 +261,6 @@ install_gryvia() {
 wait_for_gryvia() {
   info "Waiting for Gryvia to be ready"
   run env KUBECONFIG="$KUBECONFIG_K3S" k3s kubectl -n "$NAMESPACE" rollout status deployment/gryvia-api-gateway --timeout=300s
-  run env KUBECONFIG="$KUBECONFIG_K3S" k3s kubectl -n "$NAMESPACE" rollout status deployment/gryvia-ui --timeout=300s
 }
 
 print_summary() {

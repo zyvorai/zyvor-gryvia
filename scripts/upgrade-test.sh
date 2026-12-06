@@ -119,7 +119,7 @@ upgrade-test plan
   cluster:  kind $CLUSTER, namespace $NS, values mode $VALUES_MODE
   steps:
    1. kind create cluster --name $CLUSTER
-   2. build gryvia-{gpu-operator,ai-operator,quota-operator,api-gateway,ui} for head (tag $HEAD_TAG)$([ "$BASE_MODE" = ref ] && echo " and for the base worktree (tag base)") and kind load them
+   2. build gryvia-{gpu-operator,ai-operator,quota-operator,api-gateway} (and ui for a base from before the gateway served the dashboard) for head (tag $HEAD_TAG)$([ "$BASE_MODE" = ref ] && echo " and for the base worktree (tag base)") and kind load them
    3. helm install gryvia (base) -n $NS --set namespace.create=false --set nvidiaDevicePlugin.enabled=false --set dcgmExporter.enabled=false --set monitoring.enabled=false --wait
    4. kubectl apply -f examples/demo/demo.yaml -f scripts/tests/upgrade-fixtures.yaml
    5. snapshot every gryvia.io kind (spec only) -> before
@@ -154,11 +154,15 @@ hm() { helm --kube-context "$CTX" "$@"; }
 
 build_images() { # build_images SRC_DIR TAG
 	local dir="$1" tag="$2" spec name ctx df
-	for spec in "gpu-operator:operators/gpu-operator:operators/gpu-operator/Dockerfile" \
-		"ai-operator:operators/ai-operator:operators/ai-operator/Dockerfile" \
-		"quota-operator:operators/quota-operator:operators/quota-operator/Dockerfile" \
-		"api-gateway:services/api-gateway:services/api-gateway/Dockerfile" \
-		"ui:.:docker/Dockerfile.ui"; do
+	local specs=("gpu-operator:operators/gpu-operator:operators/gpu-operator/Dockerfile"
+		"ai-operator:operators/ai-operator:operators/ai-operator/Dockerfile"
+		"quota-operator:operators/quota-operator:operators/quota-operator/Dockerfile")
+	if [ -f "$dir/docker/Dockerfile.ui" ]; then # a tree from before the gateway served the dashboard itself
+		specs+=("api-gateway:services/api-gateway:services/api-gateway/Dockerfile" "ui:.:docker/Dockerfile.ui")
+	else
+		specs+=("api-gateway:.:services/api-gateway/Dockerfile")
+	fi
+	for spec in "${specs[@]}"; do
 		IFS=: read -r name ctx df <<<"$spec"
 		echo "building gryvia-$name:$tag from $dir"
 		docker build -q -f "$dir/$df" -t "ghcr.io/zyvorai/gryvia-$name:$tag" "$dir/$ctx" >/dev/null

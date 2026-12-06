@@ -275,7 +275,12 @@ pub fn build_model(inputs: &Inputs) -> StatusModel {
         ("API gateway", is_gateway as fn(&str) -> bool),
         ("Dashboard", is_dashboard as fn(&str) -> bool),
     ] {
-        let (states, lines) = states_of(&pred);
+        let (mut states, mut lines) = states_of(&pred);
+        // The gateway serves the dashboard itself; only releases from before that have a separate gryvia-ui workload.
+        let served_by_gateway = label == "Dashboard" && lines.is_empty();
+        if served_by_gateway {
+            (states, lines) = states_of(&is_gateway);
+        }
         let (state, detail) = if lines.is_empty() {
             (Marker::Error, "not installed".to_string())
         } else {
@@ -1040,10 +1045,20 @@ mod tests {
     #[test]
     fn errors_section_lists_the_problems() {
         let mut i = healthy();
-        i.workloads.retain(|w| w.name != "gryvia-ui");
+        i.workloads
+            .retain(|w| w.name != "gryvia-ui" && !w.name.contains("api-gateway"));
         let text = render(&build_model(&i), false);
         assert!(text.contains("Errors"));
         assert!(text.contains("Dashboard: not installed"));
+    }
+
+    #[test]
+    fn dashboard_is_the_gateway_when_there_is_no_separate_ui() {
+        let mut i = healthy();
+        i.workloads.retain(|w| w.name != "gryvia-ui");
+        let text = render(&build_model(&i), false);
+        assert!(!text.contains("Dashboard: not installed"), "{text}");
+        assert!(!text.contains("Errors"), "{text}");
     }
 
     #[test]

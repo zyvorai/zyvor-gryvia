@@ -117,7 +117,7 @@ has "images use the version without v" "gryvia-ebpf-collector:1.0.0-rc1"
 has "cosign identity names release.yml" "release\\.yml@refs/.+"
 has "CRD bundle is listed" "releases/download/v1.0.0-rc1/gryvia-crds.yaml"
 run -- v1.0.0 --dry-run --install --registry example.io/acme --repo acme/g
-has "custom registry" "example.io/acme/gryvia-ui:1.0.0"
+has "custom registry" "example.io/acme/gryvia-api-gateway:1.0.0"
 has "custom repo identity" "https://github.com/acme/g/"
 has "install is planned" "helm upgrade --install gryvia oci://example.io/acme/charts/gryvia"
 
@@ -127,7 +127,7 @@ code "passes" 0
 has "result" "RESULT: PASS"
 has "checks the collector image" "gryvia-ebpf-collector:1.0.0 pullable anonymously"
 has "reports both platforms" "linux/amd64 linux/arm64"
-has "verifies signatures" "PASS cosign gryvia-ui"
+has "verifies signatures" "PASS cosign gryvia-api-gateway"
 has "renders the charts" "PASS helm template gryvia"
 has "verifies checksums" "PASS asset gryvia-v1.0.0-linux-arm64 checksum"
 has "counts the CRDs" "2 CRDs"
@@ -143,9 +143,9 @@ has "explains" "HTTP 404"
 run FAKE_SINGLE_ARCH=1 -- v1.0.0
 code "a single-arch image exits 1" 1
 has "explains the platforms" "want linux/amd64 linux/arm64"
-run FAKE_COSIGN_FAIL=gryvia-ui@ -- v1.0.0
+run FAKE_COSIGN_FAIL=gryvia-api-gateway@ -- v1.0.0
 code "a bad signature exits 1" 1
-has "names the image" "FAIL cosign gryvia-ui"
+has "names the image" "FAIL cosign gryvia-api-gateway"
 run FAKE_NO_CHART=1 -- v1.0.0
 code "a missing chart exits 1" 1
 has "skips template" "SKIP helm template gryvia"

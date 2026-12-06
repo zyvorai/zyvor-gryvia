@@ -48,7 +48,7 @@ logger = logging.getLogger(__name__)
 def _client_ip(request: Request) -> str:
     """Rate-limit key: the real client address.
 
-    Behind the dashboard's nginx every request arrives from the proxy's pod IP, so one shared
+    Behind a proxy (an Ingress or Setura) every request arrives from the proxy's pod IP, so one shared
     bucket would throttle all users together. Trust X-Forwarded-For only when the direct peer is
     a private or loopback address (the in-cluster proxy); a peer on a public address is used as-is,
     so the header cannot be spoofed from outside the cluster.
@@ -1591,6 +1591,12 @@ async def get_current_user(request: Request, _=Depends(verify_auth)):
         "tenantNamespaces": None,
         "usingDefaultKey": using_default_key(),
     }
+
+
+# Last, so the dashboard's catch-all never shadows an API route.
+from spa import mount_spa  # noqa: E402
+
+mount_spa(app)
 
 
 if __name__ == "__main__":

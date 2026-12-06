@@ -164,14 +164,14 @@ jobs:
             scripts/tests/kueue-chart.test.sh scripts/tests/ui-gateway-chart.test.sh scripts/tests/checkpoint-guard-chart.test.sh scripts/tests/federation-chart.test.sh scripts/e2e-kueue.sh scripts/e2e-jobs.sh scripts/e2e-gpuaas.sh scripts/e2e-ml-lib.sh scripts/sync-monitoring-assets.sh \
             scripts/validate-gpu.sh scripts/tests/validate-gpu.test.sh scripts/bench-ebpf-overhead.sh \
             scripts/upgrade-test.sh scripts/backup-crs.sh scripts/tests/upgrade-test.test.sh scripts/release-check.sh scripts/tests/release-check.test.sh \
-            scripts/lib/deploy-guards.sh scripts/tests/deploy-api-key.test.sh scripts/tests/gpu-operator-rbac-chart.test.sh scripts/tests/install-k3s-node.test.sh scripts/tests/nginx-no-injected-key.test.sh scripts/tests/submission-chart.test.sh scripts/tests/kind-demo-arch.test.sh
+            scripts/lib/deploy-guards.sh scripts/tests/deploy-api-key.test.sh scripts/tests/gpu-operator-rbac-chart.test.sh scripts/tests/install-k3s-node.test.sh scripts/tests/dashboard-served-by-gateway.test.sh scripts/tests/submission-chart.test.sh scripts/tests/kind-demo-arch.test.sh
           bash -n scripts/deploy-remote.sh
       - name: Script tests (fakes, no cluster)
         run: |
           bash scripts/tests/validate-gpu.test.sh
           bash scripts/tests/gpu-operator-rbac-chart.test.sh
           bash scripts/tests/install-k3s-node.test.sh
-          bash scripts/tests/nginx-no-injected-key.test.sh
+          bash scripts/tests/dashboard-served-by-gateway.test.sh
           bash scripts/tests/upgrade-test.test.sh
           bash scripts/tests/release-check.test.sh
           bash scripts/tests/deploy-api-key.test.sh

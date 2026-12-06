@@ -28,7 +28,6 @@ on:
       - 'services/api-gateway/**'
       - 'scripts/e2e-ml-lib.sh'
       - 'scripts/kind-demo.sh'
-      - 'docker/nginx.conf'
       - 'examples/rag/**'
       - 'examples/agents/**'
       - 'examples/training/**'

@@ -45,8 +45,7 @@ jobs:
                       "quota-operator:operators/quota-operator:operators/quota-operator/Dockerfile" \
                       "storage-operator:operators/storage-operator:operators/storage-operator/Dockerfile" \
                       "network-operator:operators/network-operator:operators/network-operator/Dockerfile" \
-                      "api-gateway:services/api-gateway:services/api-gateway/Dockerfile" \
-                      "ui:.:docker/Dockerfile.ui"; do
+                      "api-gateway:.:services/api-gateway/Dockerfile"; do
             IFS=: read -r name ctx df <<<"$spec"
             docker build -f "$df" -t "ghcr.io/zyvorai/gryvia-$name:dev" "$ctx"
             docker save "ghcr.io/zyvorai/gryvia-$name:dev" -o "/tmp/gryvia-$name.tar"
@@ -74,7 +73,6 @@ jobs:
           export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
           sudo k3s kubectl -n gryvia-system get pods -o wide
           sudo k3s kubectl -n gryvia-system rollout status deployment/gryvia-api-gateway --timeout=300s
-          sudo k3s kubectl -n gryvia-system rollout status deployment/gryvia-ui --timeout=300s
           # The dashboard answers on the NodePort with the chart's self-signed certificate.
           curl -ksf -o /dev/null -w 'dashboard HTTP %{http_code}\n' https://127.0.0.1:32443/
 

@@ -61,7 +61,6 @@ kubectl wait --for=condition=available --timeout=300s \
     deployment/gryvia-network-operator \
     deployment/gryvia-quota-operator \
     deployment/gryvia-api-gateway \
-    deployment/gryvia-ui \
     -n gryvia-system
 
 echo -e "${GREEN}✓ All deployments ready${NC}"
