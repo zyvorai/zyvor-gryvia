@@ -1,0 +1,9 @@
+{
+  "name": "example-model",
+  "namespace": "ai",
+  "model": "org/model",
+  "image": "registry.example/engine@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "engine": "vllm",
+  "gpus": 1,
+  "replicas": 1
+}
