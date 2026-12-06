@@ -51,6 +51,7 @@ export const NAVIGATION: NavItem[] = [
       { name: 'Budgets', href: '/budgets', blurb: 'Spend against limits' },
       { name: 'Invoices', href: '/invoices', blurb: 'Monthly estimated invoices' },
       { name: 'Tenants', href: '/tenants', blurb: 'Tenant accounts and allowed SKUs' },
+      { name: 'GPU Pools', href: '/pools', blurb: 'Multi-tenant pools with sharing and overcommit' },
     ],
   },
   {
