@@ -13,6 +13,7 @@ on:
       - 'scripts/tests/federation-chart.test.sh'
       - 'scripts/tests/submission-chart.test.sh'
       - 'scripts/tests/billing-chart.test.sh'
+      - 'scripts/tests/gateway-rbac-chart.test.sh'
   pull_request:
     branches: [ main ]
     paths:
@@ -25,6 +26,7 @@ on:
       - 'scripts/tests/federation-chart.test.sh'
       - 'scripts/tests/submission-chart.test.sh'
       - 'scripts/tests/billing-chart.test.sh'
+      - 'scripts/tests/gateway-rbac-chart.test.sh'
   workflow_dispatch:
 
 permissions:
@@ -68,6 +70,7 @@ jobs:
           helm dependency build helm/gryvia
           bash scripts/tests/kueue-chart.test.sh
           bash scripts/tests/ui-gateway-chart.test.sh
+          bash scripts/tests/gateway-rbac-chart.test.sh
 
       - name: Checkpoint guard chart switch (flag on the ai-operator, Role/RoleBinding create only when on)
         run: bash scripts/tests/checkpoint-guard-chart.test.sh
