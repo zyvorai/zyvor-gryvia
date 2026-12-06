@@ -356,7 +356,7 @@ func (r *GryviaAIJobReconciler) reconcileAIJob(ctx context.Context, job *gryviav
 			}
 
 			job.Status.NodesAllocated = nodes
-			job.Status.GpusAllocated = job.Spec.GPUs
+			job.Status.GpusAllocated = int32(len(nodes)) * gpusPerPod
 			r.bindDataset(ctx, job, dsBind, dsLocal, dsNamespace, nodes)
 			job.Status.PlacementTopology = ""
 			msg := "Job scheduled successfully"

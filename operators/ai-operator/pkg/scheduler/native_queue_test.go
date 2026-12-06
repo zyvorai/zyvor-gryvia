@@ -170,3 +170,52 @@ func TestRejectEmptyDuplicateAndNonFinitePolicies(t *testing.T) {
 		}
 	}
 }
+
+// Several small victims from one queue must not add up to cutting below that queue's guarantee.
+func TestPreemptionKeepsGuaranteeAcrossVictims(t *testing.T) {
+	e, _ := NewNativeQueueEngine([]NativeQueuePolicy{
+		{Name: "a", Borrow: true},
+		{Name: "b", GuaranteeGPU: 2000, Borrow: true},
+	})
+	var allocs []NativeAllocation
+	for _, id := range []string{"b1", "b2", "b3", "b4"} {
+		allocs = append(allocs, NativeAllocation{WorkloadID: id, Queue: "b", Priority: 1, GPU: 1000, Preemptible: true})
+	}
+	in := NativeWorkload{ID: "a1", Queue: "a", Priority: 100, Replicas: 1, GPUPerPod: 4000}
+	p, err := e.PlanAdmission(in, allocs, 0)
+	if !errors.Is(err, ErrNoPreemptionPlan) {
+		t.Fatalf("evicted queue b below its guarantee: err=%v plan=%+v", err, p)
+	}
+	in.GPUPerPod = 2000 // exactly what b borrows
+	p, err = e.PlanAdmission(in, allocs, 0)
+	if err != nil || len(p.Victims) != 2 {
+		t.Fatalf("borrowed capacity must stay preemptible: err=%v plan=%+v", err, p)
+	}
+}
+
+// Another queue's guarantee gives way only to a workload that stays within its own guarantee.
+func TestPreemptionBeyondOwnGuaranteeKeepsOthersGuarantee(t *testing.T) {
+	e, _ := NewNativeQueueEngine([]NativeQueuePolicy{
+		{Name: "a", GuaranteeGPU: 1000, Borrow: true},
+		{Name: "b", GuaranteeGPU: 4000, Borrow: true},
+	})
+	allocs := []NativeAllocation{{WorkloadID: "b1", Queue: "b", Priority: 1, GPU: 4000, Preemptible: true}}
+	in := NativeWorkload{ID: "a1", Queue: "a", Priority: 100, Replicas: 1, GPUPerPod: 4000}
+	if p, err := e.PlanAdmission(in, allocs, 0); !errors.Is(err, ErrNoPreemptionPlan) {
+		t.Fatalf("1-GPU guarantee evicted a 4-GPU guarantee: err=%v plan=%+v", err, p)
+	}
+	in.GPUPerPod = 1000
+	if p, err := e.PlanAdmission(in, allocs, 0); err != nil || len(p.Victims) != 1 {
+		t.Fatalf("reclaiming up to the own guarantee must work: err=%v plan=%+v", err, p)
+	}
+}
+
+// A queue preempting its own lower-priority work does not change what it holds below its guarantee.
+func TestPreemptionWithinOwnQueue(t *testing.T) {
+	e, _ := NewNativeQueueEngine([]NativeQueuePolicy{{Name: "q", GuaranteeGPU: 4000, Borrow: true}})
+	allocs := []NativeAllocation{{WorkloadID: "low", Queue: "q", Priority: 1, GPU: 4000, Preemptible: true}}
+	p, err := e.PlanAdmission(NativeWorkload{ID: "hi", Queue: "q", Priority: 100, Replicas: 1, GPUPerPod: 4000}, allocs, 0)
+	if err != nil || len(p.Victims) != 1 {
+		t.Fatalf("err=%v plan=%+v", err, p)
+	}
+}

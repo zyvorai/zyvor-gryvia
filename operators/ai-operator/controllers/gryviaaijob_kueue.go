@@ -345,7 +345,7 @@ func (r *GryviaAIJobReconciler) applyKueueStatus(ctx context.Context, job *gryvi
 		return
 	}
 	if !out.Suspended {
-		job.Status.GpusAllocated = job.Spec.GPUs
+		job.Status.GpusAllocated = job.Spec.TotalGPUs()
 		job.Status.QueueExplanation = nil
 		r.updateCondition(job, ConditionKueue, metav1.ConditionTrue, "Admitted", "Admitted by Kueue")
 		return
