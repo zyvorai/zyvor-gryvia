@@ -20,7 +20,8 @@ gpuOperator:
   # Off by default because it writes node labels — unless nvidiaPlatform.timeSlicing.enabled is true, which
   # auto-enables sharing + devicePluginConfig so GryviaGPUSharingPolicy is not a dead CR. See NVIDIA_ONE_CLICK.md.
   gpuSharing: false
-  # With gpuSharing (or timeSlicing.enabled), let a time-slicing policy write gryvia-ts-<maxPodsPerGPU> into the
+  # With gpuSharing (or timeSlicing.enabled), let a time-slicing policy write gryvia-ts-<maxPodsPerGPU> (and a
+  # spatial/MPS policy gryvia-mps-<replicasPerGPU>, which requires this) into the
   # device-plugin ConfigMap and label nodes with it. Off alone: nodes get the fixed key gryvia-time-slicing.
   devicePluginConfig: false
   # Node-local GPU reset agent (DaemonSet on nodes labelled nvidia.com/gpu.present=true). A person or the health-check escalation ladder annotates a cordoned,

@@ -199,7 +199,7 @@ The tenant's workloads run in the namespace `tenant-ml-research`. See [GPU as a 
 
 ### Can teams share GPUs?
 
-Only through Kubernetes and NVIDIA mechanisms (the device plugin's time-slicing, MIG). With `gpuOperator.gpuSharing` a `GryviaGPUSharingPolicy` labels the matching GPU nodes with the device-plugin or MIG configuration NVIDIA's components then apply; whether the device plugin advertises the shared GPUs has not been checked on a GPU node. See [NVIDIA one-click](NVIDIA_ONE_CLICK.md).
+Only through Kubernetes and NVIDIA mechanisms (the device plugin's time-slicing and MPS, MIG). With `gpuOperator.gpuSharing` a `GryviaGPUSharingPolicy` labels the matching GPU nodes with the device-plugin (time-slicing or MPS) or MIG configuration NVIDIA's components then apply; whether the device plugin advertises the shared GPUs has not been checked on a GPU node. See [NVIDIA one-click](NVIDIA_ONE_CLICK.md).
 
 ---
 
