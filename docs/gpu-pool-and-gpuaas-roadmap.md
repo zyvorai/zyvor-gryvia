@@ -15,7 +15,7 @@ Gryvia already provides GPU-aware admission and placement, fractional GPU and MI
 | Token metering (`GryviaUsageRecord` kind=tokens) | Already present |
 | SKU categories | Documented |
 | Dashboard pool view | Implemented |
-| Finer-grained per-minute metering | Optional future |
+| Finer-grained per-minute metering | Implemented (SKU billingGranularity) |
 
 ## Capability map
 
@@ -55,8 +55,8 @@ Jobs opt into a pool with the annotation `gryvia.io/gpu-pool: shared-inference`.
 
 ## Remaining
 
-- Dashboard pool page (list pools, utilization, allowed tenants).
-- Optional per-minute proration for fractional jobs.
-- Full controller-gen regeneration of deepcopy if needed after type changes.
+- Full controller-gen regeneration of deepcopy (run `controller-gen` in operators/quota-operator and gpu-operator after type changes).
+- Optional UI display of billingGranularity and isolation mode in Catalog / Pools pages.
+- Stronger documentation and examples for isolation modes (MIG / MPS / time-slice) with pools.
 
 This keeps Gryvia’s deterministic, operator-based design while closing the practical gaps that matter for multi-tenant GPU utilization and monetization.
