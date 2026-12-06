@@ -1,0 +1,11 @@
+apiVersion: inference.gryvia.io/v1alpha1
+kind: InferenceWorkload
+metadata:
+  name: example-model
+  namespace: ai
+spec:
+  model: org/model
+  image: registry.example/engine@sha256:0000000000000000000000000000000000000000000000000000000000000000
+  engine: vllm
+  gpus: 1
+  replicas: 1
