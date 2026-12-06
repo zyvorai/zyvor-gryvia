@@ -34,6 +34,10 @@ def validate(ordinal=0, mixed=False, int8=False):
         elapsed=call("event_elapsed",start=start,end=end)["milliseconds"]
         if not math.isfinite(elapsed) or elapsed<0: raise RuntimeError("invalid event timing")
         results["event_ms"]=elapsed
+        g=call("graph_create",steps=[dict(op="vector_add",a=a,b=b,out=c,count=4)])["handle"]
+        call("graph_launch",handle=g)
+        check("graph_replay",struct.unpack("<4f",read(c,16)),[6,8,10,12])
+        call("graph_destroy",handle=g)
         call("matmul",a=a,b=b,out=c,m=2,n=2,k=2,stream=s)
         check("sgemm",struct.unpack("<4f",read(c,16)),[19,22,43,50])
         data=b"gryvia-native-dma"
