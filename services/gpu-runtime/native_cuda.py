@@ -17,6 +17,11 @@ class Driver:
         self.bind("cuMemcpyHtoD_v2",[C.c_uint64,C.c_void_p,C.c_size_t])
         self.bind("cuMemcpyDtoH_v2",[C.c_void_p,C.c_uint64,C.c_size_t])
         self.bind("cuMemsetD8_v2",[C.c_uint64,C.c_ubyte,C.c_size_t])
+        self.bind("cuModuleLoadData",[C.POINTER(C.c_void_p),C.c_void_p])
+        self.bind("cuModuleGetFunction",[C.POINTER(C.c_void_p),C.c_void_p,C.c_char_p])
+        self.bind("cuLaunchKernel",[C.c_void_p]+[C.c_uint]*7+[C.c_void_p,C.POINTER(C.c_void_p),C.c_void_p])
+        self.bind("cuCtxSynchronize",[])
+        self.module=None
         self.call("cuInit",0)
         device=C.c_int()
         self.call("cuDeviceGet",C.byref(device),ordinal)
@@ -54,6 +59,22 @@ class Driver:
         buf=C.create_string_buffer(size)
         self.call("cuMemcpyDtoH_v2",buf,ptr,size)
         return buf.raw
+    def add(self,a,b,out,n):
+        from kernels import VECTOR_ADD
+        self.current()
+        if not self.module:
+            module=C.c_void_p()
+            self.call("cuModuleLoadData",C.byref(module),C.cast(C.create_string_buffer(VECTOR_ADD),C.c_void_p))
+            self.module=module
+        fn=C.c_void_p()
+        self.call("cuModuleGetFunction",C.byref(fn),self.module,b"vector_add")
+        values=[C.c_uint64(a),C.c_uint64(b),C.c_uint64(out),C.c_uint32(n)]
+        args=(C.c_void_p*4)(*[C.cast(C.byref(v),C.c_void_p) for v in values])
+        self.call("cuLaunchKernel",fn,(n+255)//256,1,1,256,1,1,0,None,args,None)
+        self.call("cuCtxSynchronize")
+    def synchronize(self):
+        self.current()
+        self.call("cuCtxSynchronize")
     def close(self):
         if self.ctx:
             self.current()
@@ -84,6 +105,20 @@ class NativeEngine:
                 self.buffers[h]=(ptr,n)
                 self.used+=n
                 return {"handle":h,"bytes":n}
+            if op=="synchronize":
+                self.driver.synchronize()
+                return {"synchronized":True}
+            if op=="vector_add":
+                n=r["count"]
+                if type(n) is not int or not 1<=n<=16777216:
+                    raise ValueError("invalid vector length")
+                a,an=self.buffers[r["a"]]
+                b,bn=self.buffers[r["b"]]
+                out,on=self.buffers[r["out"]]
+                if min(an,bn,on)<n*4:
+                    raise ValueError("buffer too small")
+                self.driver.add(a,b,out,n)
+                return {"count":n}
             if op not in ("free","write","read"): raise ValueError("unsupported operation")
             ptr,n=self.buffers[r["handle"]]
             if op=="free":
