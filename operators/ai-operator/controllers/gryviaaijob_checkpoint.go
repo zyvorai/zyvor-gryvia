@@ -240,12 +240,24 @@ func (r *GryviaAIJobReconciler) recoverFromNodeLoss(ctx context.Context, job *gr
 		var names []string
 		for i := range lost[node] {
 			pod := &lost[node][i]
+			// Pods carry the Job's tracking finalizer, and a Job with a podFailurePolicy replaces a pod only once it is
+			// Failed. No kubelet will report that from a lost node, so do it here (as pod GC does) before deleting.
+			// DisruptionTarget keeps the loss out of backoffLimit. A Failed pod is skipped above: counted once.
+			if err := r.failLostPod(ctx, pod, node, now); err != nil {
+				if errors.IsNotFound(err) {
+					continue
+				}
+				return fmt.Errorf("fail pod %s on lost node %s: %w", pod.Name, node, err)
+			}
 			uid := pod.UID
 			err := r.Delete(ctx, pod, client.GracePeriodSeconds(0), client.Preconditions{UID: &uid})
 			if err != nil && !errors.IsNotFound(err) {
 				return fmt.Errorf("replace pod %s on lost node %s: %w", pod.Name, node, err)
 			}
 			names = append(names, pod.Name)
+		}
+		if len(names) == 0 {
+			continue
 		}
 		var lostSteps int64
 		if cp.CurrentStep > cp.LastCommittedStep {
@@ -261,6 +273,16 @@ func (r *GryviaAIJobReconciler) recoverFromNodeLoss(ctx context.Context, job *gr
 		}
 	}
 	return nil
+}
+
+// failLostPod marks a pod on a lost node Failed with the DisruptionTarget condition.
+func (r *GryviaAIJobReconciler) failLostPod(ctx context.Context, pod *corev1.Pod, node string, now time.Time) error {
+	pod.Status.Phase = corev1.PodFailed
+	pod.Status.Conditions = append(pod.Status.Conditions, corev1.PodCondition{
+		Type: corev1.DisruptionTarget, Status: corev1.ConditionTrue, Reason: "NodeLost",
+		Message: "node " + node + " lost", LastTransitionTime: metav1.NewTime(now),
+	})
+	return r.Status().Update(ctx, pod)
 }
 
 // nodeLost is true when the node no longer exists or its Ready condition has not been True for grace.
