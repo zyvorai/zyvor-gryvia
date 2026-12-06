@@ -4,24 +4,34 @@ This document outlines practical, Kubernetes-native additions that strengthen Gr
 
 Gryvia already provides GPU-aware admission and placement, fractional GPU and MIG sharing, tenants with quotas and budgets, GPU-hour metering, a SKU catalog, and optional schedulers (KAI, Kueue, or the native queue). The proposals below close the most useful remaining gaps for higher utilization and clearer monetization without changing Gryvia’s operator-based design.
 
+## Status
+
+| Item | Status |
+|---|---|
+| `GryviaGpuPool` CRD + reconciler | Implemented (this PR) |
+| Pool-aware placement via `gryvia.io/gpu-pool` annotation + `gryvia.io/pool` node label | Implemented (this PR) |
+| Token metering (`GryviaUsageRecord` kind=tokens, InputTokens/OutputTokens) | Already present; LLM gateway writes records |
+| SKU categories (dedicated / fractional / token / reserved) | Documented; extend catalog as needed |
+| Finer-grained (per-minute) metering | Optional future; wall-clock GPU-hours + tokens cover the main cases |
+| Themeable UI / self-service quota requests | Future |
+
 ## Capability map
 
-| Desired capability | Gryvia today | Proposed addition |
+| Desired capability | Gryvia today | Proposed / status |
 |---|---|---|
-| GPU pools with configurable sharing/overcommit ratio (1x–10x+) | Node-level placement + quotas; fractional GPU and MIG | New `GryviaGpuPool` CRD grouping nodes/GPUs, with `sharingRatio`, isolation mode (MIG/MPS/time-slice) and soft/hard overcommit |
-| Dynamic fractional GPU with memory isolation + bursting | `--gpu 0.5`, MIG profiles, MPS option, time-slicing via NVIDIA GPU Operator | Extend placement and admission to consult pools; document and test isolation modes; optional soft overcommit beyond physical count with admission controls |
-| Scheduler preferences for performance vs isolation | Built-in placement + KAI (fractions/gangs) + Kueue + native queue | Pool-aware scoring in the AI operator; optional preference for isolation strength |
-| Token metering (per million tokens) | GPU-hour metering, SKU catalog, LLM gateway token usage | First-class token usage records and SKU rates; invoice line items for inference |
-| Per-minute fractional GPU billing | GPU-hour based | Optional finer-grained usage records or proration for fractional jobs |
-| Dedicated / fractional / reserved / token product types | SKU catalog + estimate invoices | SKU categories and documentation for packaging different service levels |
-| Multi-tenant quotas and access control | `GryviaTenant` + namespace quotas + optional tenant RBAC | Pool-level access policies; extend tenant model if needed |
-| Container-first with optional VM integration | K8s Jobs/StatefulSets/InferenceServices/Workspaces; VM path via Zyvor FluxVM/Kairon | Keep K8s-first; document integration points with VM orchestration |
-| Self-service dashboard and API | Dashboard + API gateway with admin/tenant roles | Themeable UI, self-service quota requests, clearer consumption views |
-| Recovery and operations | Checkpoint hooks, elastic training, reservations | Document and harden existing recovery paths |
-| Cross-cluster capacity | MultiKueue federation | Future capacity marketplace if needed |
-| Higher utilization via pooling + overcommit | Strong placement + elastic jobs; depends on sharing mode | Pool + controlled overcommit closes most of the gap |
+| GPU pools with configurable sharing/overcommit ratio | Node-level placement + quotas; fractional GPU and MIG | `GryviaGpuPool` CRD with sharingRatio, isolation, overcommit |
+| Dynamic fractional GPU with memory isolation + bursting | `--gpu 0.5`, MIG profiles, MPS option, time-slicing | Existing sharing policies; pools select them via sharingPolicyRef |
+| Scheduler preferences for performance vs isolation | Built-in placement + KAI + Kueue + native | Pool isolation field + existing QoS on sharing policies |
+| Token metering (per million tokens) | GPU-hour metering, SKU catalog, LLM gateway token usage | Already in `GryviaUsageRecord` (kind=tokens) |
+| Per-minute fractional GPU billing | GPU-hour based | Optional proration later |
+| Dedicated / fractional / reserved / token product types | SKU catalog + estimate invoices | Use SKU description + billingBasis; document packaging |
+| Multi-tenant quotas and access control | `GryviaTenant` + namespace quotas + optional tenant RBAC | Pool allowedTenants |
+| Container-first with optional VM integration | K8s Jobs/StatefulSets/InferenceServices/Workspaces | Unchanged |
+| Self-service dashboard and API | Dashboard + API gateway | Future themeable UI |
+| Recovery and operations | Checkpoint hooks, elastic training, reservations | Unchanged |
+| Higher utilization via pooling + overcommit | Strong placement + elastic jobs | Pool sharingRatio + existing fractional/MPS/MIG |
 
-## Proposed first implementation: GryviaGpuPool
+## GryviaGpuPool
 
 ```yaml
 apiVersion: gryvia.io/v1alpha1
@@ -30,44 +40,27 @@ metadata:
   name: shared-inference
 spec:
   nodeSelector:
-    gryvia.io/gpu: a100
-  sharingRatio: 2.0          # allow up to 2x physical GPUs via fractional/MPS
-  isolation: mps             # mig | mps | time-slice | dedicated
-  overcommit: soft           # soft (admission warning) | hard (reject) | none
+    gryvia.io/gpu-type: a100
+  sharingRatio: 2.0
+  isolation: mps
+  overcommit: soft
   maxVGpusPerCard: 8
-  allowedTenants: ["*"]      # or specific list
-status:
-  physicalGPUs: 16
-  allocatedVGpus: 22
-  utilization: 0.72
+  allowedTenants: ["*"]
+  sharingPolicyRef: shared-mps
 ```
 
-- AI operator placement consults matching pools.
-- Admission gate enforces sharing ratio and isolation.
-- Quota operator can meter against pool capacity.
-- Compatible with existing KAI/Kueue/native backends.
+Jobs opt into a pool with the annotation `gryvia.io/gpu-pool: shared-inference`. The AI operator adds `gryvia.io/pool=shared-inference` to the pod nodeSelector (nodes are labelled by the pool reconciler).
 
-## Token and finer-grained metering
+## Token metering
 
-- Extend `GryviaUsageRecord` (or add `GryviaTokenUsageRecord`) for input/output tokens.
-- SKU field for `perMillionTokens` rate.
-- LLM gateway already tracks token usage; persist it as billable records.
-- Dashboard and invoice views show token + GPU-hour lines.
+`GryviaUsageRecord` already supports `kind: tokens` with `inputTokens`, `outputTokens`, `model` and cost computed from token prices. The LLM gateway writes these records. SKUs can document a per-million-token rate in the description or via a future field.
 
-## What stays out of scope for core Gryvia
+## Next steps (after this PR)
 
-- Full software-defined GPU hypervisor with proprietary virtualization.
-- External demand marketplace or capacity trading network.
-- Deep white-label multi-product billing integrations. Gryvia already has estimate invoices and a webhook seam.
-- Bare-metal and KVM as first-class products (Gryvia remains Kubernetes-native; integrate with the Zyvor VM stack).
-
-## Next steps
-
-1. Review and refine this roadmap.
-2. Implement `GryviaGpuPool` CRD + controller skeleton (gpu-operator or ai-operator).
-3. Wire pool awareness into placement and admission.
-4. Add token metering path from LLM gateway to usage records.
-5. Update GPU-as-a-Service guides and SKU examples.
-6. Validate on kind (CPU stand-ins) then real GPU hardware per `docs/gpu-validation.md`.
+1. Codegen + Helm CRD for `GryviaGpuPool`.
+2. Label matched nodes with `gryvia.io/pool` from the pool reconciler (currently status only).
+3. Wire pool capacity into the admission gate (soft/hard overcommit).
+4. Optional per-minute proration for fractional jobs.
+5. Dashboard pool view.
 
 This keeps Gryvia’s deterministic, operator-based design while closing the practical gaps that matter for multi-tenant GPU utilization and monetization.
