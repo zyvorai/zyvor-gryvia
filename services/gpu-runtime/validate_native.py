@@ -7,7 +7,7 @@ import struct
 import time
 from native_cuda import Driver, NativeEngine
 
-def validate(ordinal=0, mixed=False, int8=False):
+def validate(ordinal=0, mixed=False, int8=False, dnn=False):
     e=NativeEngine(Driver(ordinal), 1024*1024)
     results={}
     def call(op,**kw): return e.execute(dict(kw,op=op))
@@ -62,6 +62,10 @@ def validate(ordinal=0, mixed=False, int8=False):
             x=alloc(bytes([1]*16)); y=alloc(bytes([2]*16)); z=alloc(bytes(64))
             call("gemm_batched",a=x,b=y,out=z,m=4,n=4,k=4,batch=1,dtype="int8",stream=s)
             check("int8_batch",struct.unpack("<16i",read(z,64)),[8]*16)
+        if dnn:
+            x=alloc(struct.pack("<4f",0,0,0,0)); z=alloc(bytes(16))
+            call("softmax",src=x,out=z,rows=2,cols=2,stream=s)
+            check("cudnn_softmax",struct.unpack("<4f",read(z,16)),[0.5]*4)
         for h in list(e.buffers): call("free",handle=h)
         if call("status")["used_bytes"]!=0: raise RuntimeError("allocation accounting mismatch")
         return results
@@ -73,9 +77,10 @@ def main():
     p.add_argument("--ordinal",type=int,default=0)
     p.add_argument("--mixed",action="store_true")
     p.add_argument("--int8",action="store_true")
+    p.add_argument("--dnn",action="store_true")
     args=p.parse_args()
     start=time.monotonic()
-    result=validate(args.ordinal,args.mixed,args.int8)
+    result=validate(args.ordinal,args.mixed,args.int8,args.dnn)
     print(json.dumps({"schema":"gryvia.native-validation/v1","elapsed_seconds":time.monotonic()-start,"checks":result},allow_nan=False))
 
 if __name__=="__main__": main()
