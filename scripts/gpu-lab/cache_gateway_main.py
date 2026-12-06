@@ -8,6 +8,9 @@ from cache_gateway_guard import wrap
 from cache_gateway_concurrency import Capacity
 from cache_gateway_metrics import Metrics
 from cache_backend_pool import Pool
+from cache_stream_router import Router
+from cache_stream_upstream import adapter as stream_adapter
+from cache_stream_guard import wrap as stream_wrap
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--config",required=True)
@@ -21,6 +24,15 @@ def main():
     else:
         upstream=adapter(cfg["origin"],Path(cfg["upstream_token_file"]).read_text().strip())
     metrics=Metrics()
-    guarded=wrap(upstream,Capacity(cfg.get("concurrency",32),cfg.get("tenant_concurrency",4)),metrics,lambda t,m:m in models.get(t,()))
-    serve(tokens,guarded,Limiter(cfg.get("rate",10),cfg.get("burst",20)),args.port,metrics=metrics)
+    capacity=Capacity(cfg.get("concurrency",32),cfg.get("tenant_concurrency",4))
+    allowed=lambda t,m:m in models.get(t,())
+    guarded=wrap(upstream,capacity,metrics,allowed)
+    streaming=None
+    if cfg.get("streaming",False):
+        if "backends" in cfg:
+            source=Router({name:(row["models"],stream_adapter(row["origin"],Path(row["token_file"]).read_text().strip())) for name,row in cfg["backends"].items()})
+        else:
+            source=stream_adapter(cfg["origin"],Path(cfg["upstream_token_file"]).read_text().strip())
+        streaming=stream_wrap(source,capacity,metrics,allowed)
+    serve(tokens,guarded,Limiter(cfg.get("rate",10),cfg.get("burst",20)),args.port,metrics=metrics,streaming=streaming)
 if __name__=="__main__":main()
