@@ -79,6 +79,10 @@ func (r *GryviaWorkspaceReconciler) applyProxy(ws *gryviav1.GryviaWorkspace, c *
 		return
 	}
 	prefix := WorkspacePathPrefix(ws.Namespace, ws.Name)
+	if ws.Spec.Type == gryviav1.WorkspaceTypeApp {
+		// Apps are proxied with the prefix stripped and no token; they keep their own readiness path.
+		return
+	}
 	if ws.Spec.Type == gryviav1.WorkspaceTypeVSCode {
 		if ws.Spec.Image == "" {
 			c.Args = []string{"--auth", "none"}
@@ -112,7 +116,7 @@ func (r *GryviaWorkspaceReconciler) ensureNetworkPolicy(ctx context.Context, ws 
 					namespacePeer(r.Proxy.PlatformNamespace, map[string]string{"app": apiGatewayPodLabel}),
 					namespacePeer(r.Proxy.PlatformNamespace, map[string]string{"app.kubernetes.io/component": "ai-operator"}),
 				},
-				Ports: tcpPort(int(workspacePort(ws))),
+				Ports: networkPolicyPorts(ws),
 			}},
 		}
 		return controllerutil.SetControllerReference(ws, np, r.Scheme)
@@ -132,6 +136,8 @@ func (r *GryviaWorkspaceReconciler) observeActivity(ctx context.Context, ws *gry
 	}
 	var url, token string
 	switch ws.Spec.Type {
+	case gryviav1.WorkspaceTypeApp:
+		return time.Time{}, false // an arbitrary app has no activity endpoint
 	case gryviav1.WorkspaceTypeVSCode:
 		url = base + "/healthz"
 	default:

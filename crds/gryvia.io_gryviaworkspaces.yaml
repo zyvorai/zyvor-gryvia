@@ -55,6 +55,16 @@ spec:
           spec:
             description: GryviaWorkspaceSpec defines the desired state of GryviaWorkspace
             properties:
+              args:
+                description: Args are the container arguments (type app).
+                items:
+                  type: string
+                type: array
+              command:
+                description: Command overrides the image entrypoint (type app).
+                items:
+                  type: string
+                type: array
               cpuLimit:
                 type: string
               cpuRequest:
@@ -91,10 +101,45 @@ spec:
                 type: string
               memRequest:
                 type: string
+              mountPath:
+                description: MountPath is where the workspace volume is mounted (default
+                  /workspace).
+                type: string
               paused:
                 description: Paused indicates whether the workspace should be scaled
                   down
                 type: boolean
+              ports:
+                description: |-
+                  Ports are HTTP ports of the workload exposed through the gateway's authenticated proxy, each at
+                  /wsp/<namespace>/<name>/<port>/. For type app the first entry is the main port (served at the workspace URL);
+                  for jupyter and vscode they are extra ports besides 8888 / 8080. At most 16, unique port numbers.
+                items:
+                  description: WorkspacePort is a TCP port of the workload that is
+                    exposed through the gateway.
+                  properties:
+                    name:
+                      description: Name is a DNS label of at most 15 characters. Defaults
+                        to "p<port>".
+                      maxLength: 15
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                      type: string
+                    port:
+                      description: Port is the container port the workload listens
+                        on (HTTP).
+                      format: int32
+                      maximum: 65535
+                      minimum: 1
+                      type: integer
+                  required:
+                  - port
+                  type: object
+                maxItems: 16
+                type: array
+              readinessPath:
+                description: ReadinessPath is the HTTP path probed on the main port
+                  of an app (default "/").
+                type: string
               storage:
                 description: Storage is the PVC size for persistent workspace data
                   (e.g., "50Gi")
@@ -183,6 +228,32 @@ spec:
               podName:
                 description: PodName is the name of the workspace pod
                 type: string
+              ports:
+                description: Ports lists every exposed port with its URL.
+                items:
+                  description: WorkspacePortStatus reports where one exposed port
+                    can be reached.
+                  properties:
+                    name:
+                      description: Name of the port.
+                      type: string
+                    port:
+                      description: Port is the container port.
+                      format: int32
+                      type: integer
+                    primary:
+                      description: Primary is true for the port served at the workspace's
+                        main URL.
+                      type: boolean
+                    url:
+                      description: URL is the gateway path (authenticated) when the
+                        workspace proxy is on, else the in-cluster address.
+                      type: string
+                  required:
+                  - name
+                  - port
+                  type: object
+                type: array
               pvcName:
                 description: PVCName is the name of the persistent volume claim for
                   the workspace

@@ -37,6 +37,7 @@ SESSION_TTL = 8 * 3600
 CACHE_TTL = 5.0
 TOKEN_CONTEXT = "gryvia-workspace-token-v1"  # must match the ai-operator's workspaceTokenContext
 OPEN_PHASES = ("Running", "Idle")
+PREFIX_STRIPPED = ("vscode", "app")  # workspace types served from "/" upstream (the gateway removes /ws/<ns>/<name>)
 
 HOP_BY_HOP = frozenset({
     "connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "trailers",
@@ -94,12 +95,15 @@ def upstream_base(obj: Dict[str, Any], ns: str, name: str) -> str:
     spec, st = obj.get("spec") or {}, obj.get("status") or {}
     svc = st.get("serviceName") or f"{name}-workspace"
     port = 8080 if spec.get("type") == "vscode" else 8888
+    if spec.get("type") == "app":
+        ports = spec.get("ports") or []
+        port = int(ports[0]["port"]) if ports and isinstance(ports[0], dict) and ports[0].get("port") else port
     return f"http://{svc}.{ns}.svc.cluster.local:{port}"
 
 
 def upstream_path(obj: Dict[str, Any], ns: str, name: str, rest: str) -> str:
-    # Jupyter serves under the gateway prefix (base_url); code-server uses relative URLs and is served from /.
-    if (obj.get("spec") or {}).get("type") == "vscode":
+    # Jupyter serves under the gateway prefix (base_url); code-server and generic apps are served from /.
+    if (obj.get("spec") or {}).get("type") in PREFIX_STRIPPED:
         return "/" + rest
     return prefix(ns, name) + rest
 
@@ -182,7 +186,7 @@ def build_router(deps: Deps) -> APIRouter:
             if lk == "origin":
                 v = upstream_base(obj, ns, name)
             out[k] = v
-        if (obj.get("spec") or {}).get("type") != "vscode":
+        if (obj.get("spec") or {}).get("type") not in PREFIX_STRIPPED:
             out["Authorization"] = "token " + jupyter_token(deps.workspace_proxy_key, ns, name, _uid(obj))
         return out
 
@@ -235,7 +239,7 @@ def build_router(deps: Deps) -> APIRouter:
                 continue
             if lk == "location" and v.startswith(base):
                 v = v[len(base):] or "/"
-                if (obj.get("spec") or {}).get("type") == "vscode":
+                if (obj.get("spec") or {}).get("type") in PREFIX_STRIPPED:
                     v = prefix(ns, name) + v.lstrip("/")
             headers.append((k, v))
 

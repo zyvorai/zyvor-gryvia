@@ -282,13 +282,32 @@ export interface Workspace {
     gpuType?: string
     storageSize?: string
     idleTimeout?: string
+    image?: string
+    ports?: { name?: string; port: number }[]
   }
   status?: {
     phase?: string
     url?: string
     uptime?: string
     lastActivity?: string
+    ports?: WorkspacePortStatus[]
   }
+}
+
+/** One exposed port of a workspace; url is the authenticated gateway path when the workspace proxy is on. */
+export interface WorkspacePortStatus {
+  name?: string
+  port: number
+  primary?: boolean
+  url?: string
+}
+
+export interface WorkspaceLogs {
+  pod: string | null
+  container: string | null
+  lines: string[]
+  truncated: boolean
+  message?: string
 }
 
 export interface CreateWorkspaceRequest {
@@ -298,6 +317,8 @@ export interface CreateWorkspaceRequest {
   gpuType: string
   storageSize: string
   idleTimeout: string
+  image?: string
+  ports?: { name?: string; port: number }[]
 }
 
 // Model registry types
@@ -924,6 +945,17 @@ export const api = {
   /** A short-lived link that signs the browser in to a workspace served through the gateway (/ws/...). */
   openWorkspace: async (name: string): Promise<{ url: string; expiresIn: number }> => {
     const { data } = await apiClient.post(`/workspaces/${encodeURIComponent(name)}/open`)
+    return data
+  },
+
+  /** Like openWorkspace for one declared port (/wsp/<namespace>/<name>/<port>/). */
+  openWorkspacePort: async (name: string, port: number): Promise<{ url: string; expiresIn: number }> => {
+    const { data } = await apiClient.post(`/workspaces/${encodeURIComponent(name)}/ports/${port}/open`)
+    return data
+  },
+
+  getWorkspaceLogs: async (name: string, tail = 200): Promise<WorkspaceLogs> => {
+    const { data } = await apiClient.get(`/workspaces/${encodeURIComponent(name)}/logs`, { params: { tail } })
     return data
   },
 

@@ -78,6 +78,9 @@ type GryviaWorkspaceReconciler struct {
 func workspaceChildName(ws *gryviav1.GryviaWorkspace) string { return childName(ws.Name, "workspace") }
 
 func workspacePort(ws *gryviav1.GryviaWorkspace) int32 {
+	if ws.Spec.Type == gryviav1.WorkspaceTypeApp && len(ws.Spec.Ports) > 0 {
+		return ws.Spec.Ports[0].Port
+	}
 	if ws.Spec.Type == gryviav1.WorkspaceTypeVSCode {
 		return 8080
 	}
@@ -125,6 +128,11 @@ func (r *GryviaWorkspaceReconciler) fail(ws *gryviav1.GryviaWorkspace, reason st
 
 func (r *GryviaWorkspaceReconciler) reconcileRunning(ctx context.Context, ws *gryviav1.GryviaWorkspace) (ctrl.Result, error) {
 	name := workspaceChildName(ws)
+
+	if err := validateWorkspace(ws); err != nil {
+		r.fail(ws, "Invalid workspace", err)
+		return ctrl.Result{}, nil
+	}
 
 	if ws.Spec.Storage != "" {
 		if err := r.ensurePVC(ctx, ws, name); err != nil {
@@ -262,6 +270,15 @@ func (r *GryviaWorkspaceReconciler) buildPod(ws *gryviav1.GryviaWorkspace, name 
 		},
 	}
 
+	container.Ports = append(container.Ports, containerPorts(ws)...)
+	if ws.Spec.Type == gryviav1.WorkspaceTypeApp {
+		container.Command = ws.Spec.Command
+		container.Args = ws.Spec.Args
+		if ws.Spec.ReadinessPath != "" {
+			container.ReadinessProbe.HTTPGet.Path = ws.Spec.ReadinessPath
+		}
+	}
+
 	res := corev1.ResourceRequirements{Requests: corev1.ResourceList{}, Limits: corev1.ResourceList{}}
 	for _, q := range []struct {
 		field string
@@ -301,7 +318,7 @@ func (r *GryviaWorkspaceReconciler) buildPod(ws *gryviav1.GryviaWorkspace, name 
 
 	var volumes []corev1.Volume
 	if ws.Spec.Storage != "" {
-		container.VolumeMounts = append(container.VolumeMounts, corev1.VolumeMount{Name: "workspace-data", MountPath: "/workspace"})
+		container.VolumeMounts = append(container.VolumeMounts, corev1.VolumeMount{Name: "workspace-data", MountPath: mountPath(ws)})
 		volumes = append(volumes, corev1.Volume{Name: "workspace-data", VolumeSource: corev1.VolumeSource{
 			PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: name},
 		}})
@@ -340,7 +357,6 @@ func (r *GryviaWorkspaceReconciler) buildPod(ws *gryviav1.GryviaWorkspace, name 
 
 // ensureService creates the ClusterIP Service once and records the URL (the gateway path when proxied).
 func (r *GryviaWorkspaceReconciler) ensureService(ctx context.Context, ws *gryviav1.GryviaWorkspace, name string) error {
-	port := workspacePort(ws)
 	svc := &corev1.Service{}
 	err := r.Get(ctx, types.NamespacedName{Namespace: ws.Namespace, Name: name}, svc)
 	if errors.IsNotFound(err) {
@@ -352,10 +368,8 @@ func (r *GryviaWorkspaceReconciler) ensureService(ctx context.Context, ws *gryvi
 			},
 			Spec: corev1.ServiceSpec{
 				Selector: map[string]string{"gryvia.io/workspace": ws.Name, "gryvia.io/component": "workspace-pod"},
-				Ports: []corev1.ServicePort{{
-					Name: "http", Port: port, TargetPort: intstr.FromString("http"), Protocol: corev1.ProtocolTCP,
-				}},
-				Type: corev1.ServiceTypeClusterIP,
+				Ports:    servicePorts(ws),
+				Type:     corev1.ServiceTypeClusterIP,
 			},
 		}
 		if err := controllerutil.SetControllerReference(ws, svc, r.Scheme); err != nil {
@@ -373,9 +387,18 @@ func (r *GryviaWorkspaceReconciler) ensureService(ctx context.Context, ws *gryvi
 		return err
 	} else if !metav1.IsControlledBy(svc, ws) {
 		return configError{fmt.Errorf("service %q already exists and is not owned by this workspace", name)}
+	} else if want := servicePorts(ws); !samePorts(svc.Spec.Ports, want) {
+		svc.Spec.Ports = want
+		if err := r.Update(ctx, svc); err != nil {
+			if errors.IsInvalid(err) {
+				return configError{err}
+			}
+			return err
+		}
 	}
 	ws.Status.ServiceName = name
 	ws.Status.URL = r.browserURL(ws)
+	ws.Status.Ports = r.portStatuses(ws)
 	return nil
 }
 
@@ -540,6 +563,13 @@ func (r *GryviaWorkspaceReconciler) image(ws *gryviav1.GryviaWorkspace) string {
 		return r.JupyterImage
 	}
 	return DefaultJupyterImage
+}
+
+func mountPath(ws *gryviav1.GryviaWorkspace) string {
+	if ws.Spec.MountPath != "" {
+		return ws.Spec.MountPath
+	}
+	return "/workspace"
 }
 
 func podReady(pod *corev1.Pod) bool {

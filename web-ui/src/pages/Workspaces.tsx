@@ -27,7 +27,7 @@ type WorkspaceView = Workspace & { status?: { message?: string } }
 
 const nameOf = (w: WorkspaceView) => w.metadata?.name || 'unknown'
 const phaseOf = (w: WorkspaceView) => w.status?.phase || 'Pending'
-const TYPE_LABEL: Record<string, string> = { jupyter: 'Jupyter', vscode: 'VS Code' }
+const TYPE_LABEL: Record<string, string> = { jupyter: 'Jupyter', vscode: 'VS Code', app: 'App' }
 const typeOf = (w: WorkspaceView) => w.spec?.type || 'jupyter'
 
 const FILTERS: FilterDef<WorkspaceView>[] = [
@@ -55,6 +55,7 @@ export default function Workspaces() {
   const queryClient = useQueryClient()
   const [showCreateForm, setShowCreateForm] = useState(false)
   const [deleting, setDeleting] = useState<string | null>(null)
+  const [logsFor, setLogsFor] = useState<string | null>(null)
   const now = useNow(30000)
 
   const { data: workspaces, isLoading, isError, error, refetch, isRefetching, dataUpdatedAt } = useQuery({
@@ -227,6 +228,7 @@ export default function Workspaces() {
                   onPause={() => pauseMutation.mutate(name)}
                   onResume={() => resumeMutation.mutate(name)}
                   onDelete={() => setDeleting(name)}
+                  onLogs={() => setLogsFor(name)}
                 />
               )
             })}
@@ -265,6 +267,8 @@ export default function Workspaces() {
         </ConfirmDialog>
       )}
 
+      {logsFor && <WorkspaceLogsModal name={logsFor} onClose={() => setLogsFor(null)} />}
+
       {showCreateForm && <CreateWorkspaceModal onClose={() => setShowCreateForm(false)} />}
     </>
   )
@@ -277,6 +281,61 @@ function isGatewayPath(url: string): boolean {
   } catch {
     return false
   }
+}
+
+/** Same as openThroughGateway for a declared extra port. */
+async function openPortThroughGateway(name: string, port: number) {
+  const tab = window.open('', '_blank')
+  if (tab) tab.opener = null
+  try {
+    const { url } = await api.openWorkspacePort(name, port)
+    if (tab) tab.location.href = url
+    else window.location.href = url
+  } catch (err) {
+    tab?.close()
+    notify.error(`Could not open port ${port} of ${name}`, err)
+  }
+}
+
+/** Extra ports are served under /wsp/ when the workspace proxy is on. */
+function isPortGatewayPath(url: string): boolean {
+  try {
+    return new URL(url, window.location.href).pathname.startsWith('/wsp/')
+  } catch {
+    return false
+  }
+}
+
+function WorkspaceLogsModal({ name, onClose }: { name: string; onClose: () => void }) {
+  const { data, isLoading, isError, error, refetch } = useQuery({
+    queryKey: ['workspace-logs', name],
+    queryFn: () => api.getWorkspaceLogs(name, 200),
+    refetchInterval: 5000,
+  })
+  return (
+    <Modal title={`Logs of ${name}`} onClose={onClose}>
+      <div className="stack">
+        {isLoading && <Skeleton rows={3} />}
+        {isError && (
+          <p className="warning" role="alert">
+            {errorMessage(error)}
+          </p>
+        )}
+        {data?.message && <p className="muted">{data.message}</p>}
+        {data && data.lines.length > 0 && (
+          <pre className="mono" aria-label={`Recent log lines of ${name}`} style={{ maxHeight: '24rem', overflow: 'auto' }}>
+            {data.lines.join('\n')}
+          </pre>
+        )}
+        {data?.truncated && <p className="faint">Showing the most recent lines only.</p>}
+        <div className="toolbar">
+          <button type="button" className="btn-secondary" onClick={() => refetch()}>
+            Refresh
+          </button>
+        </div>
+      </div>
+    </Modal>
+  )
 }
 
 /** The tab is opened before the request so popup blockers treat it as part of the click. */
@@ -295,12 +354,13 @@ async function openThroughGateway(name: string) {
 
 // --- Sub-components ---
 
-function WorkspaceCard({ workspace, now, onPause, onResume, onDelete, pausing, resuming }: {
+function WorkspaceCard({ workspace, now, onPause, onResume, onDelete, onLogs, pausing, resuming }: {
   workspace: WorkspaceView
   now: number
   onPause: () => void
   onResume: () => void
   onDelete: () => void
+  onLogs: () => void
   pausing: boolean
   resuming: boolean
 }) {
@@ -347,6 +407,28 @@ function WorkspaceCard({ workspace, now, onPause, onResume, onDelete, pausing, r
         )}
       </div>
 
+      {(workspace.status?.ports?.length ?? 0) > 1 && (
+        <ul className="stack" aria-label={`Ports of ${name}`}>
+          {workspace.status?.ports
+            ?.filter((p) => !p.primary)
+            .map((p) => (
+              <li key={p.port} className="toolbar">
+                <span className="mono">
+                  {p.name ?? 'port'} :{p.port}
+                </span>
+                {canOpen && p.url && isPortGatewayPath(p.url) ? (
+                  <button type="button" className="btn-secondary" onClick={() => openPortThroughGateway(name, p.port)}>
+                    Open <span aria-hidden="true">↗</span>
+                    <SrOnly> port {p.port} of {name} in a new tab</SrOnly>
+                  </button>
+                ) : (
+                  p.url && <CopyButton value={p.url} label={`${name} port ${p.port} URL`} />
+                )}
+              </li>
+            ))}
+        </ul>
+      )}
+
       <div className="toolbar">
         {canOpen && proxied && (
           <button type="button" className="btn-secondary" onClick={() => openThroughGateway(name)}>
@@ -372,6 +454,11 @@ function WorkspaceCard({ workspace, now, onPause, onResume, onDelete, pausing, r
             {resuming ? 'Resuming…' : 'Resume'}
           </button>
         ) : null}
+        {phase !== 'Paused' && (
+          <button type="button" className="btn-secondary" onClick={onLogs}>
+            Logs
+          </button>
+        )}
         <button type="button" className="danger" onClick={onDelete} aria-label={`Delete workspace ${name}`}>
           Delete
         </button>

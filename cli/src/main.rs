@@ -628,7 +628,7 @@ enum Commands {
     /// survives pause and resume. `open` goes through the api-gateway (GRYVIA_GATEWAY_URL) when the chart's
     /// workspaceProxy is on.
     #[command(visible_alias = "ws")]
-    #[command(after_help = examples(&["gryvia workspace new nb --type jupyter --gpus 1 --storage 50Gi --idle-timeout 60 --idle-pause", "gryvia workspace list", "gryvia workspace open nb", "gryvia workspace pause nb", "gryvia workspace delete nb --yes"]))]
+    #[command(after_help = examples(&["gryvia workspace new nb --type jupyter --gpus 1 --storage 50Gi --idle-timeout 60 --idle-pause", "gryvia workspace list", "gryvia workspace open nb", "gryvia workspace new chat --type app --image ghcr.io/open-webui/open-webui:main --port web=8080 --port api=11434", "gryvia workspace ports chat", "gryvia workspace open chat --port 11434", "gryvia workspace logs chat --tail 100", "gryvia workspace pause nb", "gryvia workspace delete nb --yes"]))]
     Workspace {
         #[command(subcommand)]
         action: WorkspaceCommands,
@@ -819,9 +819,13 @@ enum WorkspaceCommands {
         /// Workspace name
         name: String,
 
-        /// jupyter or vscode
-        #[arg(long = "type", default_value = "jupyter", value_parser = ["jupyter", "vscode"])]
+        /// jupyter, vscode, or app (any HTTP image: needs --image and at least one --port)
+        #[arg(long = "type", default_value = "jupyter", value_parser = ["jupyter", "vscode", "app"])]
         ws_type: String,
+
+        /// Expose a port through the gateway: PORT or NAME=PORT (repeatable; for --type app the first is the main one)
+        #[arg(long = "port", value_name = "[NAME=]PORT")]
+        ports: Vec<String>,
 
         /// Whole GPUs (0 for a CPU workspace)
         #[arg(long, default_value_t = 0)]
@@ -860,14 +864,34 @@ enum WorkspaceCommands {
         name: String,
     },
 
-    /// Open the workspace in the browser through the api-gateway
+    /// Open the workspace (or one of its declared ports) in the browser through the api-gateway
     Open {
         /// Workspace name
         name: String,
 
+        /// Open this declared extra port instead of the main page
+        #[arg(long)]
+        port: Option<u16>,
+
         /// Print the one-time link instead of opening a browser
         #[arg(long)]
         print: bool,
+    },
+
+    /// List the exposed ports of a workspace with their URLs and whether they go through the gateway
+    Ports {
+        /// Workspace name
+        name: String,
+    },
+
+    /// Recent log lines of the workspace container (through the api-gateway)
+    Logs {
+        /// Workspace name
+        name: String,
+
+        /// How many of the most recent lines (1-2000)
+        #[arg(long, default_value_t = 200, value_parser = clap::value_parser!(u32).range(1..=2000))]
+        tail: u32,
     },
 
     /// Shell into the workspace pod (`kubectl exec -it`, requires kubectl)
@@ -1696,10 +1720,17 @@ async fn run() -> Result<()> {
             return Ok(());
         }
         Commands::Workspace {
-            action: WorkspaceCommands::Open { name, print },
+            action: WorkspaceCommands::Open { name, port, print },
         } => {
             let cfg = gateway::GatewayConfig::resolve(cli.gateway.as_deref(), cli.insecure);
-            commands::workspace::open(cfg, name, *print).await?;
+            commands::workspace::open(cfg, name, *port, *print).await?;
+            return Ok(());
+        }
+        Commands::Workspace {
+            action: WorkspaceCommands::Logs { name, tail },
+        } => {
+            let cfg = gateway::GatewayConfig::resolve(cli.gateway.as_deref(), cli.insecure);
+            commands::workspace::logs(cfg, name, *tail).await?;
             return Ok(());
         }
         _ => {}
@@ -2031,6 +2062,7 @@ async fn run() -> Result<()> {
             WorkspaceCommands::New {
                 name,
                 ws_type,
+                ports,
                 gpus,
                 gpu_type,
                 image,
@@ -2041,6 +2073,7 @@ async fn run() -> Result<()> {
                 let w = commands::workspace::NewWorkspace {
                     name,
                     ws_type,
+                    ports,
                     gpus,
                     gpu_type,
                     image,
@@ -2056,8 +2089,11 @@ async fn run() -> Result<()> {
             WorkspaceCommands::Resume { name } => {
                 commands::workspace::set_paused(&client, &name, false).await?;
             }
-            WorkspaceCommands::Open { .. } => {
+            WorkspaceCommands::Open { .. } | WorkspaceCommands::Logs { .. } => {
                 unreachable!("handled before the kube client is created")
+            }
+            WorkspaceCommands::Ports { name } => {
+                commands::workspace::ports(&client, &name).await?;
             }
             WorkspaceCommands::Ssh { name, command } => {
                 let cmd = if command.is_empty() {
