@@ -47,6 +47,8 @@ type Gateway struct {
 	Intent IntentPolicy
 	// Overflow sends requests a local model cannot serve to external providers, within its residency rules.
 	Overflow *OverflowPolicy
+	// LoadTest serves POST /v1/loadtest, a bounded load test of a model through this gateway; nil leaves it 404.
+	LoadTest *LoadTester
 
 	wakes, touches throttle
 }
@@ -82,6 +84,8 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.models(w, r, key)
 	case proxied[r.URL.Path] && r.Method == http.MethodPost:
 		g.proxy(w, r, key)
+	case r.URL.Path == "/v1/loadtest" && r.Method == http.MethodPost && g.LoadTest != nil:
+		g.loadtest(w, r, key)
 	case r.URL.Path == "/v1/retrieve" && r.Method == http.MethodPost && g.Indexes != nil:
 		g.retrieve(w, r, key)
 	default:

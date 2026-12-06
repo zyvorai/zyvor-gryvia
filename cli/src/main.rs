@@ -992,6 +992,53 @@ enum LlmCommands {
         output: OutputFormat,
     },
 
+    /// Load-test a model through the LLM gateway: throughput, TTFT/TPOT percentiles and errors
+    ///
+    /// Sends the requests through the gateway like real traffic, so they are billed and count against the key's
+    /// quotas and rate limits. The gateway enforces hard caps on concurrency, requests, duration and tokens and
+    /// refuses a test over them; only one test per namespace runs at a time.
+    #[command(after_help = examples(&["gryvia llm loadtest chat --concurrency 4 --requests 40", "gryvia llm loadtest chat --duration 30 --max-tokens 128 -o json"]))]
+    Loadtest {
+        /// Published model to test
+        model: String,
+
+        /// Concurrent requests
+        #[arg(short, long, default_value_t = 1)]
+        concurrency: u32,
+
+        /// Total requests to send
+        #[arg(short, long, default_value_t = 10)]
+        requests: u32,
+
+        /// Stop starting requests after this many seconds
+        #[arg(short, long, default_value_t = 30)]
+        duration: u32,
+
+        /// max_tokens of every request
+        #[arg(long, default_value_t = 64)]
+        max_tokens: u32,
+
+        /// Prompt to send (default: a short fixed prompt)
+        #[arg(long)]
+        prompt: Option<String>,
+
+        /// Do not stream (no time to first token or per-token times are measured)
+        #[arg(long)]
+        no_stream: bool,
+
+        /// LLM gateway base URL
+        #[arg(long, env = "GRYVIA_LLM_GATEWAY_URL")]
+        llm_gateway_url: Option<String>,
+
+        /// LLM gateway key of the namespace that may call the model
+        #[arg(long, env = "GRYVIA_LLM_KEY", hide_env_values = true)]
+        key: Option<String>,
+
+        /// Output format
+        #[arg(short, long, value_enum, default_value_t = OutputFormat::Table, env = "GRYVIA_OUTPUT")]
+        output: OutputFormat,
+    },
+
     /// Token usage from the gateway's hourly usage records (written every 5 minutes)
     Usage {
         /// Usage of every namespace
@@ -1682,6 +1729,35 @@ async fn run() -> Result<()> {
             commands::rag::query(cfg, index, query, *top_k, output.as_str()).await?;
             return Ok(());
         }
+        // Talks only to the LLM gateway.
+        Commands::Llm {
+            action:
+                LlmCommands::Loadtest {
+                    model,
+                    concurrency,
+                    requests,
+                    duration,
+                    max_tokens,
+                    prompt,
+                    no_stream,
+                    llm_gateway_url,
+                    key,
+                    output,
+                },
+        } => {
+            let cfg = commands::rag::llm_gateway(llm_gateway_url.as_deref(), key.as_deref())?;
+            let body = commands::llm::loadtest_body(
+                model,
+                *concurrency,
+                *requests,
+                *duration,
+                *max_tokens,
+                prompt.as_deref(),
+                !*no_stream,
+            );
+            commands::llm::loadtest(cfg, &body, *duration, output.as_str()).await?;
+            return Ok(());
+        }
         // Talks only to the api-gateway.
         Commands::Agents {
             action:
@@ -2111,6 +2187,9 @@ async fn run() -> Result<()> {
                 output,
             } => {
                 commands::llm::models(&client, all_namespaces, output.as_str()).await?;
+            }
+            LlmCommands::Loadtest { .. } => {
+                unreachable!("handled before the cluster client is built")
             }
             LlmCommands::Usage {
                 all_namespaces,

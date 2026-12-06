@@ -73,6 +73,10 @@ func Run(args []string) error {
 	timeout := fs.Duration("upstream-timeout", 10*time.Minute, "Longest upstream request, streaming included.")
 	intentFile := fs.String("intent-policy-file", "", "Optional JSON IntentPolicy path (simple/large model routing and burst URL). See docs/dra-and-intent.md.")
 	overflowFile := fs.String("overflow-policy-file", "", "Optional JSON overflow policy: external providers used when a local model is cold, unavailable or saturated, within its residency rules. See docs/llm-gateway.md.")
+	ltConc := fs.Int("loadtest-max-concurrency", DefaultLoadTestConcurrency, "Most concurrent requests of one POST /v1/loadtest (hard ceiling 64); 0 turns the endpoint off.")
+	ltReqs := fs.Int("loadtest-max-requests", DefaultLoadTestRequests, "Most requests of one load test (hard ceiling 5000).")
+	ltDur := fs.Duration("loadtest-max-duration", DefaultLoadTestDuration, "Longest load test (hard ceiling 10m).")
+	ltTokens := fs.Int("loadtest-max-tokens", DefaultLoadTestTokens, "Largest max_tokens of a load-test request (hard ceiling 1024).")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -166,7 +170,12 @@ func Run(args []string) error {
 			return err
 		}
 	}
+	var loadTester *LoadTester
+	if *ltConc > 0 {
+		loadTester = NewLoadTester(*ltConc, *ltReqs, *ltDur, *ltTokens)
+	}
 	gw := &Gateway{
+		LoadTest:  loadTester,
 		Overflow:  overflow,
 		Intent:    intent,
 		Source:    source,
