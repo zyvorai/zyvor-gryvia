@@ -47,6 +47,9 @@ type Gateway struct {
 	Intent IntentPolicy
 	// Overflow sends requests a local model cannot serve to external providers, within its residency rules.
 	Overflow *OverflowPolicy
+	// Idempotency replays the stored reply of a repeated request that carries an Idempotency-Key header; nil
+	// ignores the header.
+	Idempotency *IdempotencyStore
 
 	wakes, touches throttle
 }
@@ -81,7 +84,9 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/v1/models" && r.Method == http.MethodGet:
 		g.models(w, r, key)
 	case proxied[r.URL.Path] && r.Method == http.MethodPost:
-		g.proxy(w, r, key)
+		if !g.withIdempotency(w, r, key, func(w http.ResponseWriter, r *http.Request) { g.proxy(w, r, key) }) {
+			g.proxy(w, r, key)
+		}
 	case r.URL.Path == "/v1/retrieve" && r.Method == http.MethodPost && g.Indexes != nil:
 		g.retrieve(w, r, key)
 	default:

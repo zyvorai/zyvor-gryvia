@@ -73,6 +73,8 @@ func Run(args []string) error {
 	timeout := fs.Duration("upstream-timeout", 10*time.Minute, "Longest upstream request, streaming included.")
 	intentFile := fs.String("intent-policy-file", "", "Optional JSON IntentPolicy path (simple/large model routing and burst URL). See docs/dra-and-intent.md.")
 	overflowFile := fs.String("overflow-policy-file", "", "Optional JSON overflow policy: external providers used when a local model is cold, unavailable or saturated, within its residency rules. See docs/llm-gateway.md.")
+	idemTTL := fs.Duration("idempotency-ttl", DefaultIdempotencyTTL, "How long the reply of a request with an Idempotency-Key header is kept for replay.")
+	idemMax := fs.Int("idempotency-max-entries", DefaultIdempotencyMaxEntries, "Most Idempotency-Key replies kept per replica; 0 turns the feature off.")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -166,16 +168,21 @@ func Run(args []string) error {
 			return err
 		}
 	}
+	var idempotency *IdempotencyStore
+	if *idemMax > 0 {
+		idempotency = NewIdempotencyStore(*idemTTL, *idemMax)
+	}
 	gw := &Gateway{
-		Overflow:  overflow,
-		Intent:    intent,
-		Source:    source,
-		Indexes:   source,
-		Meter:     meter,
-		Quotas:    quotas,
-		Client:    &http.Client{Timeout: *timeout},
-		MaxBody:   *maxBody,
-		Activator: &KubeActivator{Client: direct},
+		Overflow:    overflow,
+		Idempotency: idempotency,
+		Intent:      intent,
+		Source:      source,
+		Indexes:     source,
+		Meter:       meter,
+		Quotas:      quotas,
+		Client:      &http.Client{Timeout: *timeout},
+		MaxBody:     *maxBody,
+		Activator:   &KubeActivator{Client: direct},
 	}
 	go every(ctx, *quotaEvery, func() {
 		if err := quotas.Refresh(ctx); err != nil {
