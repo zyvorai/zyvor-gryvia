@@ -31,8 +31,9 @@ ensure_api_forward() {
   curl -sk -o /dev/null --max-time 3 "$API/health" && return 0
   pkill -f "port-forward svc/gryvia-ui 8443:443" 2>/dev/null || true
   nohup kubectl -n "$NS" port-forward svc/gryvia-ui 8443:443 >/dev/null 2>&1 &
-  local i
-  for i in $(seq 1 20); do
+  local tries=0
+  while [[ $tries -lt 20 ]]; do
+    tries=$((tries + 1))
     curl -sk -o /dev/null --max-time 2 "$API/health" && return 0
     sleep 1
   done
