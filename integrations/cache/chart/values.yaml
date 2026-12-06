@@ -1,0 +1,6 @@
+image: gryvia-cache:local
+replicas: 3
+storage: 2Gi
+capacityMiB: 256
+tenantCapacityMiB: 64
+ttlSeconds: 0

@@ -1,0 +1,24 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: gryvia-cache
+spec:
+  selector:
+    matchLabels:
+      app: gryvia-cache
+  podMetricsEndpoints:
+    - port: https
+      scheme: https
+      path: /metrics
+      interval: 30s
+      authorization:
+        type: Bearer
+        credentials:
+          name: gryvia-cache-secrets
+          key: metrics-token
+      tlsConfig:
+        ca:
+          secret:
+            name: gryvia-cache-secrets
+            key: ca.crt
+        serverName: gryvia-cache
