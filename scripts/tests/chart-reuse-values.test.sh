@@ -15,7 +15,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 base_ref="${BASE_REF:-$(git tag --list 'v*' --sort=creatordate | head -1)}"
-[ -n "$base_ref" ] || { echo "no release tag to take values from" >&2; exit 1; }
+# No release tag (the public history starts at one commit and has no tags yet): take the values from the first commit.
+[ -n "$base_ref" ] || base_ref="$(git rev-list --max-parents=0 HEAD | tail -1)"
+[ -n "$base_ref" ] || { echo "no release tag or commit to take values from" >&2; exit 1; }
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 git show "$base_ref:helm/gryvia/values.yaml" > "$work/old-values.yaml"
