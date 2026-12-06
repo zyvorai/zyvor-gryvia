@@ -5,6 +5,7 @@ import os
 import ssl
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from engine import Engine
+from lease import Lease
 
 def handler(engine, token):
     class API(BaseHTTPRequestHandler):
@@ -45,6 +46,7 @@ def main():
     if device=="cpu" and os.environ.get("GRYVIA_ALLOW_CPU")!="1":
         raise ValueError("CPU mode must be explicitly enabled")
     engine=Engine(torch,device,int(os.environ["GRYVIA_BUFFER_BYTES"]))
+    engine=Lease(engine,int(os.environ.get("GRYVIA_LEASE_SECONDS","3600")))
     context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version=ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(os.environ["GRYVIA_TLS_CERT"],os.environ["GRYVIA_TLS_KEY"])
