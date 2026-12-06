@@ -49,12 +49,15 @@ jobs:
           path: gryvia
       - uses: actions/checkout@v7
         with:
-          repository: zyvorai/zyntra
+          repository: zyvorai/zyvor-zyntra
           ref: ${{ env.ZYNTRA_REF }}
           path: zyntra
+          # zyvor-zyntra is private: the default token cannot read another repository. Set the SIBLING_REPO_TOKEN
+          # secret (a fine-grained token with Contents: read on zyvor-zyntra) for these jobs to pass.
+          token: ${{ secrets.SIBLING_REPO_TOKEN || github.token }}
       - uses: actions/checkout@v7
         with:
-          repository: zyvorai/netra
+          repository: zyvorai/zyvor-netra
           path: netra
       - uses: actions/setup-go@v7
         with:
@@ -81,12 +84,15 @@ jobs:
           path: gryvia
       - uses: actions/checkout@v7
         with:
-          repository: zyvorai/zyntra
+          repository: zyvorai/zyvor-zyntra
           ref: ${{ env.ZYNTRA_REF }}
           path: zyntra
+          # zyvor-zyntra is private: the default token cannot read another repository. Set the SIBLING_REPO_TOKEN
+          # secret (a fine-grained token with Contents: read on zyvor-zyntra) for these jobs to pass.
+          token: ${{ secrets.SIBLING_REPO_TOKEN || github.token }}
       - uses: actions/checkout@v7
         with:
-          repository: zyvorai/netra
+          repository: zyvorai/zyvor-netra
           path: netra
       - uses: azure/setup-helm@v5
       - uses: actions/setup-python@v7
