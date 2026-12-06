@@ -48,8 +48,46 @@ export interface TenantResource {
     namespace?: string
     quotas?: { maxGPUs?: number } & Record<string, unknown>
     networkPolicy?: { isolated?: boolean } & Record<string, unknown>
+    billing?: { commitment?: TenantCommitment } & Record<string, unknown>
   }
   status?: { health?: string; memberCount?: number; namespacesManaged?: number; currentUsage?: Record<string, unknown> }
+}
+
+/** A monthly minimum spend: the invoice is topped up to it when usage falls short. Periods are YYYY-MM. */
+export interface TenantCommitment {
+  monthlyMinimum: number
+  currency: string
+  startPeriod: string
+  endPeriod?: string | null
+}
+
+export interface CommitmentForm {
+  monthlyMinimum: string
+  currency: string
+  startPeriod: string
+  endPeriod: string
+}
+
+export function commitmentToForm(c?: TenantCommitment): CommitmentForm {
+  const now = new Date().toISOString().slice(0, 7)
+  return { monthlyMinimum: c ? String(c.monthlyMinimum) : '', currency: c?.currency ?? 'USD', startPeriod: c?.startPeriod ?? now, endPeriod: c?.endPeriod ?? '' }
+}
+
+const PERIOD = /^[0-9]{4}-(0[1-9]|1[0-2])$/
+
+export function commitmentErrors(f: CommitmentForm): Partial<Record<keyof CommitmentForm, string>> {
+  const e: Partial<Record<keyof CommitmentForm, string>> = {}
+  const n = Number(f.monthlyMinimum)
+  if (!f.monthlyMinimum.trim() || !Number.isFinite(n) || n <= 0) e.monthlyMinimum = 'Enter an amount greater than zero.'
+  if (!/^[A-Z]{3}$/.test(f.currency)) e.currency = 'Use a three-letter code such as USD.'
+  if (!PERIOD.test(f.startPeriod)) e.startPeriod = 'Use YYYY-MM.'
+  if (f.endPeriod && !PERIOD.test(f.endPeriod)) e.endPeriod = 'Use YYYY-MM.'
+  else if (f.endPeriod && PERIOD.test(f.startPeriod) && f.endPeriod < f.startPeriod) e.endPeriod = 'End is before the start.'
+  return e
+}
+
+export function buildCommitment(f: CommitmentForm): TenantCommitment {
+  return { monthlyMinimum: Number(f.monthlyMinimum), currency: f.currency, startPeriod: f.startPeriod, endPeriod: f.endPeriod || null }
 }
 
 export interface CreateTenantBody {

@@ -14,7 +14,7 @@ import { getStoredToken, clearToken } from '@/lib/auth'
 import type { Reservation, ReservationBody } from '@/lib/reservations'
 import type { Budget } from '@/lib/budgets'
 import type { Experiment } from '@/lib/experiments'
-import type { Sku, SkuBody, TenantResource, CreateTenantBody, UsageReport, FairshareReport } from '@/lib/cloud'
+import type { Sku, SkuBody, TenantResource, TenantCommitment, CreateTenantBody, UsageReport, FairshareReport } from '@/lib/cloud'
 import type { Invoice, InvoiceReport } from '@/lib/invoices'
 import type { ModelWatch, ModelWatchRun } from '@/lib/modelWatches'
 import type { Dataset } from '@/lib/datasets'
@@ -803,6 +803,16 @@ export const api = {
 
   createTenant: async (body: CreateTenantBody): Promise<TenantResource> => {
     const { data } = await apiClient.post('/tenants', body)
+    return data
+  },
+
+  setCommitment: async (name: string, body: TenantCommitment): Promise<TenantResource> => {
+    const { data } = await apiClient.put(`/tenants/${encodeURIComponent(name)}/commitment`, body)
+    return data
+  },
+
+  clearCommitment: async (name: string): Promise<TenantResource> => {
+    const { data } = await apiClient.delete(`/tenants/${encodeURIComponent(name)}/commitment`)
     return data
   },
 
