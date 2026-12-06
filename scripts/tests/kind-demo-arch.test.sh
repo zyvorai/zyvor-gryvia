@@ -5,7 +5,7 @@
 # kind-demo.sh must not pull the amd64-only :main images on an arm64 host. Runs the script with stub kind/kubectl/helm
 # (and docker when wanted) on PATH; the stub `kind create` aborts, so only the image decision is exercised.
 set -uo pipefail
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/../.." || exit 1
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 mkdir "$work/bin" "$work/bin-docker"
 for t in kind kubectl helm; do
