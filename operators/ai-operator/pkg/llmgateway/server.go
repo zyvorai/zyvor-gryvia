@@ -45,6 +45,8 @@ type Gateway struct {
 	WakePoll time.Duration
 	// Intent rewrites models from prompt shape and optional burst-to-external when local GPUs are saturated.
 	Intent IntentPolicy
+	// Overflow sends requests a local model cannot serve to external providers, within its residency rules.
+	Overflow *OverflowPolicy
 
 	wakes, touches throttle
 }
@@ -224,11 +226,6 @@ func (g *Gateway) proxy(w http.ResponseWriter, r *http.Request, k Key) {
 		burst = true
 		woke = false
 	}
-	if woke {
-		if route, ok = g.awaitReady(w, r, k, resolved, route); !ok {
-			return
-		}
-	}
 
 	stream, _ := body["stream"].(bool)
 	if burst {
@@ -243,6 +240,28 @@ func (g *Gateway) proxy(w http.ResponseWriter, r *http.Request, k Key) {
 		}
 		opts["include_usage"] = true
 		body["stream_options"] = opts
+	}
+	// A cold local model: try an allowed provider first and warm the local one meanwhile.
+	var provider OverflowProvider
+	var overflowed string
+	var resp *http.Response
+	var started time.Time
+	if woke {
+		if ps := g.Overflow.eligible(k.Namespace, route.Model, OverflowCold); len(ps) > 0 {
+			began := g.now()
+			if pr, p, served := g.overflow(r.Context(), r.URL.Path, r.Header.Get("Accept"), body, route.Model, ps); served {
+				g.wake(route)
+				resp, provider, overflowed, started, woke = pr, p, OverflowCold, began, false
+			}
+		}
+	}
+	if woke {
+		if route, ok = g.awaitReady(w, r, k, resolved, route); !ok {
+			return
+		}
+		if !burst {
+			body["model"] = route.ServedModel
+		}
 	}
 	out, _ := json.Marshal(body)
 	upstreamBase := route.Upstream
@@ -260,11 +279,25 @@ func (g *Gateway) proxy(w http.ResponseWriter, r *http.Request, k Key) {
 		}
 		return g.client().Do(req)
 	}
-	// Latency is measured from here, so time spent waking a scaled-to-zero model is not counted.
-	started := g.now()
-	resp, err := send()
-	if woke {
-		resp, err = g.retryRefused(r.Context(), resp, err, send)
+	if resp == nil {
+		// Latency is measured from here, so time spent waking a scaled-to-zero model is not counted.
+		started = g.now()
+		resp, err = send()
+		if woke {
+			resp, err = g.retryRefused(r.Context(), resp, err, send)
+		}
+		// The local model failed or is saturated: nothing has been written yet, so a provider can answer instead.
+		if reason := overflowReason(resp, err); reason != "" && !burst {
+			if ps := g.Overflow.eligible(k.Namespace, route.Model, reason); len(ps) > 0 {
+				began := g.now()
+				if pr, p, served := g.overflow(r.Context(), r.URL.Path, r.Header.Get("Accept"), body, route.Model, ps); served {
+					if resp != nil {
+						resp.Body.Close()
+					}
+					resp, err, provider, overflowed, started = pr, nil, p, reason, began
+				}
+			}
+		}
 	}
 	if err != nil {
 		g.Meter.Request(k.Tenant, model, http.StatusBadGateway)
@@ -277,6 +310,10 @@ func (g *Gateway) proxy(w http.ResponseWriter, r *http.Request, k Key) {
 		if v := resp.Header.Get(h); v != "" {
 			w.Header().Set(h, v)
 		}
+	}
+	// The caller learns that the request left this platform and why, not which provider served it.
+	if overflowed != "" {
+		w.Header().Set("X-Gryvia-Overflow", overflowed)
 	}
 	w.Header().Set("X-Gryvia-Model-Namespace", route.Namespace)
 	w.Header().Set("X-Gryvia-Resolved-Model", resolved)
@@ -295,7 +332,7 @@ func (g *Gateway) proxy(w http.ResponseWriter, r *http.Request, k Key) {
 		usage = usageOf(reply)
 	}
 	now := g.now()
-	if resp.StatusCode < http.StatusInternalServerError {
+	if resp.StatusCode < http.StatusInternalServerError && overflowed == "" {
 		g.touch(route)
 	}
 	g.Meter.Request(k.Tenant, model, resp.StatusCode)
@@ -306,7 +343,11 @@ func (g *Gateway) proxy(w http.ResponseWriter, r *http.Request, k Key) {
 		}
 		g.Meter.Latency(k.Tenant, route.Model, now.Sub(started), ttft, usage.CompletionTokens)
 	}
-	g.Meter.Record(k, route, usage.PromptTokens, usage.CompletionTokens, now)
+	if overflowed != "" {
+		g.Meter.RecordOverflow(k, route, provider, overflowed, usage.PromptTokens, usage.CompletionTokens, now)
+	} else {
+		g.Meter.Record(k, route, usage.PromptTokens, usage.CompletionTokens, now)
+	}
 	if g.Quotas != nil {
 		g.Quotas.Add(k.Namespace, usage.PromptTokens+usage.CompletionTokens, now)
 	}

@@ -72,6 +72,7 @@ func Run(args []string) error {
 	maxBody := fs.Int64("max-body-bytes", defaultMaxBody, "Largest accepted request body.")
 	timeout := fs.Duration("upstream-timeout", 10*time.Minute, "Longest upstream request, streaming included.")
 	intentFile := fs.String("intent-policy-file", "", "Optional JSON IntentPolicy path (simple/large model routing and burst URL). See docs/dra-and-intent.md.")
+	overflowFile := fs.String("overflow-policy-file", "", "Optional JSON overflow policy: external providers used when a local model is cold, unavailable or saturated, within its residency rules. See docs/llm-gateway.md.")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -155,7 +156,18 @@ func Run(args []string) error {
 		}
 		intent = ParseIntentPolicy(raw)
 	}
+	var overflow *OverflowPolicy
+	if *overflowFile != "" {
+		raw, err := os.ReadFile(*overflowFile)
+		if err != nil {
+			return fmt.Errorf("overflow-policy-file: %w", err)
+		}
+		if overflow, err = ParseOverflowPolicy(raw); err != nil {
+			return err
+		}
+	}
 	gw := &Gateway{
+		Overflow:  overflow,
 		Intent:    intent,
 		Source:    source,
 		Indexes:   source,

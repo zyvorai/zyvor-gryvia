@@ -210,6 +210,12 @@ llmGateway:
   # Optional IntentPolicy JSON (simple/large model rewrite + burst URL). Empty = disabled.
   # Mounted for the llm-gateway as --intent-policy-file. See docs/dra-and-intent.md.
   intentPolicy: ""
+  # Overflow to external OpenAI-compatible providers when a local model is cold, unavailable or saturated, only for
+  # the namespaces and regions the policy allows. policy is the JSON of docs/llm-gateway.md; keysSecretName is a
+  # Secret in the release namespace mounted at /etc/gryvia-overflow-keys for the providers' apiKeyFile.
+  overflow:
+    policy: ""
+    keysSecretName: ""
   service:
     type: ClusterIP
     port: 8080

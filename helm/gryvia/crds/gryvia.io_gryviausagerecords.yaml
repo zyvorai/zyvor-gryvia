@@ -121,6 +121,15 @@ spec:
                 description: OutputTokens is the completion tokens of a tokens record
                 format: int64
                 type: integer
+              provider:
+                description: Provider is the LLM gateway overflow provider that served
+                  a tokens record; empty for local models
+                type: string
+              providerCost:
+                description: |-
+                  ProviderCost is what that provider charges for the record's tokens, in the record's currency; cost stays
+                  what the tenant is billed
+                type: number
               rate:
                 description: Rate is the price per GPU-hour used for cost
                 type: number

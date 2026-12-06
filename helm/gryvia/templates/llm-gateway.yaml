@@ -26,6 +26,10 @@ spec:
       app.kubernetes.io/component: llm-gateway
   template:
     metadata:
+      {{- with dig "overflow" "policy" "" $gw }}
+      annotations:
+        checksum/overflow-policy: {{ . | sha256sum }}
+      {{- end }}
       labels:
         {{- include "gryvia.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: llm-gateway
@@ -57,6 +61,9 @@ spec:
             - {{ printf "--rate-limit-replicas=%d" (int ($gw.replicas | default 1)) | quote }}
             {{- if $gw.intentPolicy }}
             - --intent-policy-file=/etc/gryvia/intent-policy.json
+            {{- end }}
+            {{- if dig "overflow" "policy" "" $gw }}
+            - --overflow-policy-file=/etc/gryvia-overflow/policy.json
             {{- end }}
           env:
             - name: POD_NAME
@@ -90,19 +97,43 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          {{- if $gw.intentPolicy }}
+          {{- if or $gw.intentPolicy (dig "overflow" "policy" "" $gw) }}
           volumeMounts:
+            {{- if $gw.intentPolicy }}
             - name: intent-policy
               mountPath: /etc/gryvia
               readOnly: true
+            {{- end }}
+            {{- if dig "overflow" "policy" "" $gw }}
+            - name: overflow-policy
+              mountPath: /etc/gryvia-overflow
+              readOnly: true
+            {{- with dig "overflow" "keysSecretName" "" $gw }}
+            - name: overflow-keys
+              mountPath: /etc/gryvia-overflow-keys
+              readOnly: true
+            {{- end }}
+            {{- end }}
           {{- end }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
-      {{- if $gw.intentPolicy }}
+      {{- if or $gw.intentPolicy (dig "overflow" "policy" "" $gw) }}
       volumes:
+        {{- if $gw.intentPolicy }}
         - name: intent-policy
           configMap:
             name: {{ include "gryvia.fullname" . }}-llm-intent-policy
+        {{- end }}
+        {{- if dig "overflow" "policy" "" $gw }}
+        - name: overflow-policy
+          configMap:
+            name: {{ include "gryvia.fullname" . }}-llm-overflow-policy
+        {{- with dig "overflow" "keysSecretName" "" $gw }}
+        - name: overflow-keys
+          secret:
+            secretName: {{ . | quote }}
+        {{- end }}
+        {{- end }}
       {{- end }}
       {{- with $gw.nodeSelector }}
       nodeSelector:
@@ -296,5 +327,19 @@ metadata:
 data:
   intent-policy.json: |
 {{- $gw.intentPolicy | nindent 4 }}
+{{- end }}
+{{- with dig "overflow" "policy" "" $gw }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "gryvia.fullname" $ }}-llm-overflow-policy
+  namespace: {{ include "gryvia.namespace" $ }}
+  labels:
+    {{- include "gryvia.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: llm-gateway
+data:
+  policy.json: |
+{{- . | nindent 4 }}
 {{- end }}
 {{- end }}
