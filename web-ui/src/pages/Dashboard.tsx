@@ -7,6 +7,7 @@ import { api } from '@/lib/api'
 import type { GryviaAIJob } from '@/types'
 import GPUChart from '@/components/GPUChart'
 import PageHero from '@/components/PageHero'
+import CountUp from '@/components/CountUp'
 import { EmptyState, ErrorState, Skeleton } from '@/components/StateViews'
 import { countByGroup, phaseTone } from '@/lib/phase'
 import { jobFramework, jobGpus, jobStatusGroup } from '@/lib/jobs'
@@ -42,7 +43,6 @@ export default function Dashboard() {
   const totalGPUs = clusterStats?.totalGPUs ?? 0
   const availableGPUs = clusterStats?.availableGPUs ?? 0
   const allocatedGPUs = clusterStats?.allocatedGPUs ?? Math.max(0, totalGPUs - availableGPUs)
-  const num = (n: number | undefined) => (n === undefined ? '—' : n)
 
   return (
     <>
@@ -58,7 +58,7 @@ export default function Dashboard() {
         <div className="apple-metric-band span3">
           <div>
             <span>GPUs{clusterStats ? ` · ${availableGPUs} available` : ''}</span>
-            <b>{num(clusterStats?.totalGPUs)}</b>
+            <b><CountUp value={clusterStats?.totalGPUs} /></b>
           </div>
           <div>
             <span>
@@ -74,7 +74,7 @@ export default function Dashboard() {
                 </>
               )}
             </span>
-            <b>{num(jobs ? counts.running : undefined)}</b>
+            <b><CountUp value={jobs ? counts.running : undefined} /></b>
           </div>
           <div>
             <span>
@@ -83,11 +83,11 @@ export default function Dashboard() {
               </Link>
               {successRate !== undefined ? ` · ${formatPercent(successRate)} success` : ''}
             </span>
-            <b>{num(jobs ? counts.completed : undefined)}</b>
+            <b><CountUp value={jobs ? counts.completed : undefined} /></b>
           </div>
           <div>
             <span>GPU utilization now</span>
-            <b>{formatPercent(utilization)}</b>
+            <b><CountUp value={utilization} suffix="%" /></b>
           </div>
         </div>
 

@@ -12,12 +12,8 @@ export function readStoredTheme(): Theme {
   } catch {
     /* storage unavailable */
   }
-  try {
-    if (window.matchMedia?.('(prefers-color-scheme: dark)').matches) return 'dark'
-  } catch {
-    /* no matchMedia */
-  }
-  return 'light'
+  // No saved choice: the dashboard opens in dark (apple.com's dark look), whatever the OS prefers. The toggle saves a choice.
+  return 'dark'
 }
 
 export function applyTheme(theme: Theme) {

@@ -196,3 +196,59 @@ th.num .th-sort { justify-content: flex-end; }
 /* netra sets .eyebrow with !important, so the override needs it too */
 [data-theme="dark"] .eyebrow { color: #2997ff !important; }
 .severity-badge.critical { background: #c9251b; }
+
+/* ------------------------------------------------------------------------------------------------------------------
+   Motion. Subtle and quick, in the spirit of apple.com: things ease in once, respond to a pointer, and never loop
+   except the live indicator. All of it is off for prefers-reduced-motion. Written with netra's tokens (--ease-apple).
+   ------------------------------------------------------------------------------------------------------------------ */
+@media (prefers-reduced-motion: no-preference) {
+  /* A page eases in when the route changes (App.tsx keys the shell on the path). */
+  .route-enter { animation: routeEnter 0.42s var(--ease-apple) both; }
+  @keyframes routeEnter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+  /* Cards and the metric band rise in one after another. */
+  .grid > * { animation: riseIn 0.55s var(--ease-apple) both; }
+  .grid > :nth-child(1) { animation-delay: 0.04s; }
+  .grid > :nth-child(2) { animation-delay: 0.10s; }
+  .grid > :nth-child(3) { animation-delay: 0.16s; }
+  .grid > :nth-child(4) { animation-delay: 0.22s; }
+  .grid > :nth-child(5) { animation-delay: 0.28s; }
+  .grid > :nth-child(n+6) { animation-delay: 0.34s; }
+  @keyframes riseIn { from { opacity: 0; transform: translateY(14px) scale(0.985); } to { opacity: 1; transform: none; } }
+
+  /* Metric figures settle in with their count-up. */
+  .apple-metric-band > div { animation: riseIn 0.6s var(--ease-apple) both; }
+  .apple-metric-band > div:nth-child(2) { animation-delay: 0.07s; }
+  .apple-metric-band > div:nth-child(3) { animation-delay: 0.14s; }
+  .apple-metric-band > div:nth-child(4) { animation-delay: 0.21s; }
+  .apple-metric-band b { font-variant-numeric: tabular-nums; }
+
+  /* Pointer feedback: a card lifts a hair, a button presses in. */
+  .card { transition: transform 0.35s var(--ease-apple), border-color 0.35s var(--ease-apple), box-shadow 0.35s var(--ease-apple); }
+  .card:hover { transform: translateY(-2px); }
+  [data-theme="dark"] .card:hover { border-color: var(--hairline-2, rgba(255, 255, 255, 0.22)); box-shadow: 0 12px 36px rgba(0, 0, 0, 0.5); }
+  button:not(:disabled), a.buttonlike { transition: transform 0.2s var(--ease-apple), background-color 0.25s var(--ease-apple), box-shadow 0.25s var(--ease-apple), filter 0.25s var(--ease-apple); }
+  button:not(:disabled):active, a.buttonlike:active { transform: scale(0.97); }
+
+  /* Progress bars fill from empty. */
+  .progress > span { transform-origin: left center; animation: fillIn 0.8s var(--ease-apple) both; }
+  @keyframes fillIn { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+  /* The live dot breathes, the one thing that loops: it says "this is updating". */
+  .dot.ok { position: relative; }
+  .dot.ok::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: inherit; animation: livePing 2.4s ease-out infinite; }
+  @keyframes livePing { 0% { transform: scale(1); opacity: 0.55; } 80%, 100% { transform: scale(2.6); opacity: 0; } }
+
+  /* Dialogs pop in; the scrim fades. */
+  .modal-backdrop { animation: scrimIn 0.25s ease both; }
+  .modal-card { animation: popIn 0.34s var(--ease-apple) both; }
+  @keyframes scrimIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes popIn { from { opacity: 0; transform: translateY(12px) scale(0.96); } to { opacity: 1; transform: none; } }
+
+  /* Skeletons shimmer instead of blinking. */
+  .skeleton { background: linear-gradient(90deg, var(--fill-tertiary) 25%, var(--hover-fill) 50%, var(--fill-tertiary) 75%); background-size: 200% 100%; animation: shimmer 1.6s linear infinite; }
+  @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+  /* Table rows and list rows brighten under the pointer smoothly. */
+  .list-row, tr { transition: background-color 0.2s var(--ease-apple); }
+}
