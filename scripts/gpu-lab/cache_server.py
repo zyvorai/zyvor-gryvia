@@ -67,6 +67,9 @@ def main():
     p.add_argument("--key",required=True)
     p.add_argument("--credentials",required=True)
     p.add_argument("--database")
+    p.add_argument("--ttl-seconds",type=int)
+    p.add_argument("--capacity-mib",type=int,default=256)
+    p.add_argument("--tenant-capacity-mib",type=int,default=64)
     p.add_argument("--metrics-token-file")
     a=p.parse_args()
     with open(a.credentials) as f:credentials=json.load(f)
@@ -77,7 +80,13 @@ def main():
         with open(a.metrics_token_file) as f:metrics_token=f.read().strip()
         if len(metrics_token)<32 or metrics_token in credentials.values():
             p.error("metrics token must be separate and at least 32 characters")
-    store=SQLiteCache(a.database,256*1024*1024,64*1024*1024) if a.database else CacheStore(256*1024*1024,64*1024*1024)
+    if not 1<=a.tenant_capacity_mib<=a.capacity_mib<=16384:
+        p.error("invalid capacity")
+    if a.ttl_seconds is not None and (not a.database or not 1<=a.ttl_seconds<=31536000):
+        p.error("TTL requires a database and valid expiration")
+    capacity=a.capacity_mib*1048576
+    tenant_capacity=a.tenant_capacity_mib*1048576
+    store=SQLiteCache(a.database,capacity,tenant_capacity,ttl_seconds=a.ttl_seconds) if a.database else CacheStore(capacity,tenant_capacity)
     ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version=ssl.TLSVersion.TLSv1_2
     ctx.load_cert_chain(a.cert,a.key)
