@@ -14,7 +14,14 @@ done
 chmod +x "$work/bin/"*
 cp "$work/bin/kind" "$work/bin-docker/kind"; cp "$work/bin/kubectl" "$work/bin-docker/kubectl"; cp "$work/bin/helm" "$work/bin-docker/helm"
 printf '#!/bin/sh\nexit 0\n' > "$work/bin-docker/docker"; chmod +x "$work/bin-docker/docker"
-base="/usr/bin:/bin"
+# The system directories minus docker: CI runners (and many laptops) have a real docker in /usr/bin, which made the
+# "without docker" case take the docker path there.
+mkdir -p "$work/sys"
+for f in /usr/bin/* /bin/*; do
+  case "${f##*/}" in docker|docker-*|podman) continue;; esac
+  [[ -e "$work/sys/${f##*/}" ]] || ln -s "$f" "$work/sys/${f##*/}"
+done
+base="$work/sys"
 fail=0
 check() { # name expected-substring expected-exit PATH-dir [env...]
   local name="$1" want="$2" code="$3" dir="$4"; shift 4

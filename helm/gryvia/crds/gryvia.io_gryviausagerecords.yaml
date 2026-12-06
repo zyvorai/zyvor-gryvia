@@ -63,6 +63,13 @@ spec:
                 description: BillingBasis is the SKU's billing basis when it is vram
                   or max; empty means the compute share
                 type: string
+              billingGranularity:
+                description: BillingGranularity is copied from the SKU at record creation
+                  so refresh uses the same proration
+                enum:
+                - hour
+                - minute
+                type: string
               cost:
                 description: Cost is gpuHours multiplied by rate
                 type: number
