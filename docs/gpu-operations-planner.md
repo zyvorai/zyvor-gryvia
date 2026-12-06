@@ -1,6 +1,6 @@
 # GPU operations planner
 
-The standard-library module `services/api-gateway/gpu_operations_planner.py` provides offline planning primitives. These are not yet registered as gateway routes or connected to controllers.
+The standard-library module `services/api-gateway/gpu_operations_planner.py` provides offline planning primitives. The advisory functions are exposed through administrator-only /api/gpu-operations routes and the GPU Operations dashboard. The live-inventory endpoint reads Kubernetes node allocatable resources. No controller mutates hardware.
 
 Run unit tests:
     
