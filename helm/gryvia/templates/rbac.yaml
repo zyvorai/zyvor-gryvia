@@ -35,6 +35,25 @@ rules:
     verbs:
       - update
 
+  # GryviaGpuPool is a capacity view over GryviaGpuNodes. The gpu-operator always runs its controller, so without
+  # this its cache cannot list the kind, never syncs, and none of its controllers (sharing policies included) start.
+  - apiGroups:
+      - gryvia.io
+    resources:
+      - gryviagpupools
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - gryvia.io
+    resources:
+      - gryviagpupools/status
+    verbs:
+      - get
+      - patch
+      - update
+
   # Manage GryviaAIJob resources
   - apiGroups:
       - gryvia.io
