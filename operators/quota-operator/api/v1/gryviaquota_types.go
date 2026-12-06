@@ -31,6 +31,18 @@ type GryviaQuotaSpec struct {
 	// per UTC day; further requests get HTTP 429. Enforced by the LLM gateway, not by this operator.
 	// +kubebuilder:validation:Minimum=1
 	TokensPerDay *int64 `json:"tokensPerDay,omitempty"`
+
+	// RequestsPerMinute caps the LLM gateway requests made with keys of the listed namespaces (a token bucket:
+	// bursts of up to one minute's worth). Further requests get HTTP 429 with Retry-After. Enforced by the LLM
+	// gateway, each replica holding an equal part of the limit.
+	// +kubebuilder:validation:Minimum=1
+	RequestsPerMinute *int64 `json:"requestsPerMinute,omitempty"`
+
+	// TokensPerMinute caps the LLM gateway tokens (input plus output) per minute for the listed namespaces. Tokens
+	// are charged when a reply ends, so requests in flight can overshoot; the following requests then wait. Enforced
+	// by the LLM gateway, each replica holding an equal part of the limit.
+	// +kubebuilder:validation:Minimum=1
+	TokensPerMinute *int64 `json:"tokensPerMinute,omitempty"`
 }
 
 // NetworkSpec defines optional network limits. Nothing reads them unless the

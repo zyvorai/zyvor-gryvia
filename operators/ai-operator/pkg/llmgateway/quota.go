@@ -58,6 +58,10 @@ type Quotas struct {
 	shared  map[string]int64 // the ConfigMap's counts as of the last sync of day
 	pending map[string]int64 // counted here and not yet added to the ConfigMap
 	synced  bool             // a sync has succeeded since the process started
+
+	rates    []rateRule // per-minute limits (ratelimit.go)
+	buckets  map[string]*rateState
+	replicas int
 }
 
 // NewQuotas reads quotas and records with c and keeps the shared counter in namespace.
@@ -65,7 +69,7 @@ func NewQuotas(c client.Client, namespace string) *Quotas {
 	return &Quotas{client: c, namespace: namespace, shared: map[string]int64{}, pending: map[string]int64{}}
 }
 
-// Refresh reloads the quotas that set tokensPerDay.
+// Refresh reloads the quotas that set tokensPerDay, requestsPerMinute or tokensPerMinute.
 func (q *Quotas) Refresh(ctx context.Context) error {
 	list := &unstructured.UnstructuredList{}
 	list.SetGroupVersionKind(quotaListGVK)
@@ -73,16 +77,21 @@ func (q *Quotas) Refresh(ctx context.Context) error {
 		return err
 	}
 	var limits []quotaLimit
+	var rates []rateRule
 	for _, item := range list.Items {
-		per, found, _ := unstructured.NestedInt64(item.Object, "spec", "tokensPerDay")
-		if !found || per <= 0 {
-			continue
-		}
 		nss, _, _ := unstructured.NestedStringSlice(item.Object, "spec", "namespaces")
-		limits = append(limits, quotaLimit{name: item.GetName(), namespaces: nss, perDay: per})
+		rpm, _, _ := unstructured.NestedInt64(item.Object, "spec", "requestsPerMinute")
+		tpm, _, _ := unstructured.NestedInt64(item.Object, "spec", "tokensPerMinute")
+		if rpm > 0 || tpm > 0 {
+			rates = append(rates, rateRule{name: item.GetName(), namespaces: nss, rpm: rpm, tpm: tpm})
+		}
+		if per, _, _ := unstructured.NestedInt64(item.Object, "spec", "tokensPerDay"); per > 0 {
+			limits = append(limits, quotaLimit{name: item.GetName(), namespaces: nss, perDay: per})
+		}
 	}
 	q.mu.Lock()
 	q.limits = limits
+	q.setRates(rates)
 	q.mu.Unlock()
 	return nil
 }
@@ -133,6 +142,7 @@ func (q *Quotas) Add(ns string, tokens int64, now time.Time) {
 	defer q.mu.Unlock()
 	q.rollover(now)
 	q.pending[ns] += tokens
+	q.spend(ns, tokens, now)
 }
 
 // Sync adds the tokens counted since the last sync to today's shared counter and reads back every replica's totals.

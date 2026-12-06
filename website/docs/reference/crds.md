@@ -43,7 +43,7 @@ Gryvia defines 49 custom resources in the `gryvia.io` API group (version `v1alph
 | `GryviaNetworkUsageRecord` | `gryvianetworkusagerecords` | Namespaced | none | `egressBytes`, `final`, `hour`, `node`, `peerClass`, `tenant`, `zoneClass` | `ingressBytes`, `source` |
 | `GryviaNodeFabric` | `gryvianodefabrics` | Cluster | none | `measuredAt`, `nodeName`, `scoreDelta` | `expiresAt`, `reasons`, `ttlSeconds` |
 | `GryviaPriority` | `gryviapriorities` | Cluster | ai-operator | `value` | `description`, `preemptionPolicy`, `quotaOverride`, `sla` |
-| `GryviaQuota` | `gryviaquotas` | Cluster | quota-operator | `gpuQuota`, `namespaces`, `team` | `budget`, `network`, `priority`, `tokensPerDay` |
+| `GryviaQuota` | `gryviaquotas` | Cluster | quota-operator | `gpuQuota`, `namespaces`, `team` | `budget`, `network`, `priority`, `requestsPerMinute`, `tokensPerDay`, `tokensPerMinute` |
 | `GryviaReservation` | `gryviareservations` | Cluster | quota-operator | `owner`, `resources`, `schedule` | `billing`, `guarantees`, `notifications` |
 | `GryviaSecurityPolicy` | `gryviasecuritypolicies` | Namespaced | network-intelligence | none | `alertWebhook`, `autoBlock`, `detectionRules`, `targetNamespaces` |
 | `GryviaServiceGraph` | `gryviaservicegraphs` | Namespaced | network-intelligence | none | `depth`, `includeExternal`, `namespaces`, `refreshInterval` |

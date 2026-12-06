@@ -46,6 +46,9 @@ type Meter struct {
 	tokens   *prometheus.CounterVec
 	requests *prometheus.CounterVec
 	rejected *prometheus.CounterVec
+	limited  *prometheus.CounterVec
+
+	duration, ttft, tpot *prometheus.HistogramVec
 }
 
 // Instance is a process id for LabelInstance: the pod name and start time, hashed to fit a label value.
@@ -68,8 +71,23 @@ func NewMeter(reg prometheus.Registerer, instance string) *Meter {
 		rejected: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "gryvia_llm_quota_rejections_total", Help: "Requests refused with 429 because tokensPerDay was used up",
 		}, []string{"tenant"}),
+		limited: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "gryvia_llm_rate_limited_total", Help: "Requests refused with 429 by a per-minute limit (requests or tokens)",
+		}, []string{"tenant", "limit"}),
+		duration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name: "gryvia_llm_request_duration_seconds", Help: "Time from sending a successful request upstream to the end of its reply",
+			Buckets: []float64{0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300},
+		}, []string{"tenant", "model"}),
+		ttft: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name: "gryvia_llm_time_to_first_token_seconds", Help: "Streamed replies: time to the first event with generated output",
+			Buckets: []float64{0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30},
+		}, []string{"tenant", "model"}),
+		tpot: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name: "gryvia_llm_time_per_output_token_seconds", Help: "Streamed replies: mean time per output token after the first",
+			Buckets: []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1},
+		}, []string{"tenant", "model"}),
 	}
-	reg.MustRegister(m.tokens, m.requests, m.rejected)
+	reg.MustRegister(m.tokens, m.requests, m.rejected, m.limited, m.duration, m.ttft, m.tpot)
 	return m
 }
 
@@ -80,6 +98,21 @@ func (m *Meter) Request(tenant, model string, code int) {
 
 // Rejected counts a 429.
 func (m *Meter) Rejected(tenant string) { m.rejected.WithLabelValues(tenant).Inc() }
+
+// RateLimited counts a 429 from a per-minute limit.
+func (m *Meter) RateLimited(tenant, limit string) { m.limited.WithLabelValues(tenant, limit).Inc() }
+
+// Latency observes a successful reply. ttft is 0 for replies that were not streamed.
+func (m *Meter) Latency(tenant, model string, total, ttft time.Duration, outputTokens int64) {
+	m.duration.WithLabelValues(tenant, model).Observe(total.Seconds())
+	if ttft <= 0 {
+		return
+	}
+	m.ttft.WithLabelValues(tenant, model).Observe(ttft.Seconds())
+	if outputTokens > 1 && total > ttft {
+		m.tpot.WithLabelValues(tenant, model).Observe((total - ttft).Seconds() / float64(outputTokens-1))
+	}
+}
 
 // Record adds the tokens of one response.
 func (m *Meter) Record(k Key, r Route, in, out int64, now time.Time) {

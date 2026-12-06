@@ -24,6 +24,7 @@ It runs as `/manager llm-gateway`, a mode of the ai-operator binary (same image)
 
 | Not verified | Why |
 | --- | --- |
+| Rate limits and latency histograms on a cluster or against a real model server | Unit tests with `httptest` upstreams and a fake client only (`ratelimit_test.go`) |
 | vLLM itself behind the gateway | No GPU in CI. A real engine was run instead: llama.cpp's OpenAI-compatible server on CPU (see the verified row above) |
 | The counter under high request rates | One ConfigMap update per replica per second; not load-tested |
 
@@ -149,6 +150,7 @@ Prometheus on port 8081 (`/metrics`):
 | `gryvia_llm_tokens_total` | `tenant`, `model`, `type` (`input` or `output`) |
 | `gryvia_llm_requests_total` | `tenant`, `model`, `code` |
 | `gryvia_llm_quota_rejections_total` | `tenant` |
+| `gryvia_llm_rate_limited_total` | `tenant`, `limit` (`requests` or `tokens`) |
 
 Every 5 minutes (`--flush-interval`) each replica writes one `GryviaUsageRecord` per tenant, model and hour in the
 key's namespace: `kind: tokens`, `job: llm:<model>`, `gpus: 0`, `start`/`end` the hour, `inputTokens`,
@@ -191,6 +193,43 @@ against those totals plus this replica's tokens not yet synced:
   error. Before the first successful read, keys under a `tokensPerDay` quota get 503.
 - Counters older than yesterday are deleted when a new day's counter is created.
 
+## Rate limits
+
+`requestsPerMinute` and `tokensPerMinute` on a `GryviaQuota` limit how fast the keys of its `spec.namespaces` may go,
+independently of `tokensPerDay` (a quota may set any of the three):
+
+```yaml
+spec:
+  namespaces: [tenant-research]
+  requestsPerMinute: 120
+  tokensPerMinute: 200000
+```
+
+- Each limit is a token bucket holding at most one minute's worth, so an idle caller may burst up to the limit.
+- Tokens are only known when a reply ends and are charged then. A request is admitted while the token bucket is above
+  zero, so requests already in flight can overshoot; later ones wait until the debt is refilled.
+- A refused request gets 429 (`rate_limit_error`) with `Retry-After` in seconds, and takes nothing from any bucket.
+  Requests refused here do not wake a scaled-to-zero model.
+- The buckets live in memory: each replica enforces `limit / replicas` (`--rate-limit-replicas`, set by the chart from
+  `llmGateway.replicas`). Together they do not exceed the limit, but uneven load balancing can refuse a caller below
+  it, a limit smaller than the replica count allows one request of burst per replica, and a restart refills.
+
+## Latency
+
+For successful replies the gateway exports histograms by `tenant` and `model`:
+
+| Metric | What |
+| --- | --- |
+| `gryvia_llm_request_duration_seconds` | From sending the request upstream to the end of the reply (a cold start is not counted) |
+| `gryvia_llm_time_to_first_token_seconds` | Streamed replies: to the first event with text, reasoning or a tool call |
+| `gryvia_llm_time_per_output_token_seconds` | Streamed replies with more than one output token: mean time per token after the first |
+
+```promql
+histogram_quantile(0.95, sum by (le, model) (rate(gryvia_llm_time_to_first_token_seconds_bucket[5m])))
+```
+
+These are measured at the gateway, so they include the network to the model server.
+
 ## Scale to zero
 
 For a model whose service sets `spec.scaleToZero.enabled` ([inference serving](inference-serving.md#scale-to-zero)):
@@ -221,6 +260,7 @@ proxy timeouts above the cold-start time: the api-gateway playground allows 300 
 | `--flush-interval` | `5m` |
 | `--quota-refresh-interval` | `30s` |
 | `--quota-sync-interval` | `1s` |
+| `--rate-limit-replicas` | `1` (the chart sets `llmGateway.replicas`) |
 | `--counter-namespace` | `$POD_NAMESPACE` (the chart sets it) |
 | `--max-body-bytes` | 16 MiB |
 | `--upstream-timeout` | `10m` |
