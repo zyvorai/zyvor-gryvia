@@ -57,6 +57,7 @@ const Catalog = lazy(() => import('./pages/Catalog'))
 const Usage = lazy(() => import('./pages/Usage'))
 const Reservations = lazy(() => import('./pages/Reservations'))
 const Budgets = lazy(() => import('./pages/Budgets'))
+const Pools = lazy(() => import('./pages/Pools'))
 const Experiments = lazy(() => import('./pages/Experiments'))
 const Invoices = lazy(() => import('./pages/Invoices'))
 const Tenants = lazy(() => import('./pages/Tenants'))
@@ -188,6 +189,7 @@ function App() {
               <Route path="/usage" element={<Usage />} />
               <Route path="/reservations" element={<Reservations />} />
               <Route path="/budgets" element={<Budgets />} />
+              <Route path="/pools" element={<Pools />} />
               <Route path="/invoices" element={<Invoices />} />
               <Route path="/tenants" element={<Tenants />} />
               <Route path="/workspaces" element={<Workspaces />} />

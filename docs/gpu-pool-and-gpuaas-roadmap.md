@@ -14,7 +14,7 @@ Gryvia already provides GPU-aware admission and placement, fractional GPU and MI
 | Soft/hard overcommit check in admission gate | Implemented (hard rejects, soft warns) |
 | Token metering (`GryviaUsageRecord` kind=tokens) | Already present |
 | SKU categories | Documented |
-| Dashboard pool view | Future |
+| Dashboard pool view | Implemented (/pools page + /api/pools) |
 | Finer-grained per-minute metering | Optional future |
 
 ## Capability map
@@ -55,7 +55,7 @@ Jobs opt into a pool with the annotation `gryvia.io/gpu-pool: shared-inference`.
 
 ## Remaining
 
-- Dashboard pool page (list pools, utilization, allowed tenants).
+- Dashboard pool page (list pools, utilization, allowed tenants). **Done.**
 - Optional per-minute proration for fractional jobs.
 - Full controller-gen regeneration of deepcopy if needed after type changes.
 

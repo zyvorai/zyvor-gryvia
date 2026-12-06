@@ -46,6 +46,7 @@ export const NAVIGATION: NavItem[] = [
     name: 'Cloud',
     children: [
       { name: 'Catalog', href: '/catalog', blurb: 'GPU SKUs and hourly rates' },
+      { name: 'Pools', href: '/pools', blurb: 'Shared GPU pools and overcommit' },
       { name: 'Usage', href: '/usage', blurb: 'GPU hours and estimated cost' },
       { name: 'Reservations', href: '/reservations', blurb: 'Reserve GPU nodes for a team' },
       { name: 'Budgets', href: '/budgets', blurb: 'Spend against limits' },
