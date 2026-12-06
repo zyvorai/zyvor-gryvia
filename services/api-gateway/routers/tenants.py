@@ -5,10 +5,10 @@
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from . import tenancy
-from .common import Deps, create_item, delete_item, require_admin
+from .common import Deps, create_item, delete_item, patch_item, require_admin
 from .tenancy import PLURAL, is_admin, namespace_of
 from .uiutil import NAME_MAX, NAME_PATTERN, meta, prune
 
@@ -27,6 +27,21 @@ class CreateTenant(BaseModel):
     isolated: bool = True
 
 
+class Commitment(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    monthlyMinimum: float = Field(gt=0, le=1_000_000_000, allow_inf_nan=False)
+    currency: str = Field(default="USD", pattern=r"^[A-Z]{3}$")
+    startPeriod: str = Field(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")
+    endPeriod: Optional[str] = Field(default=None, pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")
+
+    @model_validator(mode="after")
+    def _ordered(self):
+        if self.endPeriod and self.endPeriod < self.startPeriod:
+            raise ValueError("endPeriod is before startPeriod")
+        return self
+
+
 def to_ui(obj: Dict[str, Any]) -> Dict[str, Any]:
     name = (obj.get("metadata") or {}).get("name", "")
     s, st = obj.get("spec") or {}, obj.get("status") or {}
@@ -39,6 +54,7 @@ def to_ui(obj: Dict[str, Any]) -> Dict[str, Any]:
             "namespace": namespace_of(name),
             "quotas": quotas or None,
             "networkPolicy": s.get("networkPolicy"),
+            "commitment": (s.get("billing") or {}).get("commitment"),
         }),
         "status": prune({
             "health": st.get("health"),
@@ -86,6 +102,23 @@ def build_router(deps: Deps) -> APIRouter:
         created = await create_item(deps, PLURAL, KIND, body.name, spec)
         tenancy.clear_cache()
         return to_ui(created)
+
+    @router.put("/api/tenants/{name}/commitment")
+    @deps.limiter.limit("10/minute")
+    async def set_commitment(request: Request, name: str, body: Commitment, _=Depends(deps.verify_auth),
+                             __=Depends(require_admin)):
+        patched = await patch_item(deps, PLURAL, name, {"spec": {"billing": {
+            "commitment": {**body.model_dump(), "endPeriod": body.endPeriod}}}})  # null removes an old end
+        tenancy.clear_cache()
+        return to_ui(patched)
+
+    @router.delete("/api/tenants/{name}/commitment")
+    @deps.limiter.limit("10/minute")
+    async def delete_commitment(request: Request, name: str, _=Depends(deps.verify_auth),
+                                __=Depends(require_admin)):
+        patched = await patch_item(deps, PLURAL, name, {"spec": {"billing": {"commitment": None}}})
+        tenancy.clear_cache()
+        return to_ui(patched)
 
     @router.delete("/api/tenants/{name}")
     @deps.limiter.limit("10/minute")

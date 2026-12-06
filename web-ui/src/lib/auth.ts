@@ -1,6 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
+import type { Branding } from './brand'
 import { createContext, useContext } from 'react'
 import axios from 'axios'
 
@@ -18,6 +19,8 @@ export interface AuthConfig {
   /** Where an operator reads the admin key (never the key itself). Absent when API-key login is off. */
   credentials?: { username: string; secret: string; key: string; namespace: string }
   instance?: { product: string; version: string; namespace: string }
+  /** Present only when the operator rebranded the console. */
+  branding?: Branding
 }
 
 export interface UserInfo {

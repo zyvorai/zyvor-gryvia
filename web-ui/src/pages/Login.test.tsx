@@ -122,3 +122,17 @@ describe('Login', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('Invalid credentials')
   })
 })
+
+describe('Login with operator branding', () => {
+  beforeEach(() => localStorage.clear())
+
+  it("shows the operator's name, logo and support link, and keeps the copyright", () => {
+    renderLogin({ ...config, branding: { name: 'Acme Compute', logoUrl: '/acme.svg', supportUrl: 'https://help.acme.example' } })
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Acme Compute')
+    expect(screen.queryByRole('region', { name: 'What Gryvia does' })).toBeNull()
+    expect(screen.queryByLabelText('zyvor.dev')).toBeNull()
+    expect(document.querySelector('img.brand-logo')?.getAttribute('src')).toBe('/acme.svg')
+    expect(screen.getByRole('link', { name: 'Support' }).getAttribute('href')).toBe('https://help.acme.example')
+    expect(screen.getByText(/Powered by Gryvia/).textContent).toContain('© 2026 Zyvor')
+  })
+})

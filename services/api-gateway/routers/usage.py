@@ -21,7 +21,7 @@ from .uiutil import namespaces, parse_ts
 
 PLURAL = "gryviausagerecords"
 CSV_COLUMNS = ["tenant", "namespace", "job", "sku", "gpuType", "gpus", "kind", "start", "end", "gpuHours", "rate",
-               "cost", "currency", "final"]
+               "cost", "currency", "final", "billingBasis", "vramGiBHours"]
 
 
 async def fetch_records(custom: Any, nss: Optional[List[str]]) -> List[Dict[str, Any]]:
@@ -110,13 +110,17 @@ def aggregate(records: List[Dict[str, Any]], group_by: str) -> Dict[str, Any]:
     groups: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
     all_jobs: set = set()
     all_cur: set = set()
-    hours = cost = 0.0
+    hours = cost = vram = 0.0
     for r in records:
         spec = r.get("spec") or {}
-        g = groups.setdefault(_key(r, group_by), {"gpuHours": 0.0, "cost": 0.0, "cur": set(), "jobs": set()})
+        g = groups.setdefault(_key(r, group_by),
+                              {"gpuHours": 0.0, "vramGiBHours": 0.0, "cost": 0.0, "cur": set(), "jobs": set()})
         job_id = ((r.get("metadata") or {}).get("namespace"), spec.get("job") or (r.get("metadata") or {}).get("name"))
         cur = spec.get("currency") or "USD"
         h, c = _num(spec.get("gpuHours")), _num(spec.get("cost"))
+        v = _num(spec.get("vramGiBHours"))
+        g["vramGiBHours"] += v
+        vram += v
         g["gpuHours"] += h
         g["cost"] += c
         g["cur"].add(cur)
@@ -126,9 +130,11 @@ def aggregate(records: List[Dict[str, Any]], group_by: str) -> Dict[str, Any]:
         all_cur.add(cur)
         all_jobs.add(job_id)
     keys = sorted(groups) if group_by == "day" else sorted(groups, key=lambda k: (-groups[k]["cost"], k))
-    items = [{"key": k, "gpuHours": round(groups[k]["gpuHours"], 4), "cost": round(groups[k]["cost"], 4),
+    items = [{"key": k, "gpuHours": round(groups[k]["gpuHours"], 4),
+              "vramGiBHours": round(groups[k]["vramGiBHours"], 4), "cost": round(groups[k]["cost"], 4),
               "currency": _currency(groups[k]["cur"]), "jobs": len(groups[k]["jobs"])} for k in keys]
-    return {"items": items, "totals": {"gpuHours": round(hours, 4), "cost": round(cost, 4),
+    return {"items": items, "totals": {"gpuHours": round(hours, 4), "vramGiBHours": round(vram, 4),
+                                       "cost": round(cost, 4),
                                        "currency": _currency(all_cur), "jobs": len(all_jobs)}}
 
 
@@ -145,7 +151,8 @@ def record_row(r: Dict[str, Any]) -> Dict[str, Any]:
             "kind": _kind_of(r),
             "start": spec.get("start", ""), "end": spec.get("end", ""), "gpuHours": _num(spec.get("gpuHours")),
             "rate": _num(spec.get("rate")), "cost": _num(spec.get("cost")),
-            "currency": spec.get("currency") or "USD", "final": bool(spec.get("final", False))}
+            "currency": spec.get("currency") or "USD", "final": bool(spec.get("final", False)),
+            "billingBasis": spec.get("billingBasis", ""), "vramGiBHours": _num(spec.get("vramGiBHours"))}
 
 
 def build_router(deps: Deps) -> APIRouter:

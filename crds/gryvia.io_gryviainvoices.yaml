@@ -59,6 +59,25 @@ spec:
               Finalized with frozen lines; the webhook rejects any change to a non-Draft invoice other than the allowed state
               transitions, and deleting one.
             properties:
+              commitment:
+                description: Commitment is set when a monthly commitment applied;
+                  a shortfall is also the line "commitment-shortfall".
+                properties:
+                  minimum:
+                    description: Minimum committed for the month.
+                    type: string
+                  shortfall:
+                    description: Shortfall billed on top of the usage; "0.00" when
+                      usage reached the minimum.
+                    type: string
+                  usage:
+                    description: Usage is what the ledger lines add up to.
+                    type: string
+                required:
+                - minimum
+                - shortfall
+                - usage
+                type: object
               currency:
                 description: Currency of every line, or MIXED.
                 type: string

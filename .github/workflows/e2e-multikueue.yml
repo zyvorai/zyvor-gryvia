@@ -39,6 +39,10 @@ jobs:
       - uses: helm/kind-action@v1
         with:
           install_only: true
+      # Three kind clusters exhaust the runner's inotify limits and the third kubelet never becomes healthy
+      # (https://kind.sigs.k8s.io/docs/user/known-issues/#pod-errors-due-to-too-many-open-files).
+      - name: Raise inotify limits
+        run: sudo sysctl -w fs.inotify.max_user_watches=524288 fs.inotify.max_user_instances=512
       - name: Manager cluster with Gryvia built from this checkout
         run: GRYVIA_LOCAL_IMAGES=1 ./scripts/kind-demo.sh
       - name: Remove the demo tenants (they would lend quota to q1)

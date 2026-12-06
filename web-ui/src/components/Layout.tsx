@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/lib/auth'
 import ZyvorMark from '@/components/ZyvorMark'
+import { DEFAULT_PRODUCT } from '@/lib/brand'
 import { navFor } from '@/lib/roles'
 import { useIsAdmin } from '@/lib/useRole'
 import { applyTheme, readStoredTheme, toggleTheme, type Theme } from '@/theme'
@@ -17,7 +18,8 @@ interface LayoutProps {
 export default function Layout({ children }: LayoutProps) {
   const location = useLocation()
   const navigate = useNavigate()
-  const { logout, user } = useAuth()
+  const { logout, user, authConfig } = useAuth()
+  const branding = authConfig?.branding
   const admin = useIsAdmin()
   const navigation = useMemo(() => navFor(admin), [admin])
   const [keyNoticeHidden, setKeyNoticeHidden] = useState(() => {
@@ -95,9 +97,13 @@ export default function Layout({ children }: LayoutProps) {
       </a>
       <nav className="nav" aria-label="Global" ref={navRef}>
         <div className="nav-inner">
-          <Link to="/dashboard" className="brand" aria-label="Gryvia home">
-            <ZyvorMark className="brand-mark" />
-            <span className="brand-word">Gryvia</span>
+          <Link to="/dashboard" className="brand" aria-label={`${branding?.name ?? DEFAULT_PRODUCT} home`}>
+            {branding ? (
+              branding.logoUrl ? <img className="brand-logo" src={branding.logoUrl} alt="" /> : null
+            ) : (
+              <ZyvorMark className="brand-mark" />
+            )}
+            <span className="brand-word">{branding?.name ?? DEFAULT_PRODUCT}</span>
           </Link>
           <div className="navlinks">
             {navigation.map((item) =>
@@ -131,6 +137,11 @@ export default function Layout({ children }: LayoutProps) {
             )}
           </div>
           <div className="nav-actions">
+            {branding?.supportUrl ? (
+              <a className="nav-support" href={branding.supportUrl} target="_blank" rel="noopener noreferrer">
+                Support
+              </a>
+            ) : null}
             <button type="button" className="theme-toggle" onClick={handleLogout} aria-label="Log out" title="Log out">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden>
                 <path d="M15 4H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8" strokeLinecap="round" strokeLinejoin="round" />

@@ -489,3 +489,48 @@ func TestTotalGPUs(t *testing.T) {
 		}
 	}
 }
+
+func TestUsage_VramBillingBasis(t *testing.T) {
+	now := t0.Add(2 * time.Hour)
+	start := t0
+	s := sku("h100-vram", "H100", 8, nil)
+	s.Spec.MemoryGiB, s.Spec.BillingBasis = 80, gryviav1.BillingBasisVRAM
+	job := usageJob("ns1", "infer", "u9", "Running", "H100", 1, &start, nil)
+	job.Annotations = map[string]string{"gryvia.io/gpu-share": "0.25", "gryvia.io/gpu-memory": "40960"}
+	r, c := newUsageReconciler(&now, job, s)
+
+	reconcileJob(t, r, "ns1", "infer")
+	rec := getRecord(t, c, "ns1", "u9")
+	// 40 GiB of an 80 GiB card for 2 hours: half a GPU, not the quarter compute share.
+	if rec.Spec.BillingBasis != "vram" || !near(rec.Spec.EffectiveGpus, 0.5) || !near(rec.Spec.GpuHours, 1) ||
+		!near(rec.Spec.Cost, 8) || !near(rec.Spec.VramGiB, 40) || !near(rec.Spec.VramGiBHours, 80) {
+		t.Fatalf("record = %+v", rec.Spec)
+	}
+
+	// Deleting the running job closes the record with the same basis.
+	if err := c.Delete(context.Background(), job); err != nil {
+		t.Fatal(err)
+	}
+	now = t0.Add(3 * time.Hour)
+	reconcileJob(t, r, "ns1", "infer")
+	rec = getRecord(t, c, "ns1", "u9")
+	if !rec.Spec.Final || !near(rec.Spec.GpuHours, 1.5) || !near(rec.Spec.VramGiBHours, 120) || !near(rec.Spec.Cost, 12) {
+		t.Fatalf("closed record = %+v", rec.Spec)
+	}
+}
+
+func TestUsage_SkuWithoutBasisKeepsComputeShareAndReportsVram(t *testing.T) {
+	now := t0.Add(time.Hour)
+	start := t0
+	s := sku("h100", "H100", 8, nil)
+	s.Spec.MemoryGiB = 80
+	job := usageJob("ns1", "small", "u10", "Running", "H100", 1, &start, nil)
+	job.Annotations = map[string]string{"gryvia.io/gpu-share": "0.25", "gryvia.io/gpu-memory": "61440"}
+	r, c := newUsageReconciler(&now, job, s)
+
+	reconcileJob(t, r, "ns1", "small")
+	rec := getRecord(t, c, "ns1", "u10")
+	if rec.Spec.BillingBasis != "" || !near(rec.Spec.EffectiveGpus, 0.25) || !near(rec.Spec.Cost, 2) || !near(rec.Spec.VramGiBHours, 60) {
+		t.Fatalf("record = %+v", rec.Spec)
+	}
+}

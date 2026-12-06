@@ -14,7 +14,8 @@ Janus reads Zynera's kinds (apiVersion zynera.ai/v1: FabricAIJob, FabricGpuNode,
 GryviaQuota specs have the same fields, so they are copied; a GryviaAIJob is translated:
 
     spec.gpus is GPUs PER POD in Gryvia      -> distributed.gpusPerNode when distributed, else gpus
-    spec.migProfile + gpus                    -> mig {profile, count: gpus}
+    spec.distributed.gpusPerNode, when set    -> GPUs per pod of a distributed job (it wins over spec.gpus)
+    spec.migProfile                           -> mig {profile, count: GPUs per pod x pods}
     spec.distributed.enabled, nodes > 1       -> annotations zynera.ai/gang-schedule and gang-size
     spec.model / spec.gpuType                 -> must have a calibrated profile in Janus' profiles dir
 
@@ -159,7 +160,10 @@ def convert_job(j, default_model, default_gpu_type):
     """Return (FabricAIJob, None) or (None, reason)."""
     meta, spec = j["metadata"], j.get("spec", {})
     name = meta["name"]
-    gpus = int(spec.get("gpus") or 0)
+    dist = spec.get("distributed") or {}
+    nodes = int(dist.get("nodes") or 1) if dist.get("enabled") else 1
+    # GPUs per pod, as the operator launches them: a distributed job's gpusPerNode wins over spec.gpus.
+    gpus = int((dist.get("enabled") and dist.get("gpusPerNode")) or spec.get("gpus") or 0)
     if gpus <= 0:
         return None, "CPU-only job (gpus: 0)"
     model = spec.get("model") or default_model
@@ -176,10 +180,8 @@ def convert_job(j, default_model, default_gpu_type):
     if spec.get("network"):
         out_spec["network"] = spec["network"]
     annotations = {}
-    dist = spec.get("distributed") or {}
-    nodes = int(dist.get("nodes") or 1)
     if spec.get("migProfile"):
-        out_spec["mig"] = {"profile": spec["migProfile"], "count": gpus}
+        out_spec["mig"] = {"profile": spec["migProfile"], "count": gpus * nodes}
     elif dist.get("enabled"):
         out_spec["distributed"] = {"enabled": True, "nodes": nodes, "gpusPerNode": gpus}
         if nodes > 1:

@@ -115,6 +115,20 @@ spec:
                     description: IsolationLevel (none, memory, compute, full)
                     type: string
                 type: object
+              spatial:
+                description: Spatial defines spatial sharing through NVIDIA MPS (strategy
+                  spatial)
+                properties:
+                  enabled:
+                    description: Enabled enables spatial sharing
+                    type: boolean
+                  replicasPerGPU:
+                    description: 'ReplicasPerGPU is the sharing ratio: how many pods
+                      may use one GPU at once (default 4)'
+                    maximum: 48
+                    minimum: 2
+                    type: integer
+                type: object
               strategy:
                 description: Strategy is the sharing strategy (time-slicing, mig,
                   fractional, spatial)
