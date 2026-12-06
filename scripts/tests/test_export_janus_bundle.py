@@ -72,6 +72,23 @@ class ExportTest(unittest.TestCase):
         self.assertEqual(g["metadata"]["annotations"]["zynera.ai/gang-size"], "2")
         self.assertEqual(by["slice"]["spec"]["mig"], {"profile": "1g.10gb", "count": 2})
 
+    def test_gpus_per_node_wins_over_spec_gpus(self):
+        f = found([
+            # like examples/complete-setup: spec.gpus is the total, gpusPerNode what each pod holds
+            job("total", model="llama-70b", gpus=16, gpuType="H100",
+                distributed={"enabled": True, "nodes": 2, "gpusPerNode": 8}),
+            job("pernode-only", model="llama-70b", gpus=0, gpuType="H100",
+                distributed={"enabled": True, "nodes": 2, "gpusPerNode": 4}),
+            job("slices", model="llama-7b", gpus=1, migProfile="1g.10gb", gpuType="H100",
+                distributed={"enabled": True, "nodes": 3}),
+        ])
+        res, docs, _ = self.run_export(f, profiles=PROFILES)
+        by = {d["metadata"]["name"]: d["spec"] for d in docs["jobs"]}
+        self.assertEqual(by["total"]["distributed"], {"enabled": True, "nodes": 2, "gpusPerNode": 8})
+        self.assertEqual(by["pernode-only"]["distributed"], {"enabled": True, "nodes": 2, "gpusPerNode": 4})
+        self.assertEqual(by["slices"]["mig"], {"profile": "1g.10gb", "count": 3})
+        self.assertEqual(res["oversized"], [])
+
     def test_skips_what_cannot_be_simulated(self):
         f = found([
             job("cpu", model="llama-7b", gpus=0),
@@ -149,6 +166,18 @@ class ExportTest(unittest.TestCase):
                                cwd=repo, capture_output=True, text=True)
             self.assertEqual(p.returncode, 0, p.stderr)
             self.assertIn("jobs completed:    2/2", p.stdout)
+
+    @unittest.skipUnless(os.environ.get("JANUS_BIN") and os.environ.get("JANUS_REPO"), "needs a Janus build")
+    def test_replay_of_total_style_distributed_job(self):
+        repo = os.environ["JANUS_REPO"]
+        profiles = os.path.join(repo, "configs", "profiles")
+        f = found([job("total", model="llama-70b", gpus=16, gpuType="H100",
+                       distributed={"enabled": True, "nodes": 2, "gpusPerNode": 8})])
+        _, _, out = self.run_export(f, profiles=exporter.read_profiles(profiles))
+        p = subprocess.run([os.environ["JANUS_BIN"], "run", "--zynera-bundle", out, "--scheduler", "fifo"],
+                           cwd=repo, capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("jobs completed:    1/1", p.stdout)
 
 
 if __name__ == "__main__":
