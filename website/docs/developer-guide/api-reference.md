@@ -138,6 +138,7 @@ Deployments and Services, workflows and tuners create child jobs, and registry e
 | `POST /api/invoices/{tenant}/{YYYY-MM}/finalize` | admin, billing ledger | Freeze a closed month into a numbered `GryviaInvoice` built from the ledger; 409 while records are open or not yet in the ledger, when the chain fails verification, or when already finalized |
 | `POST /api/invoices/{tenant}/{YYYY-MM}/void` | admin, billing ledger | Body `{"reason": "..."}`; voids a Finalized (not Paid) invoice, which is kept |
 | `GET /api/ledger/{tenant}/verify` | admin or own tenant, billing ledger | Recompute the tenant's hash chain: `{entries, valid, problems[], headSequence, headHash, hashVersion}` |
+| `PUT /api/tenants/{name}/commitment`, `DELETE` | admin | Monthly minimum spend of a tenant; invoices bill the shortfall as `commitment-shortfall` ([billing ledger](https://github.com/zyvorai/zyvor-gryvia/blob/main/docs/billing-ledger.md#monthly-commitments)) |
 | `POST /api/invoices/{tenant}/{YYYY-MM}/stripe` | admin, Stripe test mode | Create and finalize a Stripe invoice for a Finalized `GryviaInvoice`; stores `spec.payment` once |
 | `POST /api/billing/stripe/webhook` | Stripe signature | `invoice.paid` (test mode only) sets the matching invoice to Paid |
 

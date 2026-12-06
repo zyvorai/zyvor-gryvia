@@ -29,7 +29,7 @@ Gryvia defines 49 custom resources in the `gryvia.io` API group (version `v1alph
 | `GryviaHealthCheck` | `gryviahealthchecks` | Cluster | gpu-operator | `target` | `checks`, `onFailure`, `remediation`, `schedule` |
 | `GryviaInferenceInsight` | `gryviainferenceinsights` | Namespaced | network-intelligence | none | `analysisWindow`, `targetService` |
 | `GryviaInferenceService` | `gryviainferenceservices` | Namespaced | ai-operator | `backend`, `modelRef` | `args`, `autoscaling`, `canary`, `gpuCount`, `gpuType`, `healthCheck`, `image`, `replicas`, … |
-| `GryviaInvoice` | `gryviainvoices` | Cluster | none | `currency`, `ledger`, `number`, `period`, `state`, `subtotal`, `tenant` | `finalizedAt`, `finalizedBy`, `jobs`, `lines`, `paidAt`, `payment`, `voidReason`, `voidedAt`, … |
+| `GryviaInvoice` | `gryviainvoices` | Cluster | none | `currency`, `ledger`, `number`, `period`, `state`, `subtotal`, `tenant` | `commitment`, `finalizedAt`, `finalizedBy`, `jobs`, `lines`, `paidAt`, `payment`, `voidReason`, … |
 | `GryviaJobHook` | `gryviajobhooks` | Namespaced | ai-operator | `events`, `webhook` | `kinds`, `retry`, `selector`, `suspend` |
 | `GryviaLedgerEntry` | `gryvialedgerentries` | Cluster | none | `cost`, `currency`, `end`, `gpuHours`, `hash`, `job`, `kind`, `rate`, `recordedAt`, `sequence`, `start`, `tenant`, `usageRecord` | `prevHash`, `sku` |
 | `GryviaLiveExperiment` | `gryvialiveexperiments` | Namespaced | ai-operator | `comparison`, `jobs` | `description`, `notifications`, `strategy` |

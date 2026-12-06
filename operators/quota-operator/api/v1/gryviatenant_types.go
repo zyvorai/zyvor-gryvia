@@ -200,6 +200,30 @@ type TenantBilling struct {
 
 	// PaymentMethod (credit, invoice, prepaid)
 	PaymentMethod string `json:"paymentMethod,omitempty"`
+
+	// Commitment is a monthly minimum spend: a month's invoice bills the usage, and the difference up to the
+	// minimum when usage is below it
+	Commitment *TenantCommitment `json:"commitment,omitempty"`
+}
+
+// TenantCommitment is a committed monthly spend. Usage above it is billed at the normal rates.
+type TenantCommitment struct {
+	// MonthlyMinimum is the least a month is billed for GPU and token usage
+	// +kubebuilder:validation:Minimum=0
+	MonthlyMinimum float64 `json:"monthlyMinimum"`
+
+	// Currency of the minimum; it must match the currency of the tenant's usage
+	// +kubebuilder:default=USD
+	// +kubebuilder:validation:Pattern=`^[A-Z]{3}$`
+	Currency string `json:"currency,omitempty"`
+
+	// StartPeriod is the first UTC month the commitment applies to, YYYY-MM
+	// +kubebuilder:validation:Pattern=`^[0-9]{4}-(0[1-9]|1[0-2])$`
+	StartPeriod string `json:"startPeriod"`
+
+	// EndPeriod is the last month it applies to, YYYY-MM; empty means until removed
+	// +kubebuilder:validation:Pattern=`^[0-9]{4}-(0[1-9]|1[0-2])$`
+	EndPeriod string `json:"endPeriod,omitempty"`
 }
 
 // TenantNotifications defines notification settings
