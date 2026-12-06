@@ -7,7 +7,7 @@ import struct
 import time
 from native_cuda import Driver, NativeEngine
 
-def validate(ordinal=0, mixed=False, int8=False, dnn=False):
+def validate(ordinal=0, mixed=False, int8=False, dnn=False, lt=False):
     e=NativeEngine(Driver(ordinal), 1024*1024)
     results={}
     def call(op,**kw): return e.execute(dict(kw,op=op))
@@ -58,6 +58,9 @@ def validate(ordinal=0, mixed=False, int8=False, dnn=False):
             z=alloc(bytes(32))
             call("gemm_batched",a=x,b=y,out=z,m=2,n=2,k=2,batch=2,dtype=dtype,stream=s)
             check(dtype+"_batch",struct.unpack("<8f",read(z,32)),[19,22,43,50]*2)
+            if lt:
+                call("lt_matmul",a=x,b=y,out=z,m=2,n=2,k=2,dtype=dtype,stream=s)
+                check("lt_"+dtype,struct.unpack("<4f",read(z,16)),[19,22,43,50])
         if int8:
             x=alloc(bytes([1]*16)); y=alloc(bytes([2]*16)); z=alloc(bytes(64))
             call("gemm_batched",a=x,b=y,out=z,m=4,n=4,k=4,batch=1,dtype="int8",stream=s)
@@ -88,9 +91,10 @@ def main():
     p.add_argument("--mixed",action="store_true")
     p.add_argument("--int8",action="store_true")
     p.add_argument("--dnn",action="store_true")
+    p.add_argument("--lt",action="store_true")
     args=p.parse_args()
     start=time.monotonic()
-    result=validate(args.ordinal,args.mixed,args.int8,args.dnn)
+    result=validate(args.ordinal,args.mixed,args.int8,args.dnn,args.lt)
     print(json.dumps({"schema":"gryvia.native-validation/v1","elapsed_seconds":time.monotonic()-start,"checks":result},allow_nan=False))
 
 if __name__=="__main__": main()

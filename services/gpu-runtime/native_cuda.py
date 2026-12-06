@@ -37,6 +37,7 @@ class Driver:
         self.module=None
         self.blas=None
         self.dnn=None
+        self.lt=None
         self.call("cuInit",0)
         device=C.c_int()
         self.call("cuDeviceGet",C.byref(device),ordinal)
@@ -201,6 +202,16 @@ class Driver:
             self.synchronize()
         else:
             self.stream_sync(stream)
+    def lt_matmul(self,a,b,out,m,n,k,dtype,stream=None):
+        from native_lt import Lt
+        self.current()
+        if self.lt is None:
+            self.lt=Lt()
+        self.lt.matmul(a,b,out,m,n,k,dtype,stream)
+        if stream is None:
+            self.synchronize()
+        else:
+            self.stream_sync(stream)
     def stream_create(self):
         self.current()
         stream=C.c_void_p()
@@ -245,6 +256,10 @@ class Driver:
                 self.synchronize()
                 self.dnn.close()
                 self.dnn=None
+            if self.lt is not None:
+                self.synchronize()
+                self.lt.close()
+                self.lt=None
             self.call("cuCtxDestroy_v2",self.ctx)
             self.ctx=None
 
@@ -398,6 +413,20 @@ class NativeEngine:
                 stream=self.streams[r["stream"]] if "stream" in r else None
                 self.driver.gemm_batched(a,b,out,m,n,k,batch,dtype,stream)
                 return {"shape":[batch,m,n],"dtype":"int32" if dtype=="int8" else "fp32"}
+            if op=="lt_matmul":
+                m,n,k=(r[x] for x in ("m","n","k"))
+                dtype=r.get("dtype","fp32")
+                if dtype not in ("fp32","fp16","bf16") or any(type(x) is not int or not 1<=x<=4096 for x in (m,n,k)) or m*n*k>134217728:
+                    raise ValueError("invalid Lt matrix operation")
+                a,an=self.buffers[r["a"]]
+                b,bn=self.buffers[r["b"]]
+                out,on=self.buffers[r["out"]]
+                width=4 if dtype=="fp32" else 2
+                if out in (a,b) or an<m*k*width or bn<k*n*width or on<m*n*4:
+                    raise ValueError("invalid Lt matrix buffers")
+                stream=self.streams[r["stream"]] if "stream" in r else None
+                self.driver.lt_matmul(a,b,out,m,n,k,dtype,stream)
+                return {"shape":[m,n],"dtype":"fp32"}
             if op=="matmul":
                 m,n,k=(r[x] for x in ("m","n","k"))
                 if any(type(x) is not int or not 1<=x<=4096 for x in (m,n,k)) or m*n*k>134217728:
