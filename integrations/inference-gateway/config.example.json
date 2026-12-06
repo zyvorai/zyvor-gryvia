@@ -1,0 +1,23 @@
+{
+  "tokens": {
+    "REPLACE_WITH_RANDOM_SECRET_AT_LEAST_32_BYTES": "tenant-a"
+  },
+  "models": {
+    "tenant-a": [
+      "example-model"
+    ]
+  },
+  "backends": {
+    "primary": {
+      "models": [
+        "example-model"
+      ],
+      "origin": "https://inference.example.invalid",
+      "token_file": "/config/upstream-token"
+    }
+  },
+  "concurrency": 32,
+  "tenant_concurrency": 4,
+  "rate": 10,
+  "burst": 20
+}
