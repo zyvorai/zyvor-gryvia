@@ -2,7 +2,7 @@
 import json,hmac
 from cache_gateway_guard import Rejected
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
-def handler(tokens,upstream,limiter):
+def handler(tokens,upstream,limiter,metrics=None):
     if not tokens or any(len(t)<32 for t in tokens):raise ValueError("strong tokens required")
     class Handler(BaseHTTPRequestHandler):
         def reply(self,status,payload):
@@ -10,6 +10,9 @@ def handler(tokens,upstream,limiter):
             self.send_response(status);self.send_header("Content-Type","application/json");self.send_header("Content-Length",str(len(data)));self.end_headers();self.wfile.write(data)
         def do_GET(self):
             if self.path=="/healthz":return self.reply(200,{"status":"alive"})
+            if self.path=="/metrics" and metrics is not None:
+                data=metrics.render().encode()
+                self.send_response(200);self.send_header("Content-Type","text/plain; version=0.0.4");self.send_header("Content-Length",str(len(data)));self.end_headers();self.wfile.write(data);return
             return self.reply(404,{"error":"not found"})
         def do_POST(self):
             self.connection.settimeout(15)
@@ -34,5 +37,5 @@ def handler(tokens,upstream,limiter):
             return self.reply(200,result)
         def log_message(self,*args):pass
     return Handler
-def serve(tokens,upstream,limiter,port=8080):
-    with ThreadingHTTPServer(("127.0.0.1",port),handler(tokens,upstream,limiter)) as server:server.serve_forever()
+def serve(tokens,upstream,limiter,port=8080,metrics=None):
+    with ThreadingHTTPServer(("127.0.0.1",port),handler(tokens,upstream,limiter,metrics)) as server:server.serve_forever()
