@@ -1,0 +1,36 @@
+name: Physical GPU lab
+on:
+  workflow_dispatch:
+    inputs:
+      context:
+        description: Dedicated Kubernetes test context configured on runner
+        required: true
+        type: string
+      namespace:
+        description: Existing dedicated test namespace
+        required: true
+        type: string
+      gpu_count:
+        description: Number of allocated GPUs
+        default: '1'
+        type: string
+permissions:
+  contents: read
+jobs:
+  cuda:
+    runs-on: [self-hosted, linux, gryvia-gpu-lab]
+    timeout-minutes: 25
+    env:
+      GPU_LAB_CONTEXT: ${{ inputs.context }}
+      GPU_LAB_NAMESPACE: ${{ inputs.namespace }}
+      GPU_COUNT: ${{ inputs.gpu_count }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Physical CUDA probe
+        run: bash scripts/gpu-lab/run.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gpu-lab-evidence
+          path: gpu-lab-results/
+          retention-days: 14
