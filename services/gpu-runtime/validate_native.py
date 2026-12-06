@@ -72,6 +72,10 @@ def validate(ordinal=0, mixed=False, int8=False, dnn=False):
             for mode,expected in (("max",4),("average",0.5)):
                 call("pooling",src=x,out=z,shape=[1,1,2,2],window=[2,2],stride=[2,2],mode=mode,stream=s)
                 check("cudnn_pool_"+mode,struct.unpack("<f",read(z,4)),[expected])
+            x=alloc(struct.pack("<9f",*range(1,10)))
+            w=alloc(struct.pack("<4f",1,1,1,1))
+            call("convolution",src=x,weights=w,out=z,shape=[1,1,3,3],filters=[1,1,2,2],stream=s)
+            check("cudnn_convolution",struct.unpack("<4f",read(z,16)),[12,16,24,28])
         for h in list(e.buffers): call("free",handle=h)
         if call("status")["used_bytes"]!=0: raise RuntimeError("allocation accounting mismatch")
         return results

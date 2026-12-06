@@ -95,6 +95,48 @@ class Dnn:
         finally:
             self.call("cudnnDestroyTensorDescriptor",x)
 
+    def convolution(self,src,weights,dst,shape,filters,output,stride,padding,dilation,groups,stream=None):
+        p,i=C.c_void_p,C.c_int
+        for name,args in (
+            ("cudnnCreateFilterDescriptor",[C.POINTER(p)]),
+            ("cudnnSetFilter4dDescriptor",[p,i,i,i,i,i,i]),
+            ("cudnnDestroyFilterDescriptor",[p]),
+            ("cudnnCreateConvolutionDescriptor",[C.POINTER(p)]),
+            ("cudnnSetConvolution2dDescriptor",[p,i,i,i,i,i,i,i,i]),
+            ("cudnnSetConvolutionGroupCount",[p,i]),
+            ("cudnnDestroyConvolutionDescriptor",[p]),
+            ("cudnnGetConvolutionForwardWorkspaceSize",[p,p,p,p,p,i,C.POINTER(C.c_size_t)]),
+            ("cudnnConvolutionForward",[p,p,p,p,p,p,p,i,p,C.c_size_t,p,p,p]),
+        ):
+            self.bind(name,args)
+        self.call("cudnnSetStream",self.handle,stream)
+        descriptors=[]
+        def create(kind):
+            desc=p()
+            self.call("cudnnCreate"+kind+"Descriptor",C.byref(desc))
+            descriptors.append((kind,desc))
+            return desc
+        try:
+            x=create("Tensor")
+            y=create("Tensor")
+            f=create("Filter")
+            conv=create("Convolution")
+            self.call("cudnnSetTensor4dDescriptor",x,0,0,*shape)
+            self.call("cudnnSetTensor4dDescriptor",y,0,0,*output)
+            self.call("cudnnSetFilter4dDescriptor",f,0,0,*filters)
+            # Cross-correlation, FP32 compute, implicit GEMM algorithm.
+            self.call("cudnnSetConvolution2dDescriptor",conv,*padding,*stride,*dilation,1,0)
+            self.call("cudnnSetConvolutionGroupCount",conv,groups)
+            workspace=C.c_size_t()
+            self.call("cudnnGetConvolutionForwardWorkspaceSize",self.handle,x,f,conv,y,0,C.byref(workspace))
+            if workspace.value:
+                raise RuntimeError("zero-workspace convolution unavailable")
+            alpha,beta=C.c_float(1),C.c_float(0)
+            self.call("cudnnConvolutionForward",self.handle,C.byref(alpha),x,p(src),f,p(weights),conv,0,None,0,C.byref(beta),y,p(dst))
+        finally:
+            for kind,desc in reversed(descriptors):
+                self.call("cudnnDestroy"+kind+"Descriptor",desc)
+
     def close(self):
         if self.handle:
             self.call("cudnnDestroy",self.handle)
