@@ -3,7 +3,7 @@ import json
 import math
 import struct
 
-WIDTH={"float16":2,"bfloat16":2,"float32":4,"int8":1,"uint8":1}
+WIDTH={"float16":2,"bfloat16":2,"float32":4,"int8":1,"uint8":1,"float8_e4m3fn":1,"float8_e5m2":1,"float8_e4m3fnuz":1,"float8_e5m2fnuz":1}
 LIMIT=64*1024*1024
 def validate(dtype,shape):
     if dtype not in WIDTH or not isinstance(shape,(list,tuple)) or not 1<=len(shape)<=8 or any(type(n) is not int or not 1<=n<=LIMIT for n in shape):
