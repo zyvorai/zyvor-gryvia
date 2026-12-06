@@ -25,13 +25,30 @@ kind_load_pulled() { # kind_load_pulled IMAGE: pull a public image and load this
   return "$rc"
 }
 
+# The dashboard Service selects the API gateway pods, so a helm upgrade that rolls the gateway (enabling the LLM gateway,
+# for one) kills a port-forward pinned to an old pod. Reopen it when nothing answers.
+ensure_api_forward() {
+  curl -sk -o /dev/null --max-time 3 "$API/health" && return 0
+  pkill -f "port-forward svc/gryvia-ui 8443:443" 2>/dev/null || true
+  nohup kubectl -n "$NS" port-forward svc/gryvia-ui 8443:443 >/dev/null 2>&1 &
+  local i
+  for i in $(seq 1 20); do
+    curl -sk -o /dev/null --max-time 2 "$API/health" && return 0
+    sleep 1
+  done
+  echo "the API port-forward did not come back" >&2
+  return 1
+}
+
 api() { # api PATH [curl args...]: authenticated gateway call, fails on HTTP errors
   local path="$1"; shift
+  ensure_api_forward || return 1
   curl -sfk -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' "$@" "$API$path"
 }
 
 api_status() { # api_status PATH [curl args...]: HTTP status code only
   local path="$1"; shift
+  ensure_api_forward || { printf 000; return 0; }
   curl -sk -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' "$@" "$API$path"
 }
 
