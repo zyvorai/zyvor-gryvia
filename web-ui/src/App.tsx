@@ -42,6 +42,7 @@ const ModelFactory = lazy(() => import('./pages/ModelFactory'))
 const Datasets = lazy(() => import('./pages/Datasets'))
 const DataCatalog = lazy(() => import('./pages/DataCatalog'))
 const Copilot = lazy(() => import('./pages/Copilot'))
+const GpuOperations = lazy(() => import('./pages/GpuOperations'))
 const Intelligence = lazy(() => import('./pages/Intelligence'))
 const Audit = lazy(() => import('./pages/Audit'))
 const Lineage = lazy(() => import('./pages/Lineage'))
@@ -167,6 +168,7 @@ function App() {
               <Route path="/jobs/new" element={<SubmitJob />} />
               <Route path="/jobs/:name" element={<JobDetails />} />
               <Route element={<AdminOnly />}>
+                <Route path="/gpu-operations" element={<GpuOperations />} />
                 <Route path="/sovereign" element={<Sovereign />} />
                 <Route path="/quotas" element={<Quotas />} />
                 <Route path="/nodes" element={<Nodes />} />
