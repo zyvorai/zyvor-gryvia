@@ -70,9 +70,9 @@ jobs:
 
       - name: Load the tiny images into kind
         run: |
+          source scripts/e2e-ml-lib.sh
           for img in "$TINY_HTTP_IMAGE" "$TINY_JOB_IMAGE" "$TINY_PY_IMAGE"; do
-            docker pull "$img"
-            kind load docker-image --name "$KIND_CLUSTER" "$img"
+            kind_load_pulled "$img"
           done
 
       - name: Point the ai-operator at the tiny images
@@ -785,7 +785,7 @@ jobs:
           wait_for "first version promoted" 60 field_is gryviamodelregistry/e2e-mf-smollm2 '{.spec.stage}' production
 
           # llama.cpp serves the GGUF from the registry entry's PVC (subPath mounted read-only at /models).
-          docker pull -q "$LLAMA_IMAGE" && kind load docker-image --name "$KIND_CLUSTER" "$LLAMA_IMAGE"
+          kind_load_pulled "$LLAMA_IMAGE"
           cat <<EOF | kubectl apply -f -
           apiVersion: gryvia.io/v1alpha1
           kind: GryviaInferenceService
@@ -964,7 +964,7 @@ jobs:
       - name: Datasets - s3 source against an S3-compatible server, incremental sync between versions
         run: |
           source scripts/e2e-ml-lib.sh
-          for img in "$S3_SERVER_IMAGE" "$AWS_CLI_IMAGE"; do docker pull -q "$img"; kind load docker-image --name "$KIND_CLUSTER" "$img"; done
+          for img in "$S3_SERVER_IMAGE" "$AWS_CLI_IMAGE"; do kind_load_pulled "$img"; done
           kubectl -n "$NS" create secret generic e2e-s3-creds \
             --from-literal=AWS_ACCESS_KEY_ID=e2e-s3 --from-literal=AWS_SECRET_ACCESS_KEY=e2e-s3-secret
           cat <<EOF | kubectl apply -f -
@@ -1376,8 +1376,8 @@ jobs:
         run: |
           docker build -t ghcr.io/zyvorai/gryvia-rag-ingest:dev examples/rag
           kind load docker-image --name "$KIND_CLUSTER" ghcr.io/zyvorai/gryvia-rag-ingest:dev
-          docker pull qdrant/qdrant:v1.12.6-unprivileged
-          kind load docker-image --name "$KIND_CLUSTER" qdrant/qdrant:v1.12.6-unprivileged
+          source scripts/e2e-ml-lib.sh
+          kind_load_pulled qdrant/qdrant:v1.12.6-unprivileged
           helm upgrade gryvia ./helm/gryvia --namespace gryvia-system --reuse-values --wait --timeout 300s \
             --set aiOperator.rag.enabled=true --set aiOperator.rag.ingestImage=ghcr.io/zyvorai/gryvia-rag-ingest:dev
           kubectl -n gryvia-system rollout status deploy -l app.kubernetes.io/component=ai-operator --timeout=180s
@@ -1705,7 +1705,7 @@ jobs:
       - name: Real model - llama.cpp on CPU behind the LLM gateway, chat, streaming and an agent with a tool
         run: |
           source scripts/e2e-ml-lib.sh
-          docker pull -q "$LLAMA_IMAGE" && kind load docker-image --name "$KIND_CLUSTER" "$LLAMA_IMAGE"
+          kind_load_pulled "$LLAMA_IMAGE"
           cat <<EOF | kubectl apply -f -
           apiVersion: gryvia.io/v1alpha1
           kind: GryviaInferenceService

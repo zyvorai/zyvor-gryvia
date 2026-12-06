@@ -35,20 +35,23 @@ describe('sku form', () => {
   const valid = { ...EMPTY_SKU_FORM, name: 'a100', gpuType: 'A100-80G', hourlyRate: '2.50' }
   it('validates every field', () => {
     expect(skuErrors(valid, false)).toEqual({})
-    const e = skuErrors({ ...EMPTY_SKU_FORM, gpusPerUnit: '0', currency: 'DOLLARS', spotDiscount: '101' }, false)
-    expect(Object.keys(e).sort()).toEqual(['currency', 'gpuType', 'gpusPerUnit', 'hourlyRate', 'name', 'spotDiscount'])
+    const e = skuErrors({ ...EMPTY_SKU_FORM, gpusPerUnit: '0', currency: 'DOLLARS', spotDiscount: '101', memoryGiB: '0' }, false)
+    expect(Object.keys(e).sort()).toEqual(['currency', 'gpuType', 'gpusPerUnit', 'hourlyRate', 'memoryGiB', 'name', 'spotDiscount'])
+    expect(skuErrors({ ...valid, billingBasis: 'vram' }, false).memoryGiB).toBeTruthy()
+    expect(skuErrors({ ...valid, billingBasis: 'max', memoryGiB: '80' }, false)).toEqual({})
   })
   it('does not require a name when editing', () => {
     expect(skuErrors({ ...valid, name: '' }, true)).toEqual({})
   })
   it('builds the request body', () => {
     expect(buildSkuBody({ ...valid, currency: 'eur', spotDiscount: '30', description: ' 80GB ' })).toEqual({
-      name: 'a100', gpuType: 'A100-80G', gpusPerUnit: 1, hourlyRate: 2.5, currency: 'EUR', spotDiscount: 30, description: '80GB', enabled: true,
+      name: 'a100', gpuType: 'A100-80G', gpusPerUnit: 1, hourlyRate: 2.5, currency: 'EUR', spotDiscount: 30, description: '80GB', enabled: true, memoryGiB: null, billingBasis: 'share',
     })
+    expect(buildSkuBody({ ...valid, memoryGiB: ' 80 ', billingBasis: 'vram' })).toMatchObject({ memoryGiB: 80, billingBasis: 'vram' })
   })
   it('round-trips through the form', () => {
-    const s: Sku = { metadata: { name: 'x' }, spec: { gpuType: 'H100', gpusPerUnit: 8, hourlyRate: 30, currency: 'USD', spotDiscount: 40, description: 'd', enabled: false } }
-    expect(skuToForm(s)).toEqual({ name: 'x', gpuType: 'H100', gpusPerUnit: '8', hourlyRate: '30', currency: 'USD', spotDiscount: '40', description: 'd', enabled: false })
+    const s: Sku = { metadata: { name: 'x' }, spec: { gpuType: 'H100', gpusPerUnit: 8, hourlyRate: 30, currency: 'USD', spotDiscount: 40, description: 'd', enabled: false, memoryGiB: 80, billingBasis: 'max' } }
+    expect(skuToForm(s)).toEqual({ name: 'x', gpuType: 'H100', gpusPerUnit: '8', hourlyRate: '30', currency: 'USD', spotDiscount: '40', description: 'd', enabled: false, memoryGiB: '80', billingBasis: 'max' })
   })
   it('parses rates strictly', () => {
     expect(parseRate('2.5')).toBe(2.5)

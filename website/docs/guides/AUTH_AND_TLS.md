@@ -115,3 +115,23 @@ helm upgrade --install gryvia oci://ghcr.io/zyvorai/charts/gryvia -n gryvia-syst
 The dashboard proxy talks to the gateway over HTTPS inside the cluster using the shared certificate and does
 not verify it. On shared clusters enable `--set networkPolicy.enabled=true` so only the dashboard pods can
 reach the gateway.
+
+## Console branding
+
+The web console can show your own product name, logo and support link:
+
+```yaml
+apiGateway:
+  branding:
+    name: Acme Compute                         # at most 40 characters; empty keeps the default
+    logoUrl: data:image/svg+xml;base64,PHN2Zy8+   # your logo; or a path on the console's host
+    supportUrl: mailto:gpu-support@acme.example     # https or mailto
+```
+
+It changes the sign-in page, the header and the tab titles. Other text in the console, the CLI, API and resource names
+(`gryvia.io`) stay, as does the copyright footer ("Powered by Gryvia"). There is one brand per installation, not per
+tenant, and no custom colors or domains. The console's Content-Security-Policy loads images only from its own host
+or `data:` URLs, so a logo on another server is refused (`helm --set-file apiGateway.branding.logoUrl=logo.dataurl`
+is convenient for the data form).
+Offering the platform under your own brand needs those rights in your Order; see the LICENSE.
+

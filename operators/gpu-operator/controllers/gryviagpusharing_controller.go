@@ -110,6 +110,8 @@ func (r *GryviaGPUSharingPolicyReconciler) reconcileGPUSharing(ctx context.Conte
 	switch policy.Spec.Strategy {
 	case "time-slicing":
 		res = r.configureTimeSlicing(ctx, policy, matchingNodes)
+	case "spatial":
+		res = r.configureSpatial(ctx, policy, matchingNodes)
 	case "mig":
 		res = r.configureMIG(ctx, policy, matchingNodes)
 	case "fractional":
@@ -150,6 +152,9 @@ func sharingCondition(policy *gryviav1.GryviaGPUSharingPolicy, res sharingResult
 	switch {
 	case res.ConfigErr != nil:
 		return metav1.ConditionFalse, "ConfigWriteFailed", res.ConfigErr.Error()
+	case len(res.MIGNodes) > 0:
+		return metav1.ConditionFalse, "MIGEnabled",
+			fmt.Sprintf("labelled %d of %d nodes; MPS cannot share a GPU in MIG mode, left unchanged: %v", res.Applied, matched, res.MIGNodes)
 	case res.Disabled:
 		return metav1.ConditionFalse, "StrategyNotEnabled",
 			fmt.Sprintf("strategy %q is not enabled in the policy; no node labels were written", policy.Spec.Strategy)
@@ -248,6 +253,12 @@ func (r *GryviaGPUSharingPolicyReconciler) calculateEffectiveGPUs(policy *gryvia
 		}
 		return totalPhysical * 7 // Default A100 MIG profiles
 
+	case "spatial":
+		if policy.Spec.Spatial == nil || !policy.Spec.Spatial.Enabled {
+			return totalPhysical
+		}
+		return totalPhysical * spatialReplicas(policy)
+
 	default:
 		return totalPhysical
 	}
@@ -261,6 +272,7 @@ type sharingResult struct {
 	Failed    []string // nodes where the label write failed
 	Disabled  bool     // the strategy block is absent or not enabled
 	ConfigErr error    // the device-plugin ConfigMap could not be written
+	MIGNodes  []string // nodes left alone because their GPUs are in MIG mode (spatial strategy)
 }
 
 func (res sharingResult) err() error {
@@ -333,13 +345,61 @@ func timeSlicingReplicas(policy *gryviav1.GryviaGPUSharingPolicy) int {
 	return 4
 }
 
-// ensureTimeSlicingConfig makes sure the device-plugin ConfigMap has the data key for the
-// replica count and returns the key. It only adds or corrects its own "gryvia-ts-<n>" keys; other
-// keys (including the chart's "gryvia-time-slicing") are left alone. A missing ConfigMap is
-// created.
+// ensureTimeSlicingConfig writes the device-plugin data key "gryvia-ts-<replicas>".
 func (r *GryviaGPUSharingPolicyReconciler) ensureTimeSlicingConfig(ctx context.Context, replicas int) (string, error) {
-	key := fmt.Sprintf("gryvia-ts-%d", replicas)
-	body := fmt.Sprintf("version: v1\nflags:\n  migStrategy: none\nsharing:\n  timeSlicing:\n    renameByDefault: false\n    resources:\n      - name: nvidia.com/gpu\n        replicas: %d\n", replicas)
+	return r.ensureSharingConfig(ctx, fmt.Sprintf("gryvia-ts-%d", replicas), "timeSlicing", replicas)
+}
+
+// spatialReplicas is the sharing ratio of a spatial policy (default 4).
+func spatialReplicas(policy *gryviav1.GryviaGPUSharingPolicy) int {
+	if policy.Spec.Spatial != nil && policy.Spec.Spatial.ReplicasPerGPU > 0 {
+		return policy.Spec.Spatial.ReplicasPerGPU
+	}
+	return 4
+}
+
+// configureSpatial writes an MPS sharing config for the device plugin and labels the matching nodes with it. Nodes
+// in MIG mode are skipped: the device plugin does not run MPS on them.
+func (r *GryviaGPUSharingPolicyReconciler) configureSpatial(ctx context.Context, policy *gryviav1.GryviaGPUSharingPolicy, nodes []gryviav1.GryviaGpuNode) sharingResult {
+	if policy.Spec.Spatial == nil || !policy.Spec.Spatial.Enabled {
+		return sharingResult{Disabled: true}
+	}
+	log := r.Log.WithValues("policy", policy.Name, "strategy", "spatial")
+	// Unlike time-slicing there is no fixed key the chart ships, so without the ConfigMap nothing would happen.
+	if r.DevicePluginConfigName == "" || r.DevicePluginConfigNamespace == "" {
+		return sharingResult{ConfigErr: fmt.Errorf("spatial sharing needs --device-plugin-config-name and --device-plugin-config-namespace (chart value gpuOperator.devicePluginConfig)")}
+	}
+	var eligible []gryviav1.GryviaGpuNode
+	var inMIG []string
+	for _, node := range nodes {
+		k8sNode := &corev1.Node{}
+		if err := r.Get(ctx, client.ObjectKey{Name: node.Spec.NodeName}, k8sNode); err == nil {
+			if c := k8sNode.Labels["nvidia.com/mig.config"]; c != "" && c != "all-disabled" {
+				inMIG = append(inMIG, node.Spec.NodeName)
+				continue
+			}
+		}
+		eligible = append(eligible, node)
+	}
+	replicas := spatialReplicas(policy)
+	key, err := r.ensureSharingConfig(ctx, fmt.Sprintf("gryvia-mps-%d", replicas), "mps", replicas)
+	if err != nil {
+		return sharingResult{ConfigErr: fmt.Errorf("device-plugin ConfigMap %s/%s: %w", r.DevicePluginConfigNamespace, r.DevicePluginConfigName, err)}
+	}
+	res := r.labelNodes(ctx, log, eligible, func(l map[string]string) {
+		l["gryvia.io/gpu-sharing"] = "spatial"
+		l["gryvia.io/max-pods-per-gpu"] = fmt.Sprintf("%d", replicas)
+		l["nvidia.com/device-plugin.config"] = key
+	})
+	res.MIGNodes = inMIG
+	return res
+}
+
+// ensureSharingConfig makes sure the device-plugin ConfigMap has the data key for a sharing mode and replica count
+// and returns the key. It only adds or corrects its own "gryvia-*-<n>" keys; other keys (including the chart's
+// "gryvia-time-slicing") are left alone. A missing ConfigMap is created.
+func (r *GryviaGPUSharingPolicyReconciler) ensureSharingConfig(ctx context.Context, key, mode string, replicas int) (string, error) {
+	body := fmt.Sprintf("version: v1\nflags:\n  migStrategy: none\nsharing:\n  %s:\n    renameByDefault: false\n    resources:\n      - name: nvidia.com/gpu\n        replicas: %d\n", mode, replicas)
 	nn := client.ObjectKey{Namespace: r.DevicePluginConfigNamespace, Name: r.DevicePluginConfigName}
 	cm := &corev1.ConfigMap{}
 	err := r.Get(ctx, nn, cm)

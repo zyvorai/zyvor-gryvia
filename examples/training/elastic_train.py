@@ -8,8 +8,8 @@ Launch it the way docs/elastic-training.md says, from every pod of an elastic Gr
   torchrun --nnodes=$NNODES --nproc_per_node=$NPROC_PER_NODE --rdzv_backend=c10d \
     --rdzv_endpoint=$MASTER_ADDR:$MASTER_PORT --rdzv_id=$JOB --max_restarts=3 elastic_train.py
 
-It fits y = x @ W with DistributedDataParallel on a fixed batch of 8 samples per step, split evenly across the
-ranks, so the averaged gradient is the same whatever the world size. Every CHECKPOINT_EVERY steps all ranks save
+It fits y = x @ W with DistributedDataParallel on a fixed batch of 8 samples per step, split across the
+ranks (at most 8, shards may be uneven) so that the averaged gradient is the same whatever the world size. Every CHECKPOINT_EVERY steps all ranks save
 model and optimizer (Adam) state with torch.distributed.checkpoint and commit the step (dcp_checkpoint.save, on
 the COMMIT/COMMITTED protocol of coordinated_checkpoint) under CHECKPOINT_DIR. When torchrun restarts the workers
 after a member was lost, or the group re-forms with another size, each rank loads the last committed step,
@@ -94,8 +94,8 @@ def main():
 
     dist.init_process_group('gloo', timeout=timedelta(seconds=collective_timeout))
     rank, world = dist.get_rank(), dist.get_world_size()
-    if BATCH % world:
-        raise SystemExit('world size %d does not divide the batch of %d' % (world, BATCH))
+    if world > BATCH:
+        raise SystemExit('world size %d is larger than the batch of %d' % (world, BATCH))
     Path(root).mkdir(parents=True, exist_ok=True)
     if rank == 0:
         dropped = cc.discard_uncommitted(root)
@@ -117,9 +117,10 @@ def main():
     loss = None
     for step in range(start + 1, total + 1):
         x, y = batch(step)
-        xs, ys = x.chunk(world)[rank], y.chunk(world)[rank]
+        xs, ys = x.tensor_split(world)[rank], y.tensor_split(world)[rank]
         opt.zero_grad()
-        torch.nn.functional.mse_loss(model(xs), ys).backward()  # DDP averages the gradients over the ranks
+        # DDP averages the gradients over the ranks; the weight makes that the full-batch gradient for uneven shards too
+        (torch.nn.functional.mse_loss(model(xs), ys, reduction='sum') * world / BATCH).backward()
         opt.step()
         with torch.no_grad():
             loss = torch.nn.functional.mse_loss(model.module(x), y).item()

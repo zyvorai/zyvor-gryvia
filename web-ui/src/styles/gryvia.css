@@ -7,6 +7,9 @@
 .muted { color: var(--text-secondary); }
 .faint { color: var(--text-tertiary); }
 .mono { font-family: var(--font-mono); }
+.brand-logo { height: 24px; width: auto; max-width: 140px; object-fit: contain; }
+.nav-support { color: var(--text-secondary); font-size: 13px; align-self: center; }
+.login-brand .brand-logo { height: 2.25rem; max-width: 220px; }
 .text-ok { color: var(--accent-green-text); }
 .text-warn { color: var(--accent-amber-text); }
 .text-bad { color: var(--danger); }

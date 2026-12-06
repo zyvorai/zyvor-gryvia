@@ -9,6 +9,9 @@ tenant (asking for another tenant is a 404). Without the billing ledger nothing 
 GryviaLedgerEntry objects and frozen in a GryviaInvoice with a per-tenant sequential number; a Finalized or Paid
 invoice then replaces the estimate. Voiding keeps the invoice (the webhook forbids deleting it) and lets the month be
 finalized again under a new number. No payment is processed here (see billing_stripe.py for test mode).
+
+A tenant with a monthly commitment (GryviaTenant spec.billing.commitment) is billed at least that much for GPU and
+token usage in each covered month: the difference is the line "commitment-shortfall". Network lines do not count.
 """
 import calendar
 import csv
@@ -22,12 +25,13 @@ from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
+from kubernetes.client.rest import ApiException
 from pydantic import BaseModel, Field
 
 from . import ledger as lg
 from .common import create_item, delete_item, list_items, patch_item, require_admin
 from .invoice_webhook import deliver_invoice
-from .tenancy import caller_tenant_names, is_admin
+from .tenancy import caller_tenant_names, is_admin, list_tenants, tenant_name
 from .uiutil import namespaces, parse_ts
 from .netusage import (clean, fetch_network_records, hour_of, in_month as hour_in_month, load_rates,
                        network_lines, tenant_of as net_tenant_of)
@@ -160,6 +164,52 @@ def ledger_lines(entries: List[Dict[str, Any]], gpu_types: Dict[str, str]) -> Di
             "currency": _currency(currencies)}
 
 
+SHORTFALL_SKU = "commitment-shortfall"
+
+
+def commitment_of(tenant_obj: Dict[str, Any], period: str) -> Optional[Dict[str, Any]]:
+    """The tenant's commitment if it covers ``period`` (YYYY-MM)."""
+    c = (((tenant_obj.get("spec") or {}).get("billing") or {}).get("commitment")) or {}
+    start, end = c.get("startPeriod") or "", c.get("endPeriod") or ""
+    if not _MONTH.match(start) or period < start or (end and period > end):
+        return None
+    return {"minimum": Decimal(str(c.get("monthlyMinimum") or 0)).quantize(CENT, ROUND_HALF_UP),
+            "currency": c.get("currency") or "USD"}
+
+
+def settle(usage: Decimal, minimum: Decimal) -> "tuple[Dict[str, str], Optional[Dict[str, Any]]]":
+    """The commitment record of a month and, when usage is below the minimum, the line that makes up the rest."""
+    shortfall = max(minimum - usage, Decimal(0)).quantize(CENT)
+    record = {"minimum": str(minimum), "usage": str(usage.quantize(CENT)), "shortfall": str(shortfall)}
+    if not shortfall:
+        return record, None
+    return record, {"sku": SHORTFALL_SKU, "gpuType": "", "jobs": 0, "gpuHours": "0", "rate": "0",
+                    "amount": str(shortfall)}
+
+
+def apply_commitment(inv: Dict[str, Any], commitment: Dict[str, Any]) -> None:
+    """Add a commitment to an estimate. Nothing is added if the usage is in another currency."""
+    if inv["lines"] and inv["currency"] != commitment["currency"]:
+        inv["commitment"] = {"minimum": float(commitment["minimum"]), "currency": commitment["currency"],
+                             "notApplied": "usage is in another currency"}
+        return
+    record, line = settle(Decimal(str(inv["subtotal"])), commitment["minimum"])
+    inv["commitment"] = {k: float(v) for k, v in record.items()}
+    if "networkLines" in inv and inv["currency"] != commitment["currency"]:
+        inv["mixedCurrency"] = True
+    inv["currency"] = commitment["currency"]
+    if line:
+        extra = {**line, "gpuHours": 0.0, "rate": 0.0, "amount": float(line["amount"]),
+                 "currency": commitment["currency"]}
+        inv["lines"] = inv["lines"] + [extra]
+        inv["subtotal"] = float(commitment["minimum"])
+
+
+def month_closed(year: int, month: int) -> bool:
+    now = datetime.now(timezone.utc)
+    return (year, month) < (now.year, now.month)
+
+
 def invoice_view(obj: Dict[str, Any]) -> Dict[str, Any]:
     """A persisted GryviaInvoice in the same shape as an estimate (floats for display, CSV export works)."""
     s = obj.get("spec") or {}
@@ -177,6 +227,8 @@ def invoice_view(obj: Dict[str, Any]) -> Dict[str, Any]:
                   for ln in s.get("lines") or []],
         "subtotal": float(s.get("subtotal") or 0), "jobs": int(s.get("jobs", 0)), "note": FINAL_NOTE,
         "finalizedAt": s.get("finalizedAt"), "finalizedBy": s.get("finalizedBy"), "ledger": s.get("ledger") or {}}
+    if s.get("commitment"):
+        view["commitment"] = {k: float(v) for k, v in s["commitment"].items()}
     for k in ("paidAt", "voidedAt", "voidedBy", "voidReason"):
         if s.get(k):
             view[k] = s[k]
@@ -217,7 +269,7 @@ def invoice_csv(inv: Dict[str, Any]) -> str:
     for ln in inv["lines"]:
         row(ln["sku"], ln["gpuType"], ln["jobs"], ln["gpuHours"], ln["rate"], ln["amount"], ln["currency"])
     row("TOTAL", "", inv["jobs"], round(sum(ln["gpuHours"] for ln in inv["lines"]), 4), "", inv["subtotal"],
-        inv["currency"])  # GPU only
+        inv["currency"])  # without the network lines
     if "networkLines" in inv:  # network egress estimate, after and apart from the GPU total; gpuHours holds GB
         for ln in inv["networkLines"]:
             row(f"network:{ln['peerClass']}/{ln['zoneClass']}", "egress-GB", "", ln["egressGB"],
@@ -253,16 +305,38 @@ def build_router(deps: Deps) -> APIRouter:
                 h = hour_of(r)
                 if h is not None and hour_in_month(h, year, month):
                     net_by_tenant.setdefault(net_tenant_of(r), []).append(r)
+        period = f"{year:04d}-{month:02d}"
+        commitments: Dict[str, Dict[str, Any]] = {}
+        now = datetime.now(timezone.utc)
+        if (year, month) <= (now.year, now.month):  # a future month is not owed yet
+            visible = None if is_admin(request) else set(caller_tenant_names(request))
+            for name, c in (await _commitments(period)).items():
+                if (not tenant or name == tenant) and (visible is None or name in visible):
+                    commitments[name] = c
         out = {t: build_invoice(t, year, month, by_tenant.get(t, []), network_lines(net_by_tenant.get(t, []), rates))
-               for t in set(by_tenant) | set(net_by_tenant)}
+               for t in set(by_tenant) | set(net_by_tenant) | set(commitments)}
+        for t, c in commitments.items():
+            apply_commitment(out[t], c)
         if lg.enabled():
             visible = None if is_admin(request) else set(caller_tenant_names(request))
-            for obj in await _persisted(f"{year:04d}-{month:02d}"):
+            for obj in await _persisted(period):
                 t = obj["spec"]["tenant"]
                 if (tenant and t != tenant) or (visible is not None and t not in visible):
                     continue
                 out[t] = invoice_view(obj)
         return [out[t] for t in sorted(out)]
+
+    async def _commitments(period: str) -> Dict[str, Dict[str, Any]]:
+        """Tenant name to the commitment covering the period. A failed read is an error, not "no commitment":
+        a month must not be billed without its minimum."""
+        try:
+            tenants = await list_tenants(deps.k8s_custom, force=True)
+        except ApiException as e:
+            if e.status == 404:
+                return {}  # tenant CRD not installed
+            raise HTTPException(status_code=502, detail="cannot read tenants to apply commitments")
+        found = {tenant_name(o): commitment_of(o, period) for o in tenants}
+        return {k: v for k, v in found.items() if v}
 
     async def _persisted(period: str) -> List[Dict[str, Any]]:
         try:
@@ -325,8 +399,12 @@ def build_router(deps: Deps) -> APIRouter:
         period = f"{y:04d}-{m:02d}"
         records = [r for r in await fetch_records(deps.k8s_custom, None)
                    if in_month(r, y, m) and _tenant_of(r) == tenant]
-        if not records:
+        commitment = (await _commitments(period)).get(tenant)
+        if not records and commitment is None:
             raise HTTPException(status_code=404, detail="no usage for that tenant in that month")
+        if commitment is not None and not month_closed(y, m):
+            raise HTTPException(status_code=409, detail=f"{period} has not ended; a month with a commitment is "
+                                                        "finalized after it ends")
         if any(not (r.get("spec") or {}).get("final") for r in records):
             raise HTTPException(status_code=409, detail=f"{period} still has open usage records; finalize after "
                                                         "the jobs finish")
@@ -355,15 +433,28 @@ def build_router(deps: Deps) -> APIRouter:
             "gpuType", "") for r in records})
         if built["currency"] == "MIXED":
             raise HTTPException(status_code=409, detail="an invoice must have one currency; this month mixes several")
-        seqs = sorted(int(e["spec"]["sequence"]) for e in mine)
-        head = max(mine, key=lambda e: int(e["spec"]["sequence"]))
+        record = None
+        if commitment is not None:
+            if mine and built["currency"] != commitment["currency"]:
+                raise HTTPException(status_code=409, detail=f"the commitment is in {commitment['currency']} but the "
+                                                            f"usage is in {built['currency']}")
+            built["currency"] = commitment["currency"]
+            record, line = settle(Decimal(built["subtotal"]), commitment["minimum"])
+            if line:
+                built["lines"].append({**line, "currency": commitment["currency"]})
+                built["subtotal"] = str(commitment["minimum"])
+        ledger_range: Dict[str, Any] = {"entries": len(mine)}
+        if mine:
+            seqs = sorted(int(e["spec"]["sequence"]) for e in mine)
+            head = max(mine, key=lambda e: int(e["spec"]["sequence"]))
+            ledger_range.update({"firstSequence": seqs[0], "lastSequence": seqs[-1], "headHash": head["spec"]["hash"]})
         number = max((int(i["spec"].get("number", 0)) for i in invoices), default=0) + 1
         name = invoice_name(tenant, y, m, len(lg.period_invoices(invoices, period)) + 1)
         spec = {"tenant": tenant, "period": period, "number": number, "state": "Draft",
                 "currency": built["currency"], "lines": built["lines"], "subtotal": built["subtotal"],
-                "jobs": built["jobs"],
-                "ledger": {"entries": len(mine), "firstSequence": seqs[0], "lastSequence": seqs[-1],
-                           "headHash": head["spec"]["hash"]}}
+                "jobs": built["jobs"], "ledger": ledger_range}
+        if record:
+            spec["commitment"] = record
         await create_item(deps, lg.INVOICES, "GryviaInvoice", name, spec,
                           labels={lg.LABEL_TENANT: tenant, lg.LABEL_PERIOD: period})
         clash = [i for i in await lg.tenant_invoices(deps, tenant)

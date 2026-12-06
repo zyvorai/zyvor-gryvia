@@ -150,17 +150,21 @@ func (r *GryviaUsageRecordReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		hours = 0
 	}
 	wholeGPUs := job.Spec.TotalGPUs()
-	effectiveGPUs := job.Spec.EffectiveGPUs(job.Annotations)
-	gpuHours := hours * effectiveGPUs
 
 	tenantName, tenant, err := r.resolveTenant(ctx, job)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	skuName, rate, currency, err := r.resolveRate(ctx, job.Spec.GpuType, tenant)
+	sku, rate, currency, err := r.resolveRate(ctx, job.Spec.GpuType, tenant)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
+	skuName, skuSpec := "", (*gryviav1.GryviaGpuSkuSpec)(nil)
+	if sku != nil {
+		skuName, skuSpec = sku.Name, &sku.Spec
+	}
+	billing := job.Spec.Bill(job.Annotations, skuSpec)
+	gpuHours := hours * billing.GPUs
 
 	spec := gryviav1.GryviaUsageRecordSpec{
 		Tenant:        tenantName,
@@ -169,7 +173,10 @@ func (r *GryviaUsageRecordReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		GpuType:       job.Spec.GpuType,
 		Sku:           skuName,
 		Gpus:          wholeGPUs,
-		EffectiveGpus: effectiveGPUs,
+		EffectiveGpus: billing.GPUs,
+		BillingBasis:  billing.Basis,
+		VramGiB:       billing.VramGiB,
+		VramGiBHours:  hours * billing.VramGiB,
 		Start:         runStart,
 		End:           endPtr,
 		GpuHours:      gpuHours,
@@ -283,6 +290,7 @@ func (r *GryviaUsageRecordReconciler) closeOrphans(ctx context.Context, namespac
 		}
 		rec.Spec.End = &now
 		rec.Spec.GpuHours = hours * billed
+		rec.Spec.VramGiBHours = hours * rec.Spec.VramGiB
 		rec.Spec.Cost = rec.Spec.GpuHours * rec.Spec.Rate
 		rec.Spec.Final = true
 		if err := r.Update(ctx, rec); err != nil {
@@ -324,13 +332,13 @@ func (r *GryviaUsageRecordReconciler) resolveTenant(ctx context.Context, job *gr
 // tenant's allowedSkus when set) or, only when the cluster has no SKUs at all, the
 // shared default table. A type no SKU covers is metered at rate 0 (and is rejected by
 // the quota controller when the tenant restricts SKUs).
-func (r *GryviaUsageRecordReconciler) resolveRate(ctx context.Context, gpuType string, tenant *gryviav1.GryviaTenant) (sku string, rate float64, currency string, err error) {
+func (r *GryviaUsageRecordReconciler) resolveRate(ctx context.Context, gpuType string, tenant *gryviav1.GryviaTenant) (sku *gryviav1.GryviaGpuSku, rate float64, currency string, err error) {
 	skus := &gryviav1.GryviaGpuSkuList{}
 	if err = r.List(ctx, skus); err != nil {
-		return "", 0, "", err
+		return nil, 0, "", err
 	}
 	if len(skus.Items) == 0 {
-		return "", pricing.DefaultRate(gpuType), pricing.DefaultCurrency, nil
+		return nil, pricing.DefaultRate(gpuType), pricing.DefaultCurrency, nil
 	}
 	var allowed []string
 	if tenant != nil {
@@ -341,9 +349,9 @@ func (r *GryviaUsageRecordReconciler) resolveRate(ctx context.Context, gpuType s
 		if cur == "" {
 			cur = pricing.DefaultCurrency
 		}
-		return s.Name, s.Spec.HourlyRate, cur, nil
+		return s, s.Spec.HourlyRate, cur, nil
 	}
-	return "", 0, pricing.DefaultCurrency, nil
+	return nil, 0, pricing.DefaultCurrency, nil
 }
 
 // skuEnabled treats an unset enabled flag as true (the CRD default).

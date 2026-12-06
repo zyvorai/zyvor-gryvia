@@ -9,8 +9,11 @@ Needs torch (CPU). Each phase spawns real processes that join one gloo process g
 import json
 import os
 from pathlib import Path
+import socket
+import subprocess
 import sys
 import tempfile
+import traceback
 import unittest
 
 import torch
@@ -113,6 +116,13 @@ def worker(rank, world, phase, root, store, kind):
             Path(root, 'result-%d-%d.json' % (world, rank)).write_text(json.dumps(
                 {'found': list(found) if found else None, 'diff': diff, 'consistent': consistent,
                  'adamSteps': [float(s['step']) for s in opt.state_dict()['state'].values()]}))
+    except BaseException:
+        # Print before tearing the group down: closing it makes the other ranks fail with "Connection closed by peer",
+        # and mp.spawn reports whichever rank exits first, which hides the real error.
+        print('rank %d failed:' % rank, file=sys.stderr)
+        traceback.print_exc()
+        sys.stderr.flush()
+        raise
     finally:
         dist.destroy_process_group()
 
@@ -186,6 +196,24 @@ class DCPReshardTest(unittest.TestCase):
                 checkpoint_contract.verify_dcp_files(Path(tmp, 'steps/4/dcp'), dcp_checkpoint.read_commit(tmp, 4)['files'])
             with self.assertRaises(Exception):
                 spawn(2, 'load', tmp)
+
+    def test_elastic_trainer_runs_at_a_world_size_that_does_not_divide_the_batch(self):
+        # the live resize e2e grows the group to 3 while the batch holds 8 samples
+        script = Path(__file__).resolve().parent / 'elastic_train.py'
+        losses = {}
+        for world in (1, 3):
+            with tempfile.TemporaryDirectory() as tmp:
+                env = dict(os.environ, CHECKPOINT_DIR=tmp, TOTAL_STEPS='10', STEP_SECONDS='0', OMP_NUM_THREADS='1')
+                with socket.socket() as s:
+                    s.bind(('127.0.0.1', 0))
+                    port = s.getsockname()[1]
+                p = subprocess.run([sys.executable, '-m', 'torch.distributed.run', '--nnodes=1', '--master_addr=127.0.0.1',
+                                    '--master_port=%d' % port, '--nproc_per_node=%d' % world, str(script)],
+                                   env=env, capture_output=True, text=True, timeout=120)
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                losses[world] = json.loads(Path(tmp, 'DONE').read_text())['loss']
+        # uneven shards must still add up to the full-batch gradient, so the result does not depend on the world size
+        self.assertAlmostEqual(losses[3], losses[1], places=4)
 
     def test_blob_checkpoint_is_not_a_dcp_checkpoint(self):
         with tempfile.TemporaryDirectory() as tmp:

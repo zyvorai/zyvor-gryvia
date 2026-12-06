@@ -84,3 +84,32 @@ def test_admin_create_update_delete(make_client, fake_k8s):
 ])
 def test_validation(make_client, body):
     assert make_client("catalog").post("/api/skus", json=body).status_code == 422
+
+
+def test_vram_billing_fields(make_client, fake_k8s):
+    c = make_client("catalog")
+    body = {"name": "h100-vram", "gpuType": "H100", "hourlyRate": 8, "memoryGiB": 80, "billingBasis": "max"}
+    r = c.post("/api/skus", json=body)
+    assert r.status_code == 201
+    spec = r.json()["spec"]
+    assert (spec["memoryGiB"], spec["billingBasis"], spec["vramGiBHourlyRate"]) == (80, "max", 0.1)
+    # An update that leaves the fields out (an older client) keeps them.
+    r = c.put("/api/skus/h100-vram", json={"gpuType": "H100", "hourlyRate": 16})
+    assert r.json()["spec"]["memoryGiB"] == 80 and r.json()["spec"]["vramGiBHourlyRate"] == 0.2
+    # Sending null removes them.
+    r = c.put("/api/skus/h100-vram", json={"gpuType": "H100", "hourlyRate": 16, "memoryGiB": None,
+                                            "billingBasis": "share"})
+    assert "memoryGiB" not in r.json()["spec"] and "vramGiBHourlyRate" not in r.json()["spec"]
+
+
+def test_sku_without_memory_stores_no_vram_fields(make_client, fake_k8s):
+    assert make_client("catalog").post("/api/skus", json={"name": "t4", "gpuType": "T4", "hourlyRate": 1}).status_code == 201
+    stored = fake_k8s.store[("gryviagpuskus", None, "t4")]["spec"]
+    assert "memoryGiB" not in stored and "billingBasis" not in stored
+
+
+@pytest.mark.parametrize("extra", [{"billingBasis": "vram"}, {"billingBasis": "max", "memoryGiB": None},
+                                   {"billingBasis": "tflops", "memoryGiB": 80}, {"memoryGiB": 0}])
+def test_vram_billing_validation(make_client, fake_k8s, extra):
+    body = {"name": "x", "gpuType": "H100", "hourlyRate": 8, **extra}
+    assert make_client("catalog").post("/api/skus", json=body).status_code == 422
