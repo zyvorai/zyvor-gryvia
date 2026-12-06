@@ -27,7 +27,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from . import ledger as lg
 from .common import Deps, get_item, patch_item, require_admin
-from .invoices import invoice_view, now_rfc3339, parse_month
+from .invoices import SHORTFALL_SKU, invoice_view, now_rfc3339, parse_month
 
 logger = logging.getLogger(__name__)
 
@@ -145,7 +145,8 @@ def build_router(deps: Deps) -> APIRouter:
                 await stripe.call("POST", "/v1/invoiceitems", {
                     "customer": customer, "invoice": draft["id"], "currency": currency,
                     "amount": minor_units(ln["amount"], currency),
-                    "description": f"{ln['sku']}: {ln['gpuHours']} GPU-hours x {ln['rate']} ({ln['jobs']} jobs)"},
+                    "description": "Monthly commitment: unused remainder" if ln["sku"] == SHORTFALL_SKU else
+                    f"{ln['sku']}: {ln['gpuHours']} GPU-hours x {ln['rate']} ({ln['jobs']} jobs)"},
                     idempotency_key=f"gryvia-{name}-item-{i}")
             final = await stripe.call("POST", f"/v1/invoices/{draft['id']}/finalize", {"auto_advance": "false"},
                                       idempotency_key=f"gryvia-{name}-finalize")

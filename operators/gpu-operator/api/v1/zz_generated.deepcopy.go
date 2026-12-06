@@ -303,6 +303,11 @@ func (in *GryviaGPUSharingPolicySpec) DeepCopyInto(out *GryviaGPUSharingPolicySp
 		*out = new(GPUTimeSlicingConfig)
 		**out = **in
 	}
+	if in.Spatial != nil {
+		in, out := &in.Spatial, &out.Spatial
+		*out = new(GPUSpatialConfig)
+		**out = **in
+	}
 	if in.FractionalGPU != nil {
 		in, out := &in.FractionalGPU, &out.FractionalGPU
 		*out = new(GPUFractionalConfig)

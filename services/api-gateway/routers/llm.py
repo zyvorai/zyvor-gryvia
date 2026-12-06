@@ -131,8 +131,11 @@ def _int(v: Any) -> int:
     return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0
 
 
-def summarize(records: List[Dict[str, Any]], group_by: str) -> Dict[str, Any]:
-    """Token records grouped by model, tenant, namespace or day (UTC), plus totals."""
+def summarize(records: List[Dict[str, Any]], group_by: str, provider_view: bool = False) -> Dict[str, Any]:
+    """Token records grouped by model, tenant, namespace, day (UTC) or overflow provider, plus totals.
+
+    ``provider_view`` (administrators) adds what overflow providers served: their charge (providerCost) and the
+    revenue billed for the same tokens (overflowCost). Tenants do not see suppliers or their prices."""
     groups: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
     total: Dict[str, Any] = {"inputTokens": 0, "outputTokens": 0, "cost": 0.0}
     currency = ""
@@ -143,8 +146,13 @@ def summarize(records: List[Dict[str, Any]], group_by: str) -> Dict[str, Any]:
             "tenant": spec.get("tenant") or "",
             "namespace": md.get("namespace") or "",
             "day": (spec.get("start") or "")[:10],
+            "provider": spec.get("provider") or "local",
         }[group_by]
         g = groups.setdefault(key, {group_by: key, "inputTokens": 0, "outputTokens": 0, "cost": 0.0})
+        if provider_view and spec.get("provider"):
+            for target in (g, total):
+                target["overflowCost"] = round(target.get("overflowCost", 0.0) + float(spec.get("cost") or 0), 6)
+                target["providerCost"] = round(target.get("providerCost", 0.0) + float(spec.get("providerCost") or 0), 6)
         tin, tout = _int(spec.get("inputTokens")), _int(spec.get("outputTokens"))
         cost = float(spec.get("cost") or 0)
         g["inputTokens"] += tin
@@ -262,12 +270,15 @@ def build_router(deps: Deps) -> APIRouter:
     @router.get("/api/llm/usage")
     @deps.limiter.limit("30/minute")
     async def get_usage(request: Request, _=Depends(deps.verify_auth),
-                        group_by: Literal["model", "tenant", "namespace", "day"] = Query("model", alias="groupBy"),
+                        group_by: Literal["model", "tenant", "namespace", "day", "provider"] = Query(
+                            "model", alias="groupBy"),
                         start: Optional[str] = Query(None, alias="from"), end: Optional[str] = Query(None, alias="to")):
         lo, hi = parse_bound(start, "from", False), parse_bound(end, "to", True)
         if lo is None and hi is None:
             lo = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=29)
         allowed = allowed_namespaces(request)
+        if group_by == "provider" and allowed is not None:
+            raise HTTPException(status_code=403, detail="grouping by provider needs a provider administrator")
         try:
             records = await fetch_records(deps.k8s_custom, allowed)
         except Exception as exc:  # noqa: BLE001
@@ -284,7 +295,7 @@ def build_router(deps: Deps) -> APIRouter:
             if (lo and s < lo) or (hi and s >= hi):
                 continue
             tokens.append(r)
-        out = summarize(tokens, group_by)
+        out = summarize(tokens, group_by, provider_view=allowed is None)
         out["quotas"] = await quotas_today(allowed, records)
         return out
 

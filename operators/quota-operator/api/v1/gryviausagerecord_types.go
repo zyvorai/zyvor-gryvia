@@ -42,6 +42,15 @@ type GryviaUsageRecordSpec struct {
 	// End is when the run finished (the job ended or Kueue evicted it); nil while it is running
 	End *metav1.Time `json:"end,omitempty"`
 
+	// BillingBasis is the SKU's billing basis when it is vram or max; empty means the compute share
+	BillingBasis string `json:"billingBasis,omitempty"`
+
+	// VramGiB is the GPU memory the job asked for, over all its GPUs; set when the SKU declares memoryGiB
+	VramGiB float64 `json:"vramGiB,omitempty"`
+
+	// VramGiBHours is wall-clock hours multiplied by vramGiB
+	VramGiBHours float64 `json:"vramGiBHours,omitempty"`
+
 	// GpuHours is wall-clock hours multiplied by effectiveGpus (or gpus when effectiveGpus is 0)
 	GpuHours float64 `json:"gpuHours"`
 
@@ -71,6 +80,13 @@ type GryviaUsageRecordSpec struct {
 
 	// OutputTokens is the completion tokens of a tokens record
 	OutputTokens int64 `json:"outputTokens,omitempty"`
+
+	// Provider is the LLM gateway overflow provider that served a tokens record; empty for local models
+	Provider string `json:"provider,omitempty"`
+
+	// ProviderCost is what that provider charges for the record's tokens, in the record's currency; cost stays
+	// what the tenant is billed
+	ProviderCost float64 `json:"providerCost,omitempty"`
 }
 
 //+kubebuilder:object:root=true

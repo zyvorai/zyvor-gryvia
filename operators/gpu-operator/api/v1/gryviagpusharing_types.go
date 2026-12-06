@@ -18,6 +18,9 @@ type GryviaGPUSharingPolicySpec struct {
 	// TimeSlicing defines time-slicing configuration
 	TimeSlicing *GPUTimeSlicingConfig `json:"timeSlicing,omitempty"`
 
+	// Spatial defines spatial sharing through NVIDIA MPS (strategy spatial)
+	Spatial *GPUSpatialConfig `json:"spatial,omitempty"`
+
 	// FractionalGPU defines fractional GPU configuration
 	FractionalGPU *GPUFractionalConfig `json:"fractionalGPU,omitempty"`
 
@@ -50,6 +53,18 @@ type GPUTimeSlicingConfig struct {
 
 	// Enforcement is soft or hard
 	Enforcement string `json:"enforcement,omitempty"`
+}
+
+// GPUSpatialConfig shares each GPU between processes that run at the same time, through NVIDIA MPS: the device
+// plugin advertises replicasPerGPU resources per GPU, each limited to an equal part of its memory and compute.
+type GPUSpatialConfig struct {
+	// Enabled enables spatial sharing
+	Enabled bool `json:"enabled,omitempty"`
+
+	// ReplicasPerGPU is the sharing ratio: how many pods may use one GPU at once (default 4)
+	// +kubebuilder:validation:Minimum=2
+	// +kubebuilder:validation:Maximum=48
+	ReplicasPerGPU int `json:"replicasPerGPU,omitempty"`
 }
 
 // GPUFractionalConfig defines fractional GPU settings

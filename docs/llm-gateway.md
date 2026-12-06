@@ -24,6 +24,8 @@ It runs as `/manager llm-gateway`, a mode of the ai-operator binary (same image)
 
 | Not verified | Why |
 | --- | --- |
+| Overflow against a real external provider, or on a cluster | Unit tests with `httptest` stand-ins only (`overflow_test.go`, `services/api-gateway/tests/test_llm.py`) |
+| Rate limits and latency histograms on a cluster or against a real model server | Unit tests with `httptest` upstreams and a fake client only (`ratelimit_test.go`) |
 | vLLM itself behind the gateway | No GPU in CI. A real engine was run instead: llama.cpp's OpenAI-compatible server on CPU (see the verified row above) |
 | The counter under high request rates | One ConfigMap update per replica per second; not load-tested |
 
@@ -149,6 +151,7 @@ Prometheus on port 8081 (`/metrics`):
 | `gryvia_llm_tokens_total` | `tenant`, `model`, `type` (`input` or `output`) |
 | `gryvia_llm_requests_total` | `tenant`, `model`, `code` |
 | `gryvia_llm_quota_rejections_total` | `tenant` |
+| `gryvia_llm_rate_limited_total` | `tenant`, `limit` (`requests` or `tokens`) |
 
 Every 5 minutes (`--flush-interval`) each replica writes one `GryviaUsageRecord` per tenant, model and hour in the
 key's namespace: `kind: tokens`, `job: llm:<model>`, `gpus: 0`, `start`/`end` the hour, `inputTokens`,
@@ -191,6 +194,93 @@ against those totals plus this replica's tokens not yet synced:
   error. Before the first successful read, keys under a `tokensPerDay` quota get 503.
 - Counters older than yesterday are deleted when a new day's counter is created.
 
+## Rate limits
+
+`requestsPerMinute` and `tokensPerMinute` on a `GryviaQuota` limit how fast the keys of its `spec.namespaces` may go,
+independently of `tokensPerDay` (a quota may set any of the three):
+
+```yaml
+spec:
+  namespaces: [tenant-research]
+  requestsPerMinute: 120
+  tokensPerMinute: 200000
+```
+
+- Each limit is a token bucket holding at most one minute's worth, so an idle caller may burst up to the limit.
+- Tokens are only known when a reply ends and are charged then. A request is admitted while the token bucket is above
+  zero, so requests already in flight can overshoot; later ones wait until the debt is refilled.
+- A refused request gets 429 (`rate_limit_error`) with `Retry-After` in seconds, and takes nothing from any bucket.
+  Requests refused here do not wake a scaled-to-zero model.
+- The buckets live in memory: each replica enforces `limit / replicas` (`--rate-limit-replicas`, set by the chart from
+  `llmGateway.replicas`). Together they do not exceed the limit, but uneven load balancing can refuse a caller below
+  it, a limit smaller than the replica count allows one request of burst per replica, and a restart refills.
+
+## Latency
+
+For successful replies the gateway exports histograms by `tenant` and `model`:
+
+| Metric | What |
+| --- | --- |
+| `gryvia_llm_request_duration_seconds` | From sending the request upstream to the end of the reply (a cold start is not counted) |
+| `gryvia_llm_time_to_first_token_seconds` | Streamed replies: to the first event with text, reasoning or a tool call |
+| `gryvia_llm_time_per_output_token_seconds` | Streamed replies with more than one output token: mean time per token after the first |
+
+```promql
+histogram_quantile(0.95, sum by (le, model) (rate(gryvia_llm_time_to_first_token_seconds_bucket[5m])))
+```
+
+These are measured at the gateway, so they include the network to the model server.
+
+## Overflow to external providers
+
+When a local model cannot serve a request, the gateway can send it to an external OpenAI-compatible endpoint (a
+partner's cluster, a hosted API, another Gryvia). Off unless a policy is set (`--overflow-policy-file`, chart
+`llmGateway.overflow.policy`):
+
+```yaml
+llmGateway:
+  enabled: true
+  overflow:
+    keysSecretName: llm-overflow-keys   # Secret in the release namespace; each data key becomes a file
+    policy: |
+      {
+        "providers": [
+          {"name": "partner-eu", "url": "https://inference.partner.example", "region": "eu",
+           "apiKeyFile": "/etc/gryvia-overflow-keys/partner-eu",
+           "models": {"chat": "vendor/chat-model"},
+           "costInputPer1M": 0.20, "costOutputPer1M": 0.60}
+        ],
+        "allow": [{"namespaces": ["tenant-research"], "models": ["chat"], "regions": ["eu"]}],
+        "on": ["cold", "unavailable", "saturated"]
+      }
+```
+
+| Reason (`on`; empty means all) | When |
+| --- | --- |
+| `cold` | The model is scaled to zero or deploying: a provider answers at once and the local model is woken meanwhile. If no provider succeeds, the request waits for the local model as usual |
+| `unavailable` | The local model cannot be reached, or answers 502, 503 or 504 |
+| `saturated` | The local model answers 429 |
+
+- **Residency is default deny.** A request leaves only if an `allow` rule matches its key's namespace, the local model
+  and the provider's `region` (`"*"` matches any). The policy is validated at start and unknown fields are refused, so
+  a misspelt restriction stops the gateway instead of widening it. Region labels are your declaration; the gateway
+  cannot check where a provider runs.
+- Providers are tried in order and only a 2xx reply is used; otherwise the caller gets the local answer, never the
+  provider's error. Redirects are not followed. The caller's key is not forwarded.
+- Failover happens only before anything was written to the caller. A request that timed out locally may have run on
+  both sides; only the reply that was returned is metered.
+- The caller sees `X-Gryvia-Overflow: <reason>`, not the provider's name. The reply body is the provider's, so it may
+  name its model.
+- The tenant is billed the local model's price. Records of overflowed tokens carry `provider` and `providerCost`
+  (what the provider charges you). `GET /api/llm/usage?groupBy=provider` and the `overflowCost` / `providerCost` sums
+  are for administrators. Usage records live in the tenant's namespace: if tenants may read them with `kubectl`, they
+  see the provider's name and charge. Gryvia pays no provider; settle with them outside Gryvia.
+- `/v1/retrieve` never overflows. The older `intentPolicy.burstURL` ([DRA and intent](dra-and-intent.md)) is separate
+  and is **not** covered by these residency rules.
+- Metrics: `gryvia_llm_overflow_requests_total{tenant,model,provider,reason}` and
+  `gryvia_llm_overflow_failures_total{provider}`. A changed policy restarts the pods; changed key files are read on
+  the next request.
+
 ## Scale to zero
 
 For a model whose service sets `spec.scaleToZero.enabled` ([inference serving](inference-serving.md#scale-to-zero)):
@@ -221,6 +311,8 @@ proxy timeouts above the cold-start time: the api-gateway playground allows 300 
 | `--flush-interval` | `5m` |
 | `--quota-refresh-interval` | `30s` |
 | `--quota-sync-interval` | `1s` |
+| `--overflow-policy-file` | none |
+| `--rate-limit-replicas` | `1` (the chart sets `llmGateway.replicas`) |
 | `--counter-namespace` | `$POD_NAMESPACE` (the chart sets it) |
 | `--max-body-bytes` | 16 MiB |
 | `--upstream-timeout` | `10m` |

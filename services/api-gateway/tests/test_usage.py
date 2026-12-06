@@ -35,9 +35,9 @@ def test_admin_groups_by_tenant_by_default(make_client, seeded):
     body = make_client("usage").get("/api/usage").json()
     assert body["groupBy"] == "tenant"
     items = by_key(make_client("usage").get("/api/usage"))
-    assert items["alpha"] == {"key": "alpha", "gpuHours": 3.0, "cost": 16.0, "currency": "USD", "jobs": 2}
+    assert items["alpha"] == {"key": "alpha", "gpuHours": 3.0, "vramGiBHours": 0.0, "cost": 16.0, "currency": "USD", "jobs": 2}
     assert items["beta"]["gpuHours"] == 11.0 and items["beta"]["cost"] == 48.0
-    assert body["totals"] == {"gpuHours": 14.0, "cost": 64.0, "currency": "USD", "jobs": 4}
+    assert body["totals"] == {"gpuHours": 14.0, "vramGiBHours": 0.0, "cost": 64.0, "currency": "USD", "jobs": 4}
     assert [i["key"] for i in body["items"]] == ["beta", "alpha"]  # highest cost first
 
 
@@ -86,7 +86,7 @@ def test_tenant_is_forced_to_its_own_tenant(make_client, seeded):
 
 def test_tenant_without_records_gets_empty(make_client, seeded):
     body = make_client("usage", role="tenant", tenants=["gamma"]).get("/api/usage").json()
-    assert body["items"] == [] and body["totals"] == {"gpuHours": 0.0, "cost": 0.0, "currency": "USD", "jobs": 0}
+    assert body["items"] == [] and body["totals"] == {"gpuHours": 0.0, "vramGiBHours": 0.0, "cost": 0.0, "currency": "USD", "jobs": 0}
 
 
 def test_mixed_currency_is_flagged(make_client, fake_k8s):
@@ -103,7 +103,7 @@ def test_export_csv(make_client, seeded):
     rows = list(csv.DictReader(io.StringIO(r.text)))
     assert len(rows) == 4
     assert list(rows[0]) == ["tenant", "namespace", "job", "sku", "gpuType", "gpus", "kind", "start", "end", "gpuHours",
-                             "rate", "cost", "currency", "final"]
+                             "rate", "cost", "currency", "final", "billingBasis", "vramGiBHours"]
     assert sum(float(x["cost"]) for x in rows) == 64.0
     assert rows[0]["namespace"] == "tenant-alpha" and rows[0]["job"] == "j1"
 
@@ -127,3 +127,17 @@ def test_csv_formula_injection_is_neutralised(make_client, fake_k8s):
     fake_k8s.add("gryviausagerecords", rec("a", "=cmd", job="=1+1"), "tenant-t")
     text = make_client("usage").get("/api/usage/export").text
     assert "'=cmd" in text and "'=1+1" in text
+
+
+def test_vram_gib_hours_are_summed_and_exported(make_client, fake_k8s):
+    for i, v in enumerate((80.0, 40.0)):
+        fake_k8s.add("gryviausagerecords", {
+            "metadata": {"name": f"v{i}", "namespace": "tenant-alpha"},
+            "spec": {"tenant": "alpha", "job": f"j{i}", "gpuHours": 0.5, "cost": 4, "billingBasis": "vram",
+                     "vramGiBHours": v, "start": "2026-09-01T00:00:00Z"}}, namespace="tenant-alpha")
+    c = make_client("usage")
+    r = c.get("/api/usage").json()
+    assert r["totals"]["vramGiBHours"] == 120.0 and r["items"][0]["vramGiBHours"] == 120.0
+    rows = c.get("/api/usage/export").text.splitlines()
+    assert rows[0].endswith("final,billingBasis,vramGiBHours")
+    assert rows[1].endswith("vram,80.0")

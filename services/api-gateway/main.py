@@ -14,6 +14,7 @@ import hmac
 import ipaddress
 import json
 import os
+import re
 import time
 import urllib.parse
 from datetime import datetime, timezone
@@ -1422,6 +1423,39 @@ async def get_quota_usage(
         raise HTTPException(status_code=500, detail="Failed to retrieve quota usage")
 
 
+_DATA_IMAGE = re.compile(
+    r"^data:image/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/]+={0,2}$"
+)
+
+
+def _branding() -> dict:
+    """The operator's own console name, logo and support link, or {} for the default.
+
+    Without a name nothing is rebranded. These values end up in the page every visitor sees, so other URL forms
+    are dropped. The logo must be a path on the console's host or a base64 data:image URL, the only sources the
+    console's Content-Security-Policy loads; the support link is https or mailto.
+    """
+    name = os.environ.get("GRYVIA_BRAND_NAME", "").strip()[:40]
+    if not name:
+        return {}
+    out = {"name": name}
+    logo = os.environ.get("GRYVIA_BRAND_LOGO_URL", "").strip()
+    support = os.environ.get("GRYVIA_BRAND_SUPPORT_URL", "").strip()
+    on_host = logo.startswith("/") and not logo.startswith(("//", "/\\"))
+    if on_host or (len(logo) <= 65536 and _DATA_IMAGE.match(logo)):
+        out["logoUrl"] = logo
+    elif logo:
+        logger.warning(
+            "GRYVIA_BRAND_LOGO_URL ignored: use a path starting with / or a base64 data:image URL "
+            "of at most 64 KiB"
+        )
+    if support.startswith(("https://", "mailto:")):
+        out["supportUrl"] = support
+    elif support:
+        logger.warning("GRYVIA_BRAND_SUPPORT_URL ignored: use https:// or mailto:")
+    return out
+
+
 def _login_info() -> dict:
     """What the sign-in page shows: the instance, and where an operator reads the admin key.
 
@@ -1435,6 +1469,10 @@ def _login_info() -> dict:
             "namespace": namespace,
         }
     }
+    branding = _branding()
+    if branding:
+        info["branding"] = branding
+        info["instance"]["product"] = branding["name"]
     if API_KEY:
         info["credentials"] = {
             "username": "admin",

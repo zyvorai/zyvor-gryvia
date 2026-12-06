@@ -1,0 +1,6 @@
+# GPU placement preflight
+
+Optional pure Python advisory planner. Run python -m unittest test_placement from this directory.
+Feed it trusted, freshly observed per-node availability, device-plugin resource names, per-device memory in MiB, isolation mode, integer rate in a single agreed currency/time unit, per-device estimated watts and Unix observation seconds. Availability must reflect existing claims, not raw allocatable totals. Do not double count physical GPUs across plugin resource names. Unknown or unverified isolation must not be advertised as dedicated or MIG. Do not accept inventory from tenants.
+
+The planner filters stale, future, unready, insufficient, over-budget and incompatible pools; ranks by total rate, estimated watts, remaining capacity and stable pool identity. It supports choosing a single cluster and node, not distributed gang placement. job_resources emits container extended resource requests/limits for a selected candidate; callers must revalidate and bind the matching node via the scheduler. No atomic reservation, Kubernetes watch, actual isolation verification, GPU allocation, remote CUDA, VRAM overcommit or runtime integration is implemented. Do not expose as a hardware guarantee or use as an admission authority. Existing services and controllers are unchanged.
