@@ -191,6 +191,16 @@ class Driver:
             self.synchronize()
         else:
             self.stream_sync(stream)
+    def dnn_operation(self,op,args,stream):
+        from native_dnn import Dnn
+        self.current()
+        if self.dnn is None:
+            self.dnn=Dnn()
+        getattr(self.dnn,op)(*args,stream)
+        if stream is None:
+            self.synchronize()
+        else:
+            self.stream_sync(stream)
     def stream_create(self):
         self.current()
         stream=C.c_void_p()
@@ -325,6 +335,26 @@ class NativeEngine:
             if op=="synchronize":
                 self.driver.synchronize()
                 return {"synchronized":True}
+            if op in ("activation","pooling"):
+                src,sn=self.buffers[r["src"]]
+                out,on=self.buffers[r["out"]]
+                if src==out:
+                    raise ValueError("separate output required")
+                mode=r["mode"]
+                if op=="activation":
+                    count=r["count"]
+                    if type(count) is not int or not 1<=count<=16777216 or mode not in ("relu","sigmoid","tanh") or min(sn,on)<count*4:
+                        raise ValueError("invalid activation")
+                    args=(src,out,count,mode)
+                    shape=[count]
+                else:
+                    from native_dnn_plan import pooling_plan
+                    shape,window,stride,result=pooling_plan(r["shape"],r["window"],r["stride"],mode,sn,on)
+                    args=(src,out,shape,window,stride,result,mode)
+                    shape=result
+                stream=self.streams[r["stream"]] if "stream" in r else None
+                self.driver.dnn_operation(op,args,stream)
+                return {"shape":shape,"dtype":"fp32"}
             if op=="softmax":
                 rows,cols=r["rows"],r["cols"]
                 if any(type(x) is not int or not 1<=x<=65536 for x in (rows,cols)) or rows*cols>16777216:
