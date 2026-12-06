@@ -5,7 +5,7 @@ on:
       mode:
         description: Physical test to run
         type: choice
-        options: [cuda, nccl, power, dra]
+        options: [cuda, nccl, power, dra, transfer, diagnostics]
         default: cuda
       dra_class:
         description: Existing NVIDIA DRA DeviceClass (required in dra mode)
