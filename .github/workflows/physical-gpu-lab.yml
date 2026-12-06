@@ -5,7 +5,7 @@ on:
       mode:
         description: Physical test to run
         type: choice
-        options: [cuda, nccl]
+        options: [cuda, nccl, power]
         default: cuda
       resource:
         description: NVIDIA extended resource (GPU or existing MIG profile)
