@@ -9,7 +9,10 @@
 # beyond read access to the pools themselves.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-[[ -d helm/gryvia/charts ]] || helm dependency build helm/gryvia >/dev/null
+if [[ ! -d helm/gryvia/charts ]]; then
+  helm repo add nvidia https://helm.ngc.nvidia.com/nvidia --force-update >/dev/null
+  helm dependency build helm/gryvia >/dev/null
+fi
 kinds="$(grep -rhoE 'For\(&gryviav1\.[A-Za-z]+\{\}' operators/gpu-operator/controllers/*.go operators/gpu-operator/main.go 2>/dev/null \
   | grep -v _test | sed -E 's/For\(&gryviav1\.//; s/\{\}//' | sort -u | tr '\n' ' ')"
 [[ -n "$kinds" ]] || { echo "FAIL found no For(&gryviav1.X{}) in the gpu-operator" >&2; exit 1; }
