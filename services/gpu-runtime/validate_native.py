@@ -66,6 +66,12 @@ def validate(ordinal=0, mixed=False, int8=False, dnn=False):
             x=alloc(struct.pack("<4f",0,0,0,0)); z=alloc(bytes(16))
             call("softmax",src=x,out=z,rows=2,cols=2,stream=s)
             check("cudnn_softmax",struct.unpack("<4f",read(z,16)),[0.5]*4)
+            x=alloc(struct.pack("<4f",-1,2,-3,4))
+            call("activation",src=x,out=z,count=4,mode="relu",stream=s)
+            check("cudnn_relu",struct.unpack("<4f",read(z,16)),[0,2,0,4])
+            for mode,expected in (("max",4),("average",0.5)):
+                call("pooling",src=x,out=z,shape=[1,1,2,2],window=[2,2],stride=[2,2],mode=mode,stream=s)
+                check("cudnn_pool_"+mode,struct.unpack("<f",read(z,4)),[expected])
         for h in list(e.buffers): call("free",handle=h)
         if call("status")["used_bytes"]!=0: raise RuntimeError("allocation accounting mismatch")
         return results
