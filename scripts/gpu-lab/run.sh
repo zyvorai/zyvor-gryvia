@@ -11,7 +11,10 @@ TIMEOUT="${GPU_LAB_TIMEOUT:-900}"
 [[ "$GPU_COUNT" =~ ^[1-9][0-9]?$ ]] && ((GPU_COUNT <= 64)) || exit 2
 [[ "$TIMEOUT" =~ ^[1-9][0-9]{0,3}$ ]] || exit 2
 [[ "$GPU_RESOURCE" =~ ^nvidia\.com/(gpu|mig-[a-z0-9.-]+)$ ]] || exit 2
-[[ "$GPU_LAB_MODE" == cuda || "$GPU_LAB_MODE" == nccl ]] || exit 2
+[[ "$GPU_LAB_MODE" == cuda || "$GPU_LAB_MODE" == nccl || "$GPU_LAB_MODE" == power ]] || exit 2
+if [[ "$GPU_LAB_MODE" == power ]]; then
+  [[ "$GPU_RESOURCE" == nvidia.com/gpu ]] || exit 2
+fi
 if [[ "$GPU_LAB_MODE" == nccl ]]; then
   ((GPU_COUNT >= 2)) || exit 2
   [[ "$GPU_RESOURCE" == nvidia.com/gpu ]] || exit 2
@@ -32,7 +35,7 @@ python3 - "$name" "$GPU_COUNT" "$GPU_RESOURCE" "$GPU_IMAGE" "$TIMEOUT" "$GPU_LAB
 import json,sys
 name,count,resource,image,timeout,mode=sys.argv[1:]
 count=int(count)
-command=["python","/probe/probe.py","--min-gpus",str(count)] if mode=="cuda" else ["torchrun","--standalone","--nproc-per-node",str(count),"/probe/probe.py"]
+command={"cuda":["python","/probe/probe.py","--min-gpus",str(count)],"nccl":["torchrun","--standalone","--nproc-per-node",str(count),"/probe/probe.py"],"power":["python","/probe/probe.py"]}[mode]
 print(json.dumps({"apiVersion":"batch/v1","kind":"Job","metadata":{"name":name},"spec":{
 "backoffLimit":0,"activeDeadlineSeconds":int(timeout),"template":{"spec":{
 "restartPolicy":"Never","automountServiceAccountToken":False,
