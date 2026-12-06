@@ -68,6 +68,7 @@ func Run(args []string) error {
 	quotaEvery := fs.Duration("quota-refresh-interval", 30*time.Second, "How often GryviaQuotas are reloaded.")
 	syncEvery := fs.Duration("quota-sync-interval", time.Second, "How often this replica's token counts are added to the shared daily counter and the totals read back.")
 	counterNs := fs.String("counter-namespace", os.Getenv("POD_NAMESPACE"), "Namespace of the shared daily token counter ConfigMaps (default $POD_NAMESPACE).")
+	rateReplicas := fs.Int("rate-limit-replicas", 1, "Number of gateway replicas that share each requestsPerMinute and tokensPerMinute limit; every replica enforces an equal part.")
 	maxBody := fs.Int64("max-body-bytes", defaultMaxBody, "Largest accepted request body.")
 	timeout := fs.Duration("upstream-timeout", 10*time.Minute, "Longest upstream request, streaming included.")
 	intentFile := fs.String("intent-policy-file", "", "Optional JSON IntentPolicy path (simple/large model routing and burst URL). See docs/dra-and-intent.md.")
@@ -137,6 +138,7 @@ func Run(args []string) error {
 	meter := NewMeter(reg, instance)
 	meter.currency = *currency
 	quotas := NewQuotas(direct, *counterNs)
+	quotas.SetReplicas(*rateReplicas)
 	if err := quotas.Refresh(ctx); err != nil {
 		log.Error(err, "loading quotas; tokensPerDay is not enforced until a refresh succeeds")
 	}

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -167,6 +168,16 @@ func (g *Gateway) allowed(w http.ResponseWriter, r *http.Request, k Key, model s
 			fmt.Sprintf("quota %s: %d of %d tokens per day used", quota, used, perDay))
 		return false
 	}
+	if rl, limited := g.Quotas.(RateLimiter); limited {
+		if d := rl.Allow(k.Namespace, g.now()); !d.OK {
+			g.Meter.RateLimited(k.Tenant, d.Limit)
+			g.Meter.Request(k.Tenant, model, http.StatusTooManyRequests)
+			w.Header().Set("Retry-After", strconv.FormatInt(int64(d.RetryAfter/time.Second), 10))
+			WriteError(w, http.StatusTooManyRequests, "rate_limit_error",
+				fmt.Sprintf("quota %s: the limit of %d %s per minute is used up", d.Quota, d.PerMinute, d.Limit))
+			return false
+		}
+	}
 	return true
 }
 
@@ -249,6 +260,8 @@ func (g *Gateway) proxy(w http.ResponseWriter, r *http.Request, k Key) {
 		}
 		return g.client().Do(req)
 	}
+	// Latency is measured from here, so time spent waking a scaled-to-zero model is not counted.
+	started := g.now()
 	resp, err := send()
 	if woke {
 		resp, err = g.retryRefused(r.Context(), resp, err, send)
@@ -273,8 +286,9 @@ func (g *Gateway) proxy(w http.ResponseWriter, r *http.Request, k Key) {
 	w.WriteHeader(resp.StatusCode)
 
 	var usage Usage
+	var firstToken time.Time
 	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
-		usage = relaySSE(w, resp.Body)
+		usage = relaySSE(w, resp.Body, func() { firstToken = g.now() })
 	} else {
 		reply, _ := io.ReadAll(io.LimitReader(resp.Body, maxBufferedReply))
 		_, _ = w.Write(reply)
@@ -285,6 +299,13 @@ func (g *Gateway) proxy(w http.ResponseWriter, r *http.Request, k Key) {
 		g.touch(route)
 	}
 	g.Meter.Request(k.Tenant, model, resp.StatusCode)
+	if resp.StatusCode < http.StatusMultipleChoices {
+		var ttft time.Duration
+		if !firstToken.IsZero() {
+			ttft = firstToken.Sub(started)
+		}
+		g.Meter.Latency(k.Tenant, route.Model, now.Sub(started), ttft, usage.CompletionTokens)
+	}
 	g.Meter.Record(k, route, usage.PromptTokens, usage.CompletionTokens, now)
 	if g.Quotas != nil {
 		g.Quotas.Add(k.Namespace, usage.PromptTokens+usage.CompletionTokens, now)
@@ -301,9 +322,36 @@ func usageOf(b []byte) Usage {
 	return *v.Usage
 }
 
+// hasOutput reports whether a stream event carries generated output (text, reasoning or a tool call), as opposed
+// to the opening role-only delta, the usage chunk or [DONE].
+func hasOutput(data []byte) bool {
+	var v struct {
+		Choices []struct {
+			Text  string `json:"text"`
+			Delta struct {
+				Content          string            `json:"content"`
+				Reasoning        string            `json:"reasoning"`
+				ReasoningContent string            `json:"reasoning_content"`
+				ToolCalls        []json.RawMessage `json:"tool_calls"`
+			} `json:"delta"`
+		} `json:"choices"`
+	}
+	if json.Unmarshal(data, &v) != nil {
+		return false
+	}
+	for _, c := range v.Choices {
+		d := c.Delta
+		if c.Text != "" || d.Content != "" || d.Reasoning != "" || d.ReasoningContent != "" || len(d.ToolCalls) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // relaySSE copies a server-sent event stream line by line, flushing after each line, and returns the usage of
-// the last data event that carried one (the final chunk with stream_options.include_usage).
-func relaySSE(w http.ResponseWriter, body io.Reader) Usage {
+// the last data event that carried one (the final chunk with stream_options.include_usage). first is called once,
+// when the first event with generated output has been written.
+func relaySSE(w http.ResponseWriter, body io.Reader, first func()) Usage {
 	flusher, _ := w.(http.Flusher)
 	rd := bufio.NewReaderSize(body, 64<<10)
 	var usage Usage
@@ -317,7 +365,12 @@ func relaySSE(w http.ResponseWriter, body io.Reader) Usage {
 				flusher.Flush()
 			}
 			if data, ok := bytes.CutPrefix(bytes.TrimRight(line, "\r\n"), []byte("data:")); ok {
-				if u := usageOf(bytes.TrimSpace(data)); u.PromptTokens > 0 || u.CompletionTokens > 0 {
+				data = bytes.TrimSpace(data)
+				if first != nil && hasOutput(data) {
+					first()
+					first = nil
+				}
+				if u := usageOf(data); u.PromptTokens > 0 || u.CompletionTokens > 0 {
 					usage = u
 				}
 			}
