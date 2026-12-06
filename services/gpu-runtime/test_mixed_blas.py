@@ -20,8 +20,21 @@ class MixedTest(unittest.TestCase):
             self.assertEqual(self.run_gemm(dtype=dtype),{"shape":[2,2,2],"dtype":"fp32"})
             self.assertEqual(self.e.driver.args[-2],dtype)
     def test_bounds(self):
-        for kw in (dict(dtype="int8"),dict(batch=True),dict(batch=129),dict(out=self.a),dict(m=4096,n=4096,k=4096),dict(batch=5)):
+        for kw in (dict(dtype="fp8"),dict(batch=True),dict(batch=129),dict(out=self.a),dict(m=4096,n=4096,k=4096),dict(batch=5)):
             with self.assertRaises(ValueError): self.run_gemm(**kw)
+    def test_int8(self):
+        self.assertEqual(self.run_gemm(dtype="int8",m=2,n=4,k=4,batch=1),{"shape":[1,2,4],"dtype":"int32"})
+        with self.assertRaises(ValueError): self.run_gemm(dtype="int8")
+    def test_int8_abi(self):
+        b=Blas.__new__(Blas)
+        b.handle=C.c_void_p(1)
+        b.bind=lambda *args:None
+        calls=[]
+        b.call=lambda name,*args:calls.append((name,args))
+        b.gemm_batched(100,200,300,2,4,4,1,"int8")
+        _,args=calls[-1]
+        self.assertEqual((args[8],args[12],args[17],args[21]),(3,3,10,72))
+        self.assertEqual(C.cast(args[6],C.POINTER(C.c_int32)).contents.value,1)
     def test_abi(self):
         b=Blas.__new__(Blas)
         b.handle=C.c_void_p(1)
