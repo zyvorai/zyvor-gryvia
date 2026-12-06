@@ -348,6 +348,14 @@ apiGateway:
   fairshareApply: false
   enabled: true
   image: {name: gryvia-api-gateway, tag: ""}
+  # Show your own name, logo and support link in the web console instead of Gryvia's (only when name is set).
+  # logoUrl: a path on the console's host or a base64 data:image URL up to 64 KiB (the console's CSP loads no
+  # other source). supportUrl: https://... or mailto:.
+  # Offering the platform under your own brand needs those rights in your Order; see LICENSE.
+  branding:
+    name: ""
+    logoUrl: ""
+    supportUrl: ""
   replicas: 2
   # Optional Prometheus URL for cost and metrics history.
   prometheusUrl: ""

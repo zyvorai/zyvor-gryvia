@@ -24,6 +24,7 @@ import {
 import { kubectlCommand, useAuth } from '@/lib/auth'
 import { LoginError, LoginField, LoginShell, type LoginAbout } from '@/components/LoginShell'
 import { ZyvorLockup, ZYVOR_URL } from '@/components/ZyvorMark'
+import { DEFAULT_PRODUCT } from '@/lib/brand'
 
 const SAVE_KEY = 'gryvia-saved-login'
 
@@ -154,6 +155,8 @@ export default function Login() {
   const host = window.location.host || window.location.hostname
   const namespace = authConfig?.instance?.namespace ?? creds.namespace
   const version = authConfig?.instance?.version
+  const branding = authConfig?.branding
+  const product = branding?.name ?? DEFAULT_PRODUCT
   const error = localError || authError || ''
 
   const toPassword = (e: FormEvent) => {
@@ -192,7 +195,10 @@ export default function Login() {
   const instanceDetails = (
     <dl className="login-instance">
       <dt>Project</dt>
-      <dd>Gryvia{version ? ` ${version}` : ''}</dd>
+      <dd>
+        {product}
+        {version ? ` ${version}` : ''}
+      </dd>
       <dt>System</dt>
       <dd>{host}</dd>
       <dt>Deploy</dt>
@@ -214,16 +220,24 @@ export default function Login() {
   return (
     <LoginShell
       brand={
-        <a href={ZYVOR_URL} target="_blank" rel="noopener noreferrer" className="login-brand" aria-label="zyvor.dev">
-          <ZyvorLockup />
-          <span className="login-brand-product">Gryvia</span>
-        </a>
+        branding ? (
+          branding.logoUrl ? (
+            <span className="login-brand">
+              <img className="brand-logo" src={branding.logoUrl} alt="" />
+            </span>
+          ) : null
+        ) : (
+          <a href={ZYVOR_URL} target="_blank" rel="noopener noreferrer" className="login-brand" aria-label="zyvor.dev">
+            <ZyvorLockup />
+            <span className="login-brand-product">{DEFAULT_PRODUCT}</span>
+          </a>
+        )
       }
-      wordmark="Gryvia"
+      wordmark={product}
       instanceMeta={
         <>
           <span className="login-instance-chip" data-kind="product">
-            <strong>Gryvia</strong>
+            <strong>{product}</strong>
           </span>
           <span className="login-instance-chip" title="Host">
             {host}
@@ -239,15 +253,23 @@ export default function Login() {
         </>
       }
       heroTitle={
-        <>
-          GPU is the new CPU.
-          <br />
-          <span className="login-gradient">Gryvia is its scheduler.</span>
-        </>
+        branding ? (
+          <span className="login-gradient">{product}</span>
+        ) : (
+          <>
+            GPU is the new CPU.
+            <br />
+            <span className="login-gradient">Gryvia is its scheduler.</span>
+          </>
+        )
       }
-      heroLede="A Kubernetes-native GPU platform: placement, RDMA/NVLink and storage handled by operators, and the cluster run as a multi-tenant GPU service with models, metering and agents."
-      about={ABOUT}
-      pills={[
+      heroLede={
+        branding
+          ? 'GPU jobs, models, endpoints and usage in one console.'
+          : 'A Kubernetes-native GPU platform: placement, RDMA/NVLink and storage handled by operators, and the cluster run as a multi-tenant GPU service with models, metering and agents.'
+      }
+      about={branding ? undefined : ABOUT}
+      pills={branding ? [] : [
         { label: 'Zyvor', tone: 'orange' },
         { label: 'Kubernetes', tone: 'violet' },
         { label: 'GPUs', tone: 'emerald' },
@@ -268,7 +290,7 @@ export default function Login() {
         </a>
       }
       heroSecondary={
-        <a
+        branding ? undefined : <a
           href="#login-about"
           className="login-cta-secondary"
           onClick={(e) => {
@@ -279,14 +301,14 @@ export default function Login() {
           What it does
         </a>
       }
-      chapterNote={`Gryvia · Kubernetes · ${host}`}
+      chapterNote={`${product} · Kubernetes · ${host}`}
       formHeading={
         step === 'password' ? (
           <>
             Enter the password for <strong>{username.trim()}</strong>
           </>
         ) : (
-          'Sign in to Gryvia'
+          `Sign in to ${product}`
         )
       }
       hint={
@@ -302,10 +324,18 @@ export default function Login() {
       }
       footer={
         <p className="login-footer">
-          © 2026 Zyvor ·{' '}
+          {branding ? 'Powered by Gryvia · ' : ''}© 2026 Zyvor ·{' '}
           <a href={ZYVOR_URL} target="_blank" rel="noopener noreferrer" className="login-zyvor-link">
             zyvor.dev
           </a>
+          {branding?.supportUrl ? (
+            <>
+              {' · '}
+              <a href={branding.supportUrl} target="_blank" rel="noopener noreferrer" className="login-zyvor-link">
+                Support
+              </a>
+            </>
+          ) : null}
         </p>
       }
     >
