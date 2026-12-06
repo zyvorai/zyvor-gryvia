@@ -33,3 +33,11 @@ describe('llm helpers', () => {
     expect(curlExample('', 'chat')).toContain('"model":"chat"')
   })
 })
+
+describe('rate-limit-only quota', () => {
+  it('has no daily percentage and stays ok', () => {
+    const q = { name: 'rl', namespaces: ['tenant-a'], requestsPerMinute: 60, usedToday: 500 }
+    expect(quotaPercent(q)).toBe(0)
+    expect(quotaTone(q)).toBe('ok')
+  })
+})

@@ -46,14 +46,16 @@ export interface LlmUsageGroup {
 export interface LlmQuota {
   name: string
   namespaces: string[]
-  tokensPerDay: number
+  tokensPerDay?: number
+  requestsPerMinute?: number
+  tokensPerMinute?: number
   usedToday: number
 }
 
 export interface LlmUsage {
-  groupBy: 'model' | 'tenant' | 'namespace' | 'day'
+  groupBy: 'model' | 'tenant' | 'namespace' | 'day' | 'provider'
   items: LlmUsageGroup[]
-  total: { inputTokens: number; outputTokens: number; cost: number }
+  total: { inputTokens: number; outputTokens: number; cost: number; overflowCost?: number; providerCost?: number }
   currency: string
   quotas: LlmQuota[]
 }
@@ -75,7 +77,7 @@ export function priceLabel(m: Pick<LlmModel, 'priceInputPer1M' | 'priceOutputPer
 
 /** Share of the daily token quota used, 0–100 (capped). */
 export function quotaPercent(q: LlmQuota): number {
-  if (!q.tokensPerDay) return 0
+  if (!q.tokensPerDay) return 0 // a rate limit only: nothing accumulates per day to show
   return Math.min(100, Math.round((q.usedToday / q.tokensPerDay) * 1000) / 10)
 }
 

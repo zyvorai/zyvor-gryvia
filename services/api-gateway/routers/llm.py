@@ -314,12 +314,16 @@ def build_router(deps: Deps) -> APIRouter:
         out = []
         for q in quotas:
             spec = q.get("spec") or {}
-            per = spec.get("tokensPerDay")
+            per, rpm, tpm = spec.get("tokensPerDay"), spec.get("requestsPerMinute"), spec.get("tokensPerMinute")
             nss = spec.get("namespaces") or []
-            if not per or (allowed is not None and not set(nss) & set(allowed)):
+            if not (per or rpm or tpm) or (allowed is not None and not set(nss) & set(allowed)):
                 continue
-            out.append({"name": (q.get("metadata") or {}).get("name", ""), "namespaces": nss, "tokensPerDay": per,
-                        "usedToday": sum(used_by_ns.get(n, 0) for n in nss)})
+            row = {"name": (q.get("metadata") or {}).get("name", ""), "namespaces": nss,
+                   "usedToday": sum(used_by_ns.get(n, 0) for n in nss)}
+            for key, val in (("tokensPerDay", per), ("requestsPerMinute", rpm), ("tokensPerMinute", tpm)):
+                if val:
+                    row[key] = val
+            out.append(row)
         return out
 
     @router.post("/api/llm/chat")

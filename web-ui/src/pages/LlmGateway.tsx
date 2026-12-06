@@ -10,6 +10,7 @@ import { fieldAria } from '@/lib/forms'
 import { formatMoney, formatNumber, formatRelative } from '@/lib/format'
 import { curlExample, keyNameError, priceLabel, quotaPercent, quotaTone, type CreatedLlmKey, type LlmKey, type LlmModel, type LlmUsage } from '@/lib/llm'
 import type { SortAccessor } from '@/lib/tableState'
+import { useIsAdmin } from '@/lib/useRole'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { useTableState } from '@/hooks/useTableState'
 import DataTable, { type Column } from '@/components/DataTable'
@@ -23,12 +24,15 @@ import { EmptyState, ErrorState, Skeleton } from '@/components/StateViews'
 const MODEL_SORTS: Record<string, SortAccessor<LlmModel>> = { model: (m) => m.model, namespace: (m) => m.namespace }
 const KEY_SORTS: Record<string, SortAccessor<LlmKey>> = { name: (k) => k.name, namespace: (k) => k.namespace }
 const GROUPS: LlmUsage['groupBy'][] = ['model', 'tenant', 'namespace', 'day']
+/** Which overflow provider served the tokens, and what it charged: administrators only (the gateway answers 403 otherwise). */
+const ADMIN_GROUPS: LlmUsage['groupBy'][] = [...GROUPS, 'provider']
 
 export default function LlmGateway() {
   useDocumentTitle('LLM gateway')
   const queryClient = useQueryClient()
   const [creating, setCreating] = useState(false)
   const [revoking, setRevoking] = useState<LlmKey | null>(null)
+  const admin = useIsAdmin()
   const [groupBy, setGroupBy] = useState<LlmUsage['groupBy']>('model')
 
   const models = useQuery({ queryKey: ['llm-models'], queryFn: api.getLlmModels, refetchInterval: 30000 })
@@ -152,7 +156,7 @@ export default function LlmGateway() {
             )}
           </section>
         )}
-        <UsageCard usage={usage.data} error={usage.isError ? usage.error : undefined} groupBy={groupBy} setGroupBy={setGroupBy} />
+        <UsageCard admin={admin} usage={usage.data} error={usage.isError ? usage.error : undefined} groupBy={groupBy} setGroupBy={setGroupBy} />
       </div>
       {revoking && (
         <ConfirmDialog title={`Revoke key ${revoking.name}?`} confirmLabel="Revoke key" busy={revoke.isPending} onCancel={() => setRevoking(null)} onConfirm={() => revoke.mutate(revoking)}>
@@ -164,13 +168,13 @@ export default function LlmGateway() {
   )
 }
 
-function UsageCard({ usage, error, groupBy, setGroupBy }: { usage?: LlmUsage; error?: unknown; groupBy: LlmUsage['groupBy']; setGroupBy: (g: LlmUsage['groupBy']) => void }) {
+function UsageCard({ admin, usage, error, groupBy, setGroupBy }: { admin: boolean; usage?: LlmUsage; error?: unknown; groupBy: LlmUsage['groupBy']; setGroupBy: (g: LlmUsage['groupBy']) => void }) {
   return (
     <section className="card span3">
       <p className="eyebrow">Usage</p>
       <h2 className="card-title">Tokens, last 30 days</h2>
       <div className="toolbar" role="group" aria-label="Group usage by">
-        {GROUPS.map((g) => (
+        {(admin ? ADMIN_GROUPS : GROUPS).map((g) => (
           <button key={g} type="button" className={g === groupBy ? 'primary' : 'btn-secondary'} aria-pressed={g === groupBy} onClick={() => setGroupBy(g)}>
             {g}
           </button>
@@ -186,8 +190,16 @@ function UsageCard({ usage, error, groupBy, setGroupBy }: { usage?: LlmUsage; er
             <div className="stack">
               {usage.quotas.map((q) => (
                 <div key={q.name}>
-                  <strong>{q.name}</strong>: {formatNumber(q.usedToday)} of {formatNumber(q.tokensPerDay)} tokens today
-                  <Progress value={quotaPercent(q)} label={`Daily tokens used by ${q.name}`} tone={quotaTone(q)} />
+                  <strong>{q.name}</strong>
+                  {q.tokensPerDay ? <>: {formatNumber(q.usedToday)} of {formatNumber(q.tokensPerDay)} tokens today</> : null}
+                  {q.tokensPerDay ? <Progress value={quotaPercent(q)} label={`Daily tokens used by ${q.name}`} tone={quotaTone(q)} /> : null}
+                  {(q.requestsPerMinute || q.tokensPerMinute) && (
+                    <div className="row">
+                      {q.requestsPerMinute ? <span className="pill mono">{formatNumber(q.requestsPerMinute)} requests/min</span> : null}
+                      {q.tokensPerMinute ? <span className="pill mono">{formatNumber(q.tokensPerMinute)} tokens/min</span> : null}
+                      <span className="faint">Over the limit a request gets 429 with Retry-After.</span>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -204,6 +216,7 @@ function UsageCard({ usage, error, groupBy, setGroupBy }: { usage?: LlmUsage; er
                     <th scope="col" className="num">Input</th>
                     <th scope="col" className="num">Output</th>
                     <th scope="col" className="num">Cost</th>
+                    {usage.groupBy === 'provider' && <th scope="col" className="num">Provider charge</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -213,6 +226,7 @@ function UsageCard({ usage, error, groupBy, setGroupBy }: { usage?: LlmUsage; er
                       <td className="num">{formatNumber(g.inputTokens)}</td>
                       <td className="num">{formatNumber(g.outputTokens)}</td>
                       <td className="num">{formatMoney(g.cost)}</td>
+                      {usage.groupBy === 'provider' && <td className="num">{g.providerCost === undefined ? '—' : formatMoney(g.providerCost as number)}</td>}
                     </tr>
                   ))}
                   <tr>
@@ -220,6 +234,7 @@ function UsageCard({ usage, error, groupBy, setGroupBy }: { usage?: LlmUsage; er
                     <td className="num">{formatNumber(usage.total.inputTokens)}</td>
                     <td className="num">{formatNumber(usage.total.outputTokens)}</td>
                     <td className="num">{formatMoney(usage.total.cost)}</td>
+                    {usage.groupBy === 'provider' && <td className="num">{usage.total.providerCost === undefined ? '—' : formatMoney(usage.total.providerCost)}</td>}
                   </tr>
                 </tbody>
               </table>
