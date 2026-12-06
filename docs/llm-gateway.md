@@ -22,6 +22,8 @@ It runs as `/manager llm-gateway`, a mode of the ai-operator binary (same image)
 | The gateway on a real cluster against a stand-in OpenAI server: key, model list, a chat completion, a streamed one, the usage record and a 429; with two replicas, the shared counter and a 429 from the replica that served no traffic; the playground route through the dashboard's nginx (a chat, a streamed one with usage, a wrong key as 400, an unknown model as 404, both requests metered, a reply that takes 35 s) and the `/playground` page served | The "LLM gateway" step of `.github/workflows/e2e-ml.yml`; the single-replica steps also passed on a single-node k3s host (2026-10-01) |
 | A real model engine behind the gateway: llama.cpp's server (CPU) with Qwen2.5-0.5B Instruct as a `GryviaInferenceService`, a chat completion with its real usage, a streamed answer with many content chunks and the usage chunk the gateway asks for, and the tokens metered under the model | The "Real model" step of `.github/workflows/e2e-ml.yml`; passed in kind CI on main ([run 36990962579](https://github.com/zyvorai/gryvia/actions/runs/36990962579), 2026-10-02: 22 streamed content chunks plus the usage chunk) |
 
+| Idempotency keys: a repeat returns the stored reply (streamed too) and is billed once, a different body is 422, a duplicate while the first runs is 409, 5xx/429 are not kept, per-namespace scoping, TTL and size bounds | `operators/ai-operator/pkg/llmgateway/idempotency_test.go` (race detector, `httptest` upstreams) |
+
 | Not verified | Why |
 | --- | --- |
 | Overflow against a real external provider, or on a cluster | Unit tests with `httptest` stand-ins only (`overflow_test.go`, `services/api-gateway/tests/test_llm.py`) |
@@ -113,7 +115,7 @@ curl http://<release>-llm-gateway.gryvia-system.svc.cluster.local:8080/v1/chat/c
 | `GET /healthz` | No key needed |
 
 Errors use the OpenAI shape `{"error": {"message", "type", "code"}}`: 401 (missing or unknown key), 404 (unknown model
-or not visible to the key), 413 (body over `--max-body-bytes`, 16 MiB), 429 (tokensPerDay used up), 502 (upstream
+or not visible to the key), 413 (body over `--max-body-bytes`, 16 MiB), 409 and 422 (Idempotency-Key, see below), 429 (tokensPerDay used up), 502 (upstream
 unreachable). The `Authorization` header is not forwarded upstream. For streamed chat and completion requests the
 gateway sets `stream_options.include_usage` so the final chunk carries the token counts.
 
@@ -152,6 +154,7 @@ Prometheus on port 8081 (`/metrics`):
 | `gryvia_llm_requests_total` | `tenant`, `model`, `code` |
 | `gryvia_llm_quota_rejections_total` | `tenant` |
 | `gryvia_llm_rate_limited_total` | `tenant`, `limit` (`requests` or `tokens`) |
+| `gryvia_llm_idempotent_replays_total` | `tenant` |
 
 Every 5 minutes (`--flush-interval`) each replica writes one `GryviaUsageRecord` per tenant, model and hour in the
 key's namespace: `kind: tokens`, `job: llm:<model>`, `gpus: 0`, `start`/`end` the hour, `inputTokens`,
@@ -230,6 +233,35 @@ histogram_quantile(0.95, sum by (le, model) (rate(gryvia_llm_time_to_first_token
 ```
 
 These are measured at the gateway, so they include the network to the model server.
+
+## Idempotency keys
+
+Send `Idempotency-Key: <1 to 255 printable ASCII characters>` on `POST /v1/chat/completions`, `/v1/completions` or
+`/v1/embeddings` to make a retry safe:
+
+```bash
+curl .../v1/chat/completions -H "Authorization: Bearer $KEY" -H "Idempotency-Key: order-1042" \
+  -H "Content-Type: application/json" -d '{"model":"chat","messages":[{"role":"user","content":"Hello"}]}'
+```
+
+| Situation | Result |
+| --- | --- |
+| First request with the key | Runs and is billed as usual; its reply is kept |
+| Same key, same request | The stored status, body and content type are returned with `Idempotent-Replayed: true`. Nothing is sent upstream and nothing is metered, so tokens are billed once. Streamed replies are replayed as the whole event stream |
+| Same key, different request | 422 `invalid_request_error`. "Same" means the same path and the same JSON body (key order and whitespace do not matter) |
+| Same key while the first request is still running | 409 with `Retry-After: 1`; the retry is not run a second time |
+| First request ended with 5xx or 429, or the caller disconnected | Nothing is kept, so a retry runs again |
+| First request's reply was over 4 MiB | 409: it completed but is too large to keep; use a new key to run it again |
+
+- Keys are scoped to the API key's namespace, so two tenants may use the same string.
+- Retention is bounded: replies are kept `--idempotency-ttl` (24 h) and at most `--idempotency-max-entries` (10000)
+  per replica, within 256 MiB in total. When full, the entries closest to expiry go first; running requests are never
+  evicted. `--idempotency-max-entries=0` turns the feature off and the header is ignored.
+- The store is in memory and **per replica**: a retry that a load balancer sends to another replica, or after a restart,
+  runs again. Use a client-side retry that keeps to one replica (session affinity) if that matters, or treat the key
+  as a best-effort guard. A replay is a copy of the earlier reply, so it can carry a different `usage` than a fresh
+  run would.
+- `gryvia_llm_idempotent_replays_total{tenant}` counts replays.
 
 ## Overflow to external providers
 
@@ -316,5 +348,7 @@ proxy timeouts above the cold-start time: the api-gateway playground allows 300 
 | `--overflow-policy-file` | none |
 | `--rate-limit-replicas` | `1` (the chart sets `llmGateway.replicas`) |
 | `--counter-namespace` | `$POD_NAMESPACE` (the chart sets it) |
+| `--idempotency-ttl` | `24h` |
+| `--idempotency-max-entries` | `10000` (`0` disables) |
 | `--max-body-bytes` | 16 MiB |
 | `--upstream-timeout` | `10m` |

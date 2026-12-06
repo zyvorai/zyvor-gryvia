@@ -52,7 +52,7 @@ type Meter struct {
 	rejected *prometheus.CounterVec
 	limited  *prometheus.CounterVec
 
-	overflowed, overflowFailed *prometheus.CounterVec
+	overflowed, overflowFailed, replays *prometheus.CounterVec
 
 	duration, ttft, tpot *prometheus.HistogramVec
 }
@@ -99,7 +99,10 @@ func NewMeter(reg prometheus.Registerer, instance string) *Meter {
 	m.overflowFailed = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "gryvia_llm_overflow_failures_total", Help: "Attempts on an overflow provider that did not return a successful reply",
 	}, []string{"provider"})
-	reg.MustRegister(m.tokens, m.requests, m.rejected, m.limited, m.duration, m.ttft, m.tpot, m.overflowed, m.overflowFailed)
+	m.replays = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "gryvia_llm_idempotent_replays_total", Help: "Requests answered from a stored reply because of a repeated Idempotency-Key (not sent upstream, not billed)",
+	}, []string{"tenant"})
+	reg.MustRegister(m.replays, m.tokens, m.requests, m.rejected, m.limited, m.duration, m.ttft, m.tpot, m.overflowed, m.overflowFailed)
 	return m
 }
 
@@ -125,6 +128,9 @@ func (m *Meter) Latency(tenant, model string, total, ttft time.Duration, outputT
 		m.tpot.WithLabelValues(tenant, model).Observe((total - ttft).Seconds() / float64(outputTokens-1))
 	}
 }
+
+// IdempotentReplay counts a request answered from a stored reply.
+func (m *Meter) IdempotentReplay(tenant string) { m.replays.WithLabelValues(tenant).Inc() }
 
 // OverflowFailed counts an attempt on a provider that did not serve the request.
 func (m *Meter) OverflowFailed(provider string) { m.overflowFailed.WithLabelValues(provider).Inc() }
