@@ -17,7 +17,7 @@ MODULES = ["network", "security", "workspaces", "workspace_proxy", "jobs", "mode
 
 
 def register_routers(app: FastAPI, deps: Deps) -> None:
-    for name in [*MODULES, "intelligence", "intelligence_actions"]:
+    for name in [*MODULES, "intelligence", "intelligence_actions", "gpu_operations"]:
         try:
             mod = importlib.import_module(f"{__name__}.{name}")
         except ModuleNotFoundError as exc:

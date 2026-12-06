@@ -1,0 +1,32 @@
+name: GPU lab CPU regression
+on:
+  pull_request:
+    paths:
+      - 'scripts/gpu-lab/**'
+      - 'services/api-gateway/gpu_operations_planner.py'
+      - 'services/api-gateway/test_gpu_operations_planner.py'
+      - '.github/workflows/gpu-lab-regression.yml'
+      - '.github/workflows/physical-gpu-lab.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check shell and Python syntax
+        run: |
+          for script in scripts/gpu-lab/*.sh; do bash -n "$script"; done
+          python -m compileall -q scripts/gpu-lab
+      - name: Mock Kubernetes regression
+        run: python scripts/gpu-lab/test_lab.py
+      - name: GPU operations planner unit tests
+        working-directory: services/api-gateway
+        run: python -m unittest -v test_gpu_operations_planner

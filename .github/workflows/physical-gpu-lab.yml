@@ -1,0 +1,60 @@
+name: Physical GPU lab
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Physical test to run
+        type: choice
+        options: [cuda, nccl, power, dra, transfer, diagnostics]
+        default: cuda
+      dra_class:
+        description: Existing NVIDIA DRA DeviceClass (required in dra mode)
+        default: gpu.nvidia.com
+        type: string
+      resource:
+        description: NVIDIA extended resource (GPU or existing MIG profile)
+        default: nvidia.com/gpu
+        type: string
+      context:
+        description: Dedicated Kubernetes test context configured on runner
+        required: true
+        type: string
+      namespace:
+        description: Existing dedicated test namespace
+        required: true
+        type: string
+      gpu_count:
+        description: Number of allocated GPUs
+        default: '1'
+        type: string
+permissions:
+  contents: read
+jobs:
+  cuda:
+    runs-on: [self-hosted, linux, gryvia-gpu-lab]
+    timeout-minutes: 25
+    env:
+      GPU_LAB_CONTEXT: ${{ inputs.context }}
+      GPU_LAB_NAMESPACE: ${{ inputs.namespace }}
+      GPU_LAB_MODE: ${{ inputs.mode }}
+      GPU_RESOURCE: ${{ inputs.resource }}
+      GPU_DRA_CLASS: ${{ inputs.dra_class }}
+      GPU_COUNT: ${{ inputs.gpu_count }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Physical accelerator probe
+        run: |
+          if [[ "$GPU_LAB_MODE" == dra ]]; then
+            [[ "$GPU_COUNT" == 1 ]] || { echo 'DRA probe requires one GPU'; exit 2; }
+            bash scripts/gpu-lab/dra.sh
+          else
+            bash scripts/gpu-lab/run.sh
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gpu-lab-evidence
+          path: gpu-lab-results/
+          retention-days: 14
