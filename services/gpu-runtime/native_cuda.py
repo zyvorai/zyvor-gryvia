@@ -125,6 +125,16 @@ class Driver:
             self.synchronize()
         else:
             self.stream_sync(stream)
+    def gemm_batched(self,a,b,out,m,n,k,batch,dtype,stream=None):
+        from native_blas import Blas
+        self.current()
+        if self.blas is None:
+            self.blas=Blas()
+        self.blas.gemm_batched(a,b,out,m,n,k,batch,dtype,stream)
+        if stream is None:
+            self.synchronize()
+        else:
+            self.stream_sync(stream)
     def stream_create(self):
         self.current()
         stream=C.c_void_p()
@@ -250,6 +260,22 @@ class NativeEngine:
             if op=="synchronize":
                 self.driver.synchronize()
                 return {"synchronized":True}
+            if op=="gemm_batched":
+                m,n,k,batch=(r[x] for x in ("m","n","k","batch"))
+                dtype=r["dtype"]
+                if not isinstance(dtype,str) or dtype not in ("fp32","fp16","bf16"):
+                    raise ValueError("unsupported input dtype")
+                if any(type(x) is not int or not 1<=x<=4096 for x in (m,n,k)) or type(batch) is not int or not 1<=batch<=128 or m*n*k*batch>134217728:
+                    raise ValueError("batched operation too large")
+                a,an=self.buffers[r["a"]]
+                b,bn=self.buffers[r["b"]]
+                out,on=self.buffers[r["out"]]
+                width=4 if dtype=="fp32" else 2
+                if out in (a,b) or an<batch*m*k*width or bn<batch*k*n*width or on<batch*m*n*4:
+                    raise ValueError("invalid batch buffers")
+                stream=self.streams[r["stream"]] if "stream" in r else None
+                self.driver.gemm_batched(a,b,out,m,n,k,batch,dtype,stream)
+                return {"shape":[batch,m,n],"dtype":"fp32"}
             if op=="matmul":
                 m,n,k=(r[x] for x in ("m","n","k"))
                 if any(type(x) is not int or not 1<=x<=4096 for x in (m,n,k)) or m*n*k>134217728:
