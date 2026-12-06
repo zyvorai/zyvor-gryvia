@@ -7,8 +7,8 @@ import time
 from native_cuda import Driver
 from native_nccl import Nccl,plan
 
-def rank_worker(rank,world,uid,count):
-    driver=Driver(rank)
+def rank_worker(rank,world,uid,count,device=None):
+    driver=Driver(rank if device is None else device)
     nccl=Nccl()
     driver.current()
     stream=driver.stream_create()
