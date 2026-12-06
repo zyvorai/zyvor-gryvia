@@ -29,6 +29,11 @@ class Driver:
         self.bind("cuEventRecord",[C.c_void_p,C.c_void_p])
         self.bind("cuEventSynchronize",[C.c_void_p])
         self.bind("cuEventElapsedTime",[C.POINTER(C.c_float),C.c_void_p,C.c_void_p])
+        self.bind("cuMemHostAlloc",[C.POINTER(C.c_void_p),C.c_size_t,C.c_uint])
+        self.bind("cuMemFreeHost",[C.c_void_p])
+        self.bind("cuMemcpyHtoDAsync_v2",[C.c_uint64,C.c_void_p,C.c_size_t,C.c_void_p])
+        self.bind("cuMemcpyDtoHAsync_v2",[C.c_void_p,C.c_uint64,C.c_size_t,C.c_void_p])
+        self.bind("cuEventQuery",[C.c_void_p])
         self.module=None
         self.blas=None
         self.call("cuInit",0)
@@ -68,6 +73,32 @@ class Driver:
         buf=C.create_string_buffer(size)
         self.call("cuMemcpyDtoH_v2",buf,ptr,size)
         return buf.raw
+    def host_alloc(self,size):
+        self.current()
+        host=C.c_void_p()
+        self.call("cuMemHostAlloc",C.byref(host),size,0)
+        return host
+    def host_free(self,host):
+        self.current()
+        self.call("cuMemFreeHost",host)
+    def host_write(self,host,data):
+        C.memmove(host,data,len(data))
+    def host_read(self,host,size):
+        return C.string_at(host,size)
+    def copy_async(self,ptr,host,size,stream,upload):
+        self.current()
+        if upload:
+            self.call("cuMemcpyHtoDAsync_v2",ptr,host,size,stream)
+        else:
+            self.call("cuMemcpyDtoHAsync_v2",host,ptr,size,stream)
+    def event_ready(self,event):
+        self.current()
+        code=self.lib.cuEventQuery(event)
+        if code==600:
+            return False
+        if code:
+            raise RuntimeError(f"cuEventQuery failed: CUDA error {code}")
+        return True
     def add(self,a,b,out,n,stream=None):
         from kernels import VECTOR_ADD
         self.current()
@@ -147,13 +178,23 @@ class NativeEngine:
         self.streams={}
         self.events={}
         self.recorded=set()
+        from transfers import Transfers
+        self.transfers=Transfers(driver,self.buffers,self.streams)
         self.lock=threading.RLock()
         self.closed=False
     def execute(self,r):
         with self.lock:
             if self.closed: raise RuntimeError("engine closed")
             op=r["op"]
-            if op=="status": return {"backend":"cuda-driver","used_bytes":self.used,"limit_bytes":self.limit}
+            if op=="status":
+                return {"backend":"cuda-driver","used_bytes":self.used,"limit_bytes":self.limit,
+                        "pending_transfers":len(self.transfers.pending),"pinned_bytes":self.transfers.used}
+            if op in ("upload_async","download_async","transfer_poll","transfer_wait"):
+                return self.transfers.execute(r)
+            # Conservative fence: while DMA is pending, prohibit operations that
+            # could mutate/free its source, destination or stream.
+            if self.transfers.pending and op not in ("stream_create","event_create"):
+                raise ValueError("collect pending transfers first")
             if op=="stream_create":
                 if len(self.streams)>=64: raise ValueError("stream limit")
                 handle=uuid.uuid4().hex
@@ -255,6 +296,7 @@ class NativeEngine:
     def close(self):
         with self.lock:
             if not self.closed:
+                self.transfers.close()
                 self.driver.close()
                 self.closed=True
                 self.buffers.clear()
