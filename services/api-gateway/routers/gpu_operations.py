@@ -2,7 +2,7 @@
 import json
 from fastapi import APIRouter, Depends, HTTPException, Request
 import gpu_operations_planner as planner
-from .common import Deps, require_admin
+from .common import Deps, require_admin, run, http_error
 
 OPERATIONS = {
     "inventory": (planner.inventory, {"nodes"}, set()),
@@ -22,6 +22,25 @@ def build_router(deps: Deps):
     @router.get("/capabilities")
     async def capabilities():
         return {"mode":"advisory", "source":"caller-supplied", "operations":sorted(OPERATIONS)}
+
+    @router.get("/live-inventory")
+    async def live_inventory():
+        nodes = []
+        cursor = None
+        try:
+            for _ in range(32):
+                page = await run(deps.k8s_core.list_node, limit=250, _continue=cursor, _request_timeout=10)
+                for node in page.items:
+                    nodes.append({"metadata":{"name":node.metadata.name},
+                                  "status":{"allocatable":node.status.allocatable or {}}})
+                cursor = page.metadata._continue
+                if not cursor:
+                    return {"mode":"observed","source":"kubernetes","result":planner.inventory(nodes)}
+            raise HTTPException(503,"Inventory exceeds pagination limit")
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise http_error(exc,"read accelerator inventory") from exc
 
     @router.post("/{operation}")
     async def analyze(operation: str, request: Request):
