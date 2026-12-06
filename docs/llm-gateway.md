@@ -25,10 +25,12 @@ It runs as `/manager llm-gateway`, a mode of the ai-operator binary (same image)
 | Idempotency keys: a repeat returns the stored reply (streamed too) and is billed once, a different body is 422, a duplicate while the first runs is 409, 5xx/429 are not kept, per-namespace scoping, TTL and size bounds | `operators/ai-operator/pkg/llmgateway/idempotency_test.go` (race detector, `httptest` upstreams) |
 | Latency targets: sliding-window quantiles, a slow local model overflowing to a provider within the residency rules, fast models and thin data staying local, faster providers first and slow ones skipped, fallback to local, steering between shared replicas, tracker fed by real request timing | `operators/ai-operator/pkg/llmgateway/latency_test.go` (race detector, `httptest` stand-ins that delay their first token) |
 
+| Rate limits, overflow and residency on a real k3s cluster (Kubeza v1.0.0, December 2026, no GPU) with a stand-in local model that answers 200, 429 or 503 and a stand-in provider: 5 requests a minute gives 200 x5 then 429 with `Retry-After`, an OpenAI `rate_limit_error` body and `gryvia_llm_rate_limited_total{limit="requests"}`; the limit lifts when the `GryviaQuota` is deleted; a local 429 overflows as `saturated` and a 503 as `unavailable`, with `X-Gryvia-Overflow`, the provider name absent from the response and present in the usage record; a model outside every allow rule is not sent out; `gryvia_llm_overflow_requests_total`, the duration histogram and token counters appear | Manual run with `GryviaInferenceService` stand-ins; not part of CI |
+
 | Not verified | Why |
 | --- | --- |
-| Overflow against a real external provider, or on a cluster | Unit tests with `httptest` stand-ins only (`overflow_test.go`, `services/api-gateway/tests/test_llm.py`) |
-| Rate limits and latency histograms on a cluster or against a real model server | Unit tests with `httptest` upstreams and a fake client only (`ratelimit_test.go`) |
+| Overflow against a real external provider | Only stand-ins (unit tests and the cluster run above); no real provider was called |
+| Rate limits against a real model server, and latency targets on a cluster | Rate limits ran on a cluster against a stand-in only; latency targets are covered by unit tests (`ratelimit_test.go`, `latency_test.go`) |
 | vLLM itself behind the gateway | No GPU in CI. A real engine was run instead: llama.cpp's OpenAI-compatible server on CPU (see the verified row above) |
 | The counter under high request rates | One ConfigMap update per replica per second; not load-tested |
 

@@ -71,7 +71,12 @@ spec:
   enforced, otherwise `max`.
 - Budget admission forecasts still assume whole GPUs, an upper bound.
 
-Tested with Go, gateway and web-ui unit tests against fake clients; not run on GPUs.
+Tested with Go, gateway and web-ui unit tests against fake clients; not run on GPUs. The bases were also checked on a
+real k3s cluster with no GPU, from usage records the quota-operator produced for jobs whose status was patched to
+`Succeeded`: with 80 GiB cards at $10 an hour, a 0.25 share asking for 40 GiB billed 0.25 / 0.5 / 0.5 GPU under
+`share` / `vram` / `max` ($10 / $20 / $20 for 4 hours) and a 0.5 share asking for 20 GiB billed 0.5 / 0.25 / 0.5
+($20 / $10 / $20); the invoice estimate summed the lines per basis and the records carried `effectiveGpus`, `vramGiB`
+and `billingBasis`.
 
 Or `gryvia catalog`, the dashboard **Catalog** page (admin can add and edit), or `POST /api/skus`. With no SKUs at
 all, Gryvia prices jobs from a built-in default table so a fresh install still shows costs.
