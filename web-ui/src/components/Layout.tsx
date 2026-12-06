@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/lib/auth'
-import ZyvorMark from '@/components/ZyvorMark'
+import GryviaMark from '@/components/GryviaMark'
 import { DEFAULT_PRODUCT } from '@/lib/brand'
 import { navFor } from '@/lib/roles'
 import { useIsAdmin } from '@/lib/useRole'
@@ -101,7 +101,7 @@ export default function Layout({ children }: LayoutProps) {
             {branding ? (
               branding.logoUrl ? <img className="brand-logo" src={branding.logoUrl} alt="" /> : null
             ) : (
-              <ZyvorMark className="brand-mark" />
+              <GryviaMark className="brand-mark" />
             )}
             <span className="brand-word">{branding?.name ?? DEFAULT_PRODUCT}</span>
           </Link>
