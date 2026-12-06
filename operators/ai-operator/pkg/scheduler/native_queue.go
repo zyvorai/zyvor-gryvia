@@ -247,12 +247,6 @@ func (e *NativeQueueEngine) PlanAdmission(w NativeWorkload, allocs []NativeAlloc
 		if !a.Preemptible || a.Priority >= w.Priority || a.GPU <= 0 {
 			continue
 		}
-		pp := e.Policies[a.Queue]
-		// Preserve another queue's guarantee unless the incoming workload is itself
-		// trying to reach its guarantee. This prevents aggressive cross-team eviction.
-		if used[a.Queue]-a.GPU < pp.GuaranteeGPU && used[w.Queue] >= p.GuaranteeGPU {
-			continue
-		}
 		candidates = append(candidates, PreemptionVictim{
 			WorkloadID: a.WorkloadID, Queue: a.Queue, Priority: a.Priority, GPU: a.GPU,
 		})
@@ -265,10 +259,20 @@ func (e *NativeQueueEngine) PlanAdmission(w NativeWorkload, allocs []NativeAlloc
 		return dominantShare(pi, used[candidates[i].Queue]) > dominantShare(pj, used[candidates[j].Queue])
 	})
 
+	// Preserve another queue's guarantee unless the incoming workload stays within its own.
+	// This prevents aggressive cross-team eviction. What earlier victims already took counts,
+	// so several small allocations cannot add up to cutting into a guarantee.
+	withinOwnGuarantee := used[w.Queue]+minNeed <= p.GuaranteeGPU
 	reclaim := int64(0)
+	taken := map[string]int64{}
 	var victims []PreemptionVictim
 	for _, v := range candidates {
+		if v.Queue != w.Queue && !withinOwnGuarantee &&
+			used[v.Queue]-taken[v.Queue]-v.GPU < e.Policies[v.Queue].GuaranteeGPU {
+			continue
+		}
 		victims = append(victims, v)
+		taken[v.Queue] += v.GPU
 		reclaim += v.GPU
 		if freeGPU+reclaim >= minNeed {
 			break

@@ -67,7 +67,8 @@ func NativeWorkloadFromAIJob(job *gryviav1.GryviaAIJob) (scheduler.NativeWorkloa
 }
 
 // NativeAllocationFromAIJob converts active Gryvia jobs into scheduler accounting.
-// Allocated GPUs prefer status when available and otherwise use the declared shape.
+// A job holds the shape it was admitted with. status.gpusAllocated is not used: it counts whole
+// GPUs (a half-GPU share would count as one) and objects written earlier hold the per-pod number.
 func NativeAllocationFromAIJob(job *gryviav1.GryviaAIJob) (scheduler.NativeAllocation, bool, error) {
 	switch job.Status.Phase {
 	case "Scheduling", "Running":
@@ -82,12 +83,8 @@ func NativeAllocationFromAIJob(job *gryviav1.GryviaAIJob) (scheduler.NativeAlloc
 	if err != nil {
 		return scheduler.NativeAllocation{}, false, err
 	}
-	gpu := int64(job.Status.GpusAllocated) * scheduler.MilliGPU
-	if gpu == 0 {
-		gpu = int64(w.Replicas) * w.GPUPerPod
-	}
 	return scheduler.NativeAllocation{
-		WorkloadID: w.ID, Queue: w.Queue, Priority: w.Priority, GPU: gpu, Preemptible: w.Preemptible,
+		WorkloadID: w.ID, Queue: w.Queue, Priority: w.Priority, GPU: int64(w.Replicas) * w.GPUPerPod, Preemptible: w.Preemptible,
 	}, true, nil
 }
 

@@ -1,0 +1,76 @@
+name: Janus replay
+
+# Builds the Janus simulator (https://github.com/zyvorai/janus) and replays exported Gryvia bundles in it; those tests
+# are skipped everywhere else. The comparison step runs Janus' cluster configs through both Janus' fifo and the
+# operator's real node selection (placement-sim) and prints the two; it reports, it does not gate on numbers.
+
+on:
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'scripts/export-janus-bundle.py'
+      - 'scripts/tests/test_export_janus_bundle.py'
+      - 'operators/ai-operator/pkg/scheduler/**'
+      - 'operators/ai-operator/pkg/placementsim/**'
+      - 'operators/ai-operator/cmd/placement-sim/**'
+      - '.github/workflows/janus-replay.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  JANUS_REF: 0d5471cec3605e531927369fa8dc0627b417fbe0
+
+jobs:
+  janus:
+    name: Exported bundles replay in Janus
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: gryvia
+      - uses: actions/checkout@v7
+        with:
+          repository: zyvorai/janus
+          ref: ${{ env.JANUS_REF }}
+          path: janus
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: janus
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27'
+          cache-dependency-path: gryvia/operators/ai-operator/go.sum
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - name: Build Janus
+        working-directory: janus
+        run: cargo build --release --locked -p zyvor-janus-cli
+      - name: Exporter tests, including the replays
+        working-directory: gryvia
+        env:
+          JANUS_BIN: ${{ github.workspace }}/janus/target/release/zyvor-janus
+          JANUS_REPO: ${{ github.workspace }}/janus
+        run: |
+          pip install pytest
+          python -m pytest -v scripts/tests/test_export_janus_bundle.py
+      - name: Janus fifo next to Gryvia's node selection (informational)
+        run: |
+          (cd gryvia/operators/ai-operator && go build -o "$RUNNER_TEMP/placement-sim" ./cmd/placement-sim)
+          cd janus
+          for cfg in configs/clusters/*.yaml; do
+            echo "::group::$cfg"
+            echo "--- janus fifo"
+            ./target/release/zyvor-janus run --config "$cfg" --scheduler fifo 2>&1 | tail -20 || true
+            echo "--- gryvia placement-sim"
+            "$RUNNER_TEMP/placement-sim" -config "$cfg" 2>&1 || true
+            echo "::endgroup::"
+          done

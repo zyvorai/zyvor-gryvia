@@ -7,7 +7,18 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
+// Billing bases of a SKU: what a fractional request is billed for.
+const (
+	// BillingBasisShare bills the compute share (gryvia.io/gpu-share or the MIG profile). The default.
+	BillingBasisShare = "share"
+	// BillingBasisVRAM bills the fraction of the card's memory the job asks for.
+	BillingBasisVRAM = "vram"
+	// BillingBasisMax bills whichever of the compute share and the memory fraction is larger.
+	BillingBasisMax = "max"
+)
+
 // GryviaGpuSkuSpec defines one entry of the provider's GPU price catalog.
+// +kubebuilder:validation:XValidation:rule="!has(self.billingBasis) || self.billingBasis == 'share' || has(self.memoryGiB)",message="billingBasis vram or max needs memoryGiB"
 type GryviaGpuSkuSpec struct {
 	// GpuType is the GPU model this SKU prices (matches GryviaAIJob spec.gpuType), e.g. H100
 	// +kubebuilder:validation:MinLength=1
@@ -30,6 +41,19 @@ type GryviaGpuSkuSpec struct {
 	// +kubebuilder:validation:Minimum=0
 	// +kubebuilder:validation:Maximum=100
 	SpotDiscount int32 `json:"spotDiscount,omitempty"`
+
+	// MemoryGiB is the memory (VRAM) of one GPU of this SKU. When set, usage records also report VRAM GiB-hours;
+	// the price of one VRAM GiB-hour is then hourlyRate / memoryGiB.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=4096
+	MemoryGiB int32 `json:"memoryGiB,omitempty"`
+
+	// BillingBasis is what a job that asks for part of a GPU is billed for: share (the compute share, default),
+	// vram (the memory fraction: gryvia.io/gpu-memory in MiB, else the share or MIG slice) or max (the larger of
+	// the two). Use vram only where the sharing backend enforces memory limits: a request is billed as declared.
+	// vram and max need memoryGiB.
+	// +kubebuilder:validation:Enum=share;vram;max
+	BillingBasis string `json:"billingBasis,omitempty"`
 
 	// Description is shown in the catalog
 	Description string `json:"description,omitempty"`

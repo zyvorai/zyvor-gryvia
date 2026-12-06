@@ -1,0 +1,15 @@
+# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
+# Spatial sharing through NVIDIA MPS. Needs gpuOperator.gpuSharing and gpuOperator.devicePluginConfig; not run on
+# a GPU node (see website/docs/guides/NVIDIA_ONE_CLICK.md).
+apiVersion: gryvia.io/v1alpha1
+kind: GryviaGPUSharingPolicy
+metadata:
+  name: a100-mps
+spec:
+  nodeSelector:
+    gryvia.io/gpu-type: A100
+  strategy: spatial
+  spatial:
+    enabled: true
+    replicasPerGPU: 4   # 4 pods at once, each limited to a quarter of memory and compute

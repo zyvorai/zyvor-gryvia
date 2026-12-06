@@ -102,6 +102,14 @@ spec:
               priority:
                 description: Priority for this team (1-100, higher is more important)
                 type: integer
+              requestsPerMinute:
+                description: |-
+                  RequestsPerMinute caps the LLM gateway requests made with keys of the listed namespaces (a token bucket:
+                  bursts of up to one minute's worth). Further requests get HTTP 429 with Retry-After. Enforced by the LLM
+                  gateway, each replica holding an equal part of the limit.
+                format: int64
+                minimum: 1
+                type: integer
               team:
                 description: Team is the name of the team this quota applies to
                 type: string
@@ -109,6 +117,14 @@ spec:
                 description: |-
                   TokensPerDay caps the LLM gateway tokens (input plus output) requested with keys of the listed namespaces
                   per UTC day; further requests get HTTP 429. Enforced by the LLM gateway, not by this operator.
+                format: int64
+                minimum: 1
+                type: integer
+              tokensPerMinute:
+                description: |-
+                  TokensPerMinute caps the LLM gateway tokens (input plus output) per minute for the listed namespaces. Tokens
+                  are charged when a reply ends, so requests in flight can overshoot; the following requests then wait. Enforced
+                  by the LLM gateway, each replica holding an equal part of the limit.
                 format: int64
                 minimum: 1
                 type: integer
