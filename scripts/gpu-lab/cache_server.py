@@ -7,8 +7,9 @@ import re
 import ssl
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from cache_store import CacheStore
+from cache_sqlite import SQLiteCache
 
-def handler(store, credentials):
+def handler(store, credentials, metrics_token=None):
     class Handler(BaseHTTPRequestHandler):
         def setup(self):
             super().setup()
@@ -22,14 +23,20 @@ def handler(store, credentials):
             for tenant,secret in credentials.items():
                 if hmac.compare_digest(token,secret.encode()):return tenant
             return None
-        def reply(self,status,data=b""):
+        def reply(self,status,data=b"",content_type="application/octet-stream"):
             self.send_response(status)
             self.send_header("Content-Length",str(len(data)))
-            self.send_header("Content-Type","application/octet-stream")
+            self.send_header("Content-Type",content_type)
             self.send_header("Cache-Control","no-store")
             self.end_headers()
             if data:self.wfile.write(data)
         def do_GET(self):
+            if self.path=="/metrics":
+                auth=self.headers.get("Authorization","").encode()
+                if not metrics_token or not hmac.compare_digest(auth,("Bearer "+metrics_token).encode()):
+                    return self.reply(401)
+                if not hasattr(store,"metrics"):return self.reply(404)
+                return self.reply(200,store.metrics().encode(),"text/plain; version=0.0.4")
             tenant=self.tenant()
             if tenant is None:return self.reply(401)
             match=re.fullmatch(r"/cache/([0-9a-f]{64})",self.path)
@@ -59,11 +66,18 @@ def main():
     p.add_argument("--cert",required=True)
     p.add_argument("--key",required=True)
     p.add_argument("--credentials",required=True)
+    p.add_argument("--database")
+    p.add_argument("--metrics-token-file")
     a=p.parse_args()
     with open(a.credentials) as f:credentials=json.load(f)
     if not isinstance(credentials,dict) or not credentials or any(not isinstance(k,str) or not k or len(k)>256 or not isinstance(v,str) or len(v)<32 for k,v in credentials.items()) or len(set(credentials.values()))!=len(credentials):
         p.error("unique tenant tokens of at least 32 characters required")
-    store=CacheStore(256*1024*1024,64*1024*1024)
+    metrics_token=None
+    if a.metrics_token_file:
+        with open(a.metrics_token_file) as f:metrics_token=f.read().strip()
+        if len(metrics_token)<32 or metrics_token in credentials.values():
+            p.error("metrics token must be separate and at least 32 characters")
+    store=SQLiteCache(a.database,256*1024*1024,64*1024*1024) if a.database else CacheStore(256*1024*1024,64*1024*1024)
     ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version=ssl.TLSVersion.TLSv1_2
     ctx.load_cert_chain(a.cert,a.key)
@@ -75,7 +89,10 @@ def main():
             except BaseException:
                 sock.close()
                 raise
-    with Server((a.bind,a.port),handler(store,credentials)) as server:
-        server.serve_forever()
+    try:
+        with Server((a.bind,a.port),handler(store,credentials,metrics_token)) as server:
+            server.serve_forever()
+    finally:
+        if isinstance(store,SQLiteCache):store.close()
 
 if __name__=="__main__":main()
