@@ -39,6 +39,8 @@ jobs:
         with:
           python-version: '3.14'
       - run: pip install --index-url https://download.pytorch.org/whl/cpu torch==2.9.1
+      # torch.distributed.checkpoint's object gather needs numpy, which the CPU wheel does not pull in.
+      - run: pip install numpy==2.3.3
       - name: Save at world size 4, load at 2 and 3 (DDP and FSDP2)
         run: python3 examples/training/test_dcp_checkpoint.py -v
       - name: elastic_train.py under torchrun, resumed at a smaller world size
