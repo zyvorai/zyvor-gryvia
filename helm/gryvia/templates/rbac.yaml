@@ -506,6 +506,10 @@ rules:
       - list
       - watch
       - create
+  # Mark pods on a lost node Failed so the Job replaces them.
+  - apiGroups: [""]
+    resources: ["pods/status"]
+    verbs: ["update"]
   {{- end }}
 
   {{- if .Values.aiOperator.fabricAwareScheduling }}

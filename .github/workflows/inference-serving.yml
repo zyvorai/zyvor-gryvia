@@ -92,7 +92,7 @@ jobs:
         with:
           python-version: '3.14'
       - name: Install pinned CPU PyTorch
-        run: pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cpu
+        run: pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu
       - name: Checkpoint integrity and model/optimizer round-trip
         working-directory: examples/training
         run: python -m unittest -v test_checkpoint_store test_checkpoint_worker

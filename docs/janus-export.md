@@ -24,7 +24,8 @@ becomes a quota for tenants no `GryviaQuota` covers. A `GryviaAIJob` is translat
 |---|---|
 | `spec.gpus` (GPUs **per pod**) with `distributed.enabled` | `distributed: {nodes, gpusPerNode: gpus}` (Janus multiplies) |
 | `spec.gpus`, not distributed | `gpus` |
-| `spec.migProfile` + `gpus` | `mig: {profile, count: gpus}` |
+| `spec.distributed.gpusPerNode`, when set | GPUs per pod of a distributed job; it wins over `spec.gpus` (which some manifests set to the total) |
+| `spec.migProfile` | `mig: {profile, count: GPUs per pod x pods}` |
 | `distributed.enabled` with `nodes > 1` | gang annotations `zynera.ai/gang-schedule`, `zynera.ai/gang-size` |
 | `spec.priority`, `spec.network`, `spec.type` | same |
 | `spec.model`, `spec.gpuType` | must have a calibrated profile in Janus' profiles dir |

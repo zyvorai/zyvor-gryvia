@@ -13,6 +13,18 @@ NS="${E2E_NS:-gryvia-system}"
 API="${E2E_API:-https://localhost:8443}"
 KEY="${E2E_KEY:-Admin@321}"
 
+kind_load_pulled() { # kind_load_pulled IMAGE: pull a public image and load this node's platform of it into kind
+  # Docker's containerd image store keeps a pulled multi-platform image's whole index, and `kind load docker-image`
+  # imports all platforms, so it fails with "content digest ... not found" on the ones that were never pulled.
+  local img="$1" tar rc=0
+  tar="$(mktemp)"
+  docker pull -q "$img" &&
+    docker save --platform "linux/$(docker version -f '{{.Server.Arch}}')" -o "$tar" "$img" &&
+    kind load image-archive --name "$KIND_CLUSTER" "$tar" || rc=$?
+  rm -f "$tar"
+  return "$rc"
+}
+
 api() { # api PATH [curl args...]: authenticated gateway call, fails on HTTP errors
   local path="$1"; shift
   curl -sfk -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' "$@" "$API$path"

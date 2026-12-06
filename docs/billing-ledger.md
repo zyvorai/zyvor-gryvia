@@ -27,7 +27,8 @@ The chart refuses to render `billing.ledger.enabled` without the webhooks.
 | `GryviaLedgerEntry` (cluster-scoped) | quota-operator `--billing-ledger` | One entry per sealed usage record, named `le-<record UID>`, chained per tenant |
 | `GryviaInvoice` (cluster-scoped) | API gateway | `Draft` → `Finalized` → `Paid` or `Void`; lines frozen at finalization |
 | Admission rules | quota-operator webhook | Ledger entries: no spec update, no delete. Invoices: only the transitions below; only a `Draft` can be deleted. Usage records: a sealed record cannot be deleted |
-| `POST /api/invoices/{tenant}/{YYYY-MM}/finalize` | gateway, admin | Build lines from the ledger and freeze them |
+| `POST /api/invoices/{tenant}/{YYYY-MM}/finalize` | gateway, admin | Build lines from the ledger and freeze them (plus a [commitment shortfall](#monthly-commitments)) |
+| `PUT`, `DELETE /api/tenants/{tenant}/commitment` | gateway, admin | Set or remove a tenant's monthly commitment |
 | `POST /api/invoices/{tenant}/{YYYY-MM}/void` | gateway, admin | Body `{"reason": "..."}` (3 to 500 characters) |
 | `GET /api/ledger/{tenant}/verify` | gateway, admin or own tenant | Recompute the tenant's hash chain |
 | `POST /api/invoices/{tenant}/{YYYY-MM}/stripe` | gateway, admin, Stripe only | Send a finalized invoice to Stripe (test mode) |
@@ -112,3 +113,27 @@ acknowledged and ignored. Point the Stripe test-mode webhook endpoint at `https:
 - Not done: no run against the real Stripe test API, no tax, no credit notes, no PDF. Ledger entries are not exported to
   external WORM storage; anyone who can write etcd directly can still rewrite history, which `verify` would detect but
   not prevent.
+
+## Monthly commitments
+
+A tenant can commit to a minimum monthly spend; usage above it is billed at the normal rates.
+
+```
+PUT /api/tenants/acme/commitment
+{"monthlyMinimum": 5000, "currency": "USD", "startPeriod": "2027-01", "endPeriod": "2027-12"}
+```
+
+It is stored as `GryviaTenant` `spec.billing.commitment` (`endPeriod` is optional).
+
+- In a covered month whose GPU and token usage is below the minimum, the invoice gets the line
+  `commitment-shortfall` for the difference. Network egress lines are separate and do not count towards it.
+- Estimates for the current and past covered months include it, also for a tenant with no usage. In the current
+  month it shows what would be owed if nothing more ran.
+- Finalizing a covered month is possible only after the month has ended. The invoice stores `spec.commitment`
+  (minimum, usage, shortfall) and the line; later changes to the tenant do not alter it. A usage currency other than
+  the commitment's blocks finalizing (estimates say `notApplied`).
+- Only the current commitment is stored. Replacing or removing it changes the estimates of past months that were not
+  finalized, so finalize closed months first.
+- A prorated first month, prepaid balances, rollover of unused commitment and discounted commit rates are not
+  implemented. Upgrade the CRDs (`GryviaTenant`, `GryviaInvoice`) before using it: Helm does not upgrade CRDs, and an
+  older schema drops the fields.

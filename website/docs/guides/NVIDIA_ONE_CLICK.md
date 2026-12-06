@@ -67,6 +67,25 @@ device-plugin ConfigMap writes (no triple `--set`). Equivalent explicit flags: `
 
 - time-slicing → policy writes `gryvia-ts-<maxPodsPerGPU>` (or the chart’s `gryvia-time-slicing` key) and labels nodes; Ready=False `ConfigWriteFailed` if the write fails. Device-plugin advertising that many GPUs is unproven without a GPU node.
 - mig → `nvidia.com/mig.config=<first profile>` (must be a mig-parted name)
+- spatial → MPS: see below
+
+### Spatial sharing (MPS)
+
+`strategy: spatial` shares each GPU between pods that run at the same time. The policy writes
+`gryvia-mps-<replicasPerGPU>` (`sharing.mps`) into the device-plugin ConfigMap and labels the matching nodes with it,
+so it needs `gpuOperator.gpuSharing` and `gpuOperator.devicePluginConfig` (and the GPU Operator reading that
+ConfigMap, `devicePlugin.config.name`). See `examples/nvidia/mps-policy.yaml`.
+
+- NVIDIA's device plugin gives each replica an equal part of the GPU's memory and compute. It supports MPS from 0.15,
+  calls it experimental, and needs its MPS control daemon on the node; check that your GPU Operator version deploys it.
+- MPS and MIG exclude each other: nodes with an `nvidia.com/mig.config` other than `all-disabled` are not labelled and
+  the policy reports Ready=False `MIGEnabled`. MPS and time-slicing exclude each other too: do not select a node with
+  both kinds of policy (the last write of the node label wins).
+- MPS clients are less isolated than MIG slices; a fatal GPU error can affect the others.
+- A pod still requests `nvidia.com/gpu: 1`, which is metered as a whole GPU. To bill the share, annotate the job with
+  `gryvia.io/gpu-share` (for example `"0.25"` with 4 replicas); nothing derives it from the policy.
+- Removing the policy does not remove node labels, as with the other strategies.
+- Not run on a GPU node: the controller is tested against a fake API server.
 
 ## Fabric Manager
 

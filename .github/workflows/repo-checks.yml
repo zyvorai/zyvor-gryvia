@@ -38,7 +38,9 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.14'
-      - run: pip install --index-url https://download.pytorch.org/whl/cpu torch==2.8.0
+      - run: pip install --index-url https://download.pytorch.org/whl/cpu torch==2.9.1
+      # torch.distributed.checkpoint's object gather needs numpy, which the CPU wheel does not pull in.
+      - run: pip install numpy==2.3.3
       - name: Save at world size 4, load at 2 and 3 (DDP and FSDP2)
         run: python3 examples/training/test_dcp_checkpoint.py -v
       - name: elastic_train.py under torchrun, resumed at a smaller world size
@@ -99,10 +101,17 @@ jobs:
           # The kinds were renamed from Fabric<Kind> to Gryvia<Kind>. A legacy identifier is Fabric + the name of a current
           # kind (FabricAIJob for GryviaAIJob); scripts/rename-kinds.sh and the docs describing the rename may mention them.
           # Other Fabric-prefixed identifiers (FabricPenalty, FabricOptions, FabricEnabled...) are current code.
+          # The Janus exporter writes Janus' input format, whose kinds are FabricAIJob, FabricGpuNode and FabricQuota
+          # (docs/janus-export.md). Its three files may name those three and no other legacy kind (second grep below).
           kinds=$(grep -rhoE '^  *kind: Gryvia[A-Za-z]+' crds/ | sed -E 's/.*kind: Gryvia//' | sort -u | paste -sd'|' -)
           test -n "$kinds"
-          if git grep -nE "(^|[^A-Za-z])Fabric($kinds)([^a-z]|$)" -- . ':!scripts/rename-kinds.sh' ':!CHANGELOG.md' ':!website/docs/guides/OPERATIONS.md' ':!*package-lock.json' ':!.github/workflows/repo-checks.yml'; then
+          janus=(docs/janus-export.md scripts/export-janus-bundle.py scripts/tests/test_export_janus_bundle.py)
+          if git grep -nE "(^|[^A-Za-z])Fabric($kinds)([^a-z]|$)" -- . ':!scripts/rename-kinds.sh' ':!CHANGELOG.md' ':!website/docs/guides/OPERATIONS.md' ':!*package-lock.json' ':!.github/workflows/repo-checks.yml' "${janus[@]/#/:!}"; then
             echo "::error::Legacy Fabric* identifiers found; use the Gryvia* names."
+            exit 1
+          fi
+          if sed -E 's/Fabric(AIJob|GpuNode|Quota)//g' "${janus[@]}" | grep -nE "(^|[^A-Za-z])Fabric($kinds)([^a-z]|$)"; then
+            echo "::error::The Janus exporter names a legacy Fabric* kind that is not part of Janus' input format."
             exit 1
           fi
 

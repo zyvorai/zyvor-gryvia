@@ -3,7 +3,7 @@
 # s3:// backend of checkpoint_replica.py.
 FROM python:3.14-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp
-RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.8.0 \
+RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.9.1 \
  && pip install --no-cache-dir python-etcd==0.4.5 numpy==2.3.3 boto3==1.35.0
 WORKDIR /app
 COPY checkpoint_contract.py checkpoint_replica.py checkpoint_status.py coordinated_checkpoint.py dcp_checkpoint.py \
