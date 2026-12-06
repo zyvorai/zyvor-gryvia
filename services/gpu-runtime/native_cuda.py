@@ -21,6 +21,14 @@ class Driver:
         self.bind("cuModuleGetFunction",[C.POINTER(C.c_void_p),C.c_void_p,C.c_char_p])
         self.bind("cuLaunchKernel",[C.c_void_p]+[C.c_uint]*7+[C.c_void_p,C.POINTER(C.c_void_p),C.c_void_p])
         self.bind("cuCtxSynchronize",[])
+        self.bind("cuStreamCreate",[C.POINTER(C.c_void_p),C.c_uint])
+        self.bind("cuStreamDestroy_v2",[C.c_void_p])
+        self.bind("cuStreamSynchronize",[C.c_void_p])
+        self.bind("cuEventCreate",[C.POINTER(C.c_void_p),C.c_uint])
+        self.bind("cuEventDestroy_v2",[C.c_void_p])
+        self.bind("cuEventRecord",[C.c_void_p,C.c_void_p])
+        self.bind("cuEventSynchronize",[C.c_void_p])
+        self.bind("cuEventElapsedTime",[C.POINTER(C.c_float),C.c_void_p,C.c_void_p])
         self.module=None
         self.call("cuInit",0)
         device=C.c_int()
@@ -59,7 +67,7 @@ class Driver:
         buf=C.create_string_buffer(size)
         self.call("cuMemcpyDtoH_v2",buf,ptr,size)
         return buf.raw
-    def add(self,a,b,out,n):
+    def add(self,a,b,out,n,stream=None):
         from kernels import VECTOR_ADD
         self.current()
         if not self.module:
@@ -70,8 +78,41 @@ class Driver:
         self.call("cuModuleGetFunction",C.byref(fn),self.module,b"vector_add")
         values=[C.c_uint64(a),C.c_uint64(b),C.c_uint64(out),C.c_uint32(n)]
         args=(C.c_void_p*4)(*[C.cast(C.byref(v),C.c_void_p) for v in values])
-        self.call("cuLaunchKernel",fn,(n+255)//256,1,1,256,1,1,0,None,args,None)
-        self.call("cuCtxSynchronize")
+        self.call("cuLaunchKernel",fn,(n+255)//256,1,1,256,1,1,0,stream,args,None)
+        if stream is None:
+            self.call("cuCtxSynchronize")
+        else:
+            self.call("cuStreamSynchronize",stream)
+    def stream_create(self):
+        self.current()
+        stream=C.c_void_p()
+        self.call("cuStreamCreate",C.byref(stream),1)
+        return stream
+    def stream_destroy(self,stream):
+        self.current()
+        self.call("cuStreamDestroy_v2",stream)
+    def stream_sync(self,stream):
+        self.current()
+        self.call("cuStreamSynchronize",stream)
+    def event_create(self):
+        self.current()
+        event=C.c_void_p()
+        self.call("cuEventCreate",C.byref(event),0)
+        return event
+    def event_destroy(self,event):
+        self.current()
+        self.call("cuEventDestroy_v2",event)
+    def event_record(self,event,stream):
+        self.current()
+        self.call("cuEventRecord",event,stream)
+    def event_sync(self,event):
+        self.current()
+        self.call("cuEventSynchronize",event)
+    def event_elapsed(self,start,end):
+        self.current()
+        elapsed=C.c_float()
+        self.call("cuEventElapsedTime",C.byref(elapsed),start,end)
+        return elapsed.value
     def synchronize(self):
         self.current()
         self.call("cuCtxSynchronize")
@@ -88,6 +129,9 @@ class NativeEngine:
         self.driver,self.limit=driver,budget
         self.used=0
         self.buffers={}
+        self.streams={}
+        self.events={}
+        self.recorded=set()
         self.lock=threading.RLock()
         self.closed=False
     def execute(self,r):
@@ -95,6 +139,48 @@ class NativeEngine:
             if self.closed: raise RuntimeError("engine closed")
             op=r["op"]
             if op=="status": return {"backend":"cuda-driver","used_bytes":self.used,"limit_bytes":self.limit}
+            if op=="stream_create":
+                if len(self.streams)>=64: raise ValueError("stream limit")
+                handle=uuid.uuid4().hex
+                self.streams[handle]=self.driver.stream_create()
+                return {"handle":handle}
+            if op in ("stream_destroy","stream_sync"):
+                handle=r["handle"]
+                stream=self.streams[handle]
+                self.driver.stream_sync(stream)
+                if op=="stream_destroy":
+                    self.driver.stream_destroy(stream)
+                    del self.streams[handle]
+                return {"ok":True}
+            if op=="event_create":
+                if len(self.events)>=256: raise ValueError("event limit")
+                handle=uuid.uuid4().hex
+                self.events[handle]=self.driver.event_create()
+                return {"handle":handle}
+            if op=="event_record":
+                handle=r["handle"]
+                stream=self.streams[r["stream"]] if "stream" in r else None
+                self.driver.event_record(self.events[handle],stream)
+                self.recorded.add(handle)
+                return {"ok":True}
+            if op=="event_sync":
+                handle=r["handle"]
+                if handle not in self.recorded: raise ValueError("event not recorded")
+                self.driver.event_sync(self.events[handle])
+                return {"ok":True}
+            if op=="event_destroy":
+                handle=r["handle"]
+                self.driver.event_destroy(self.events[handle])
+                del self.events[handle]
+                self.recorded.discard(handle)
+                return {"ok":True}
+            if op=="event_elapsed":
+                start,end=r["start"],r["end"]
+                if start not in self.recorded or end not in self.recorded:
+                    raise ValueError("event not recorded")
+                self.driver.event_sync(self.events[start])
+                self.driver.event_sync(self.events[end])
+                return {"milliseconds":self.driver.event_elapsed(self.events[start],self.events[end])}
             if op=="allocate":
                 n=r["bytes"]
                 if type(n) is not int or not 1<=n<=self.limit-self.used:
@@ -117,7 +203,10 @@ class NativeEngine:
                 out,on=self.buffers[r["out"]]
                 if min(an,bn,on)<n*4:
                     raise ValueError("buffer too small")
-                self.driver.add(a,b,out,n)
+                if "stream" in r:
+                    self.driver.add(a,b,out,n,self.streams[r["stream"]])
+                else:
+                    self.driver.add(a,b,out,n)
                 return {"count":n}
             if op not in ("free","write","read"): raise ValueError("unsupported operation")
             ptr,n=self.buffers[r["handle"]]
@@ -142,4 +231,7 @@ class NativeEngine:
                 self.driver.close()
                 self.closed=True
                 self.buffers.clear()
+                self.streams.clear()
+                self.events.clear()
+                self.recorded.clear()
                 self.used=0
