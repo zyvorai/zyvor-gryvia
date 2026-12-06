@@ -26,9 +26,11 @@ const (
 	OverflowUnavailable = "unavailable"
 	// OverflowSaturated: the local model answered 429.
 	OverflowSaturated = "saturated"
+	// OverflowLatency: the local model is up but its recent latency misses a latency target.
+	OverflowLatency = "latency"
 )
 
-var overflowReasons = []string{OverflowCold, OverflowUnavailable, OverflowSaturated}
+var overflowReasons = []string{OverflowCold, OverflowUnavailable, OverflowSaturated, OverflowLatency}
 
 // OverflowProvider is an external OpenAI-compatible endpoint that can serve some of the local models.
 type OverflowProvider struct {
@@ -64,6 +66,8 @@ type OverflowPolicy struct {
 	Allow     []ResidencyRule    `json:"allow"`
 	// On lists the reasons that trigger overflow; empty means all of them.
 	On []string `json:"on,omitempty"`
+	// LatencyTargets steer requests away from a model (or replica) whose recent latency is over its target.
+	LatencyTargets []LatencyTarget `json:"latencyTargets,omitempty"`
 }
 
 // ParseOverflowPolicy decodes and checks a policy. Unknown fields are errors: a misspelt restriction must not
@@ -93,6 +97,11 @@ func ParseOverflowPolicy(raw []byte) (*OverflowPolicy, error) {
 	for i, r := range p.Allow {
 		if len(r.Namespaces) == 0 || len(r.Regions) == 0 {
 			return nil, fmt.Errorf("overflow allow rule %d: needs namespaces and regions (\"*\" for any)", i)
+		}
+	}
+	for i, lt := range p.LatencyTargets {
+		if err := lt.validate(i); err != nil {
+			return nil, err
 		}
 	}
 	for _, on := range p.On {
