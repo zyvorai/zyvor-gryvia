@@ -5,11 +5,13 @@ on:
     branches: [ main, develop ]
     paths:
       - 'services/api-gateway/**'
+      - 'web-ui/**'
       - 'operators/ai-operator/pkg/preflight/testdata/**'
   pull_request:
     branches: [ main ]
     paths:
       - 'services/api-gateway/**'
+      - 'web-ui/**'
       - 'operators/ai-operator/pkg/preflight/testdata/**'
 
 permissions:
@@ -96,7 +98,7 @@ jobs:
       - name: Build and push
         uses: docker/build-push-action@v7
         with:
-          context: services/api-gateway
+          context: .
           file: services/api-gateway/Dockerfile
           push: true
           tags: ${{ steps.meta.outputs.tags }}

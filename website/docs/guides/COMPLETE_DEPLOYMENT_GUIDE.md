@@ -72,8 +72,7 @@ nodes only):
 gryvia-gpu-operator-...
 gryvia-ai-operator-...
 gryvia-quota-operator-...
-gryvia-api-gateway-... (x2)
-gryvia-ui-... (x2)
+gryvia-api-gateway-... (x2)   # also serves the dashboard
 ```
 
 `gryvia-storage-operator` and `gryvia-network-operator` appear when enabled. Chart options (Ingress, TLS, NodePort,
@@ -250,7 +249,7 @@ kubectl get gryviaquotas
 
 Leader election is on by default (`ha.leaderElection`), so running more than one replica of a component is safe.
 Set replicas per component; the values are `gpuOperator.replicas`, `aiOperator.replicas`, `quotaOperator.replicas`,
-`storageOperator.replicas`, `networkOperator.replicas`, `apiGateway.replicas` and `ui.replicas`:
+`storageOperator.replicas`, `networkOperator.replicas`, and `apiGateway.replicas` (the gateway also serves the dashboard):
 
 ```bash
 helm upgrade gryvia ./helm/gryvia -n gryvia-system --reuse-values \

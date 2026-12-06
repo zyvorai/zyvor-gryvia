@@ -232,7 +232,9 @@ server: {
 }
 ```
 
-In production, configure nginx to proxy `/api` requests to the API gateway service.
+The gateway also serves the built dashboard (`web-ui/dist`, from `GRYVIA_STATIC_DIR`, default `/app/static` in the image).
+Unknown paths get `index.html`; `/api/`, `/ws/` and the gateway's own endpoints keep their JSON 404. Build the image
+from the repository root: `docker build -f services/api-gateway/Dockerfile .`.
 
 ## Implementation Notes
 

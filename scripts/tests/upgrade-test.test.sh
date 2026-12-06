@@ -154,7 +154,7 @@ if grep -q "docker build" "$TMP/calls.log"; then OUT="built images"; fail "--ski
 if grep -q "kind delete" "$TMP/calls.log"; then OUT="deleted"; fail "--keep-cluster deletes"; else ok "--keep-cluster keeps the cluster"; fi
 called "honours --namespace" "-n foo"
 run -- --base-chart "$TMP/base-chart"
-if grep -q "docker build.*-t ghcr.io/zyvorai/gryvia-ui:dev" "$TMP/calls.log"; then ok "builds head images"; else OUT="$(cat "$TMP/calls.log")"; fail "no head image build"; fi
+if grep -q "docker build.*-t ghcr.io/zyvorai/gryvia-api-gateway:dev" "$TMP/calls.log"; then ok "builds head images"; else OUT="$(cat "$TMP/calls.log")"; fail "no head image build"; fi
 
 echo "failures are detected"
 run FAKE_DRIFT=1 -- --base-chart "$TMP/base-chart"

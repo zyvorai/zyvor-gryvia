@@ -153,7 +153,7 @@ Off by default unless noted. None of them has been run on real GPUs or fabrics; 
 |-------|---------|
 | `global.imageRegistry` / `global.imageTag` | Registry prefix (`ghcr.io/zyvorai`, mirrored as `docker.io/zyvorai`) and tag (default: appVersion) |
 | `ui.service.type` / `ui.service.nodePort` | Expose the dashboard (`NodePort`, `LoadBalancer`) |
-| `ui.ingress.*` | Ingress with optional TLS secret; add `nginx.ingress.kubernetes.io/backend-protocol: HTTPS` for ingress-nginx |
+| `ui.ingress.*` | Ingress to the `gryvia-ui` Service (the gateway, HTTPS) with optional TLS secret; add `nginx.ingress.kubernetes.io/backend-protocol: HTTPS` for ingress-nginx |
 | `tls.mode` | `selfSigned` (default), `certManager` (needs `tls.certManager.issuerName`), or `existingSecret` |
 | `tls.extraSANs` | Extra DNS names or IPs for the self-signed certificate |
 | `podDisruptionBudget.enabled`, `networkPolicy.enabled` | Optional hardening |

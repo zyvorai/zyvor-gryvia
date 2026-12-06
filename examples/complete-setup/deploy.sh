@@ -27,7 +27,7 @@ echo "Installing Gryvia from $ROOT/helm/gryvia into namespace $NS ..."
 GRYVIA_CHART="$ROOT/helm/gryvia" GRYVIA_NAMESPACE="$NS" "$ROOT/scripts/install.sh"
 
 echo "Waiting for the gateway and UI ..."
-kubectl -n "$NS" wait --for=condition=available --timeout=300s deployment/gryvia-api-gateway deployment/gryvia-ui
+kubectl -n "$NS" wait --for=condition=available --timeout=300s deployment/gryvia-api-gateway
 
 if [[ "${SKIP_EXAMPLES:-}" == "1" ]]; then
   echo "SKIP_EXAMPLES=1: not applying the example manifest."

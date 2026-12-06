@@ -35,7 +35,7 @@ code "succeeds" 0
 has "installs k3s" "get.k3s.io"
 has "pins the k3s version" "INSTALL_K3S_VERSION='v1.31.4+k3s1'"
 has "installs the chart" "helm upgrade --install gryvia oci://ghcr.io/zyvorai/charts/gryvia"
-has "waits for the deployments" "rollout status deployment/gryvia-ui"
+has "waits for the deployments" "rollout status deployment/gryvia-api-gateway"
 has "says there is no GPU" "none (installing without GPU support)"
 lacks "does not enable NVIDIA" "nvidia.enabled=true"
 lacks "does not label the namespace without a GPU" "pod-security.kubernetes.io/enforce"

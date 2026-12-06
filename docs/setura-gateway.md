@@ -41,8 +41,9 @@ listener port) or add the port to the `setura-gateway` Service yourself.
 
 ## Notes
 
-- The dashboard pod still serves its static assets with nginx; Setura replaces the Ingress controller, not the
-  file server inside the pod.
+- The dashboard is served by the API gateway itself (there is no separate UI pod or nginx); Setura replaces the
+  Ingress controller and routes to the `gryvia-ui` Service, which selects the gateway pods. The backend is the
+  gateway's own HTTPS port, so `gryvia-ui-ca` is the certificate the gateway serves.
 - Without a LoadBalancer implementation (plain k3s) the Gateway address comes from the `setura-gateway`
   Service ClusterIP; reach it through the Service's NodePort or a port-forward
   (`kubectl -n setura-system get svc setura-gateway`).

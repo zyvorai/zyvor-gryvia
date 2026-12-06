@@ -1,15 +1,31 @@
+# Build context: the repository root (the dashboard is built here and served by the gateway itself).
+#   docker build -f services/api-gateway/Dockerfile -t gryvia-api-gateway .
+
+# Dashboard build stage
+FROM node:26-alpine AS dashboard
+
+WORKDIR /app
+COPY web-ui/package*.json ./
+RUN npm ci
+COPY web-ui/ ./
+RUN npm run build
+
+# Gateway
 FROM python:3.14-slim
 
 WORKDIR /app
 
 # Install dependencies
-COPY requirements.txt .
+COPY services/api-gateway/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy application code
-COPY main.py gpu_operations_planner.py ./
-COPY routers/ routers/
-COPY intelligence/ intelligence/
+COPY services/api-gateway/main.py services/api-gateway/spa.py services/api-gateway/gpu_operations_planner.py ./
+COPY services/api-gateway/routers/ routers/
+COPY services/api-gateway/intelligence/ intelligence/
+
+# The built dashboard, served by spa.py (GRYVIA_STATIC_DIR)
+COPY --from=dashboard /app/dist /app/static
 
 # Create non-root user
 RUN useradd -m -u 1000 apigateway && \
