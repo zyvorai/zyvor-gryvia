@@ -134,7 +134,7 @@ GRYVIA_LOCAL_IMAGES=1 ./scripts/kind-demo.sh    # build from this checkout; adds
 
 The images published from `main` are `linux/amd64` only. On an arm64 host (Apple Silicon, ARM Linux) the script
 notices and builds the images from your checkout instead (needs docker, about 10 minutes); without docker it stops and
-says so. `GRYVIA_IMAGE_TAG=0.1.0 ./scripts/kind-demo.sh` uses the multi-arch release images instead.
+says so. `GRYVIA_IMAGE_TAG=0.2.0 ./scripts/kind-demo.sh` uses the multi-arch release images instead.
 
 Sign in as `admin` / `Admin@321`. That is a well-known lab key: set your own (`auth.apiKey`) before sharing an
 install; the sign-in page shows the `kubectl` command that reads the key in use. See
@@ -163,6 +163,80 @@ gryvia cost --period month        # spend per team
 ```
 
 The example requests storage from a StorageClass named `vast-fast`; edit or remove that line unless you have one.
+
+### Install it and test it yourself
+
+Pick the path that matches what you have. Each ends at the same place: a dashboard you can sign in to, and a few
+checks that prove it works.
+
+| You have | Run | Time |
+|---|---|---|
+| A laptop, no GPUs | `./scripts/kind-demo.sh` (needs kind and docker or podman) | about 5 minutes |
+| Any Kubernetes 1.30+ cluster and Helm | `helm install gryvia oci://ghcr.io/zyvorai/charts/gryvia ...` (above) | about 3 minutes |
+| A fresh Ubuntu server | install [Kubeza](https://github.com/zyvorai/zyvor-kubeza) (`zkube up`), then `sudo env GRYVIA_API_KEY=... ./scripts/install.sh` | about 10 minutes |
+
+On a Kubeza or K3s node, expose the dashboard with `GRYVIA_NODEPORT=32443` and open `https://<node-ip>:32443`
+(self-signed certificate: accept the browser warning once). Anywhere else:
+`kubectl -n gryvia-system port-forward svc/gryvia-ui 8443:443`, then open https://localhost:8443.
+
+**1. The platform is up.** Every pod in `gryvia-system` is `Running`:
+
+```bash
+kubectl -n gryvia-system get pods
+kubectl -n gryvia-system get deploy        # gryvia-api-gateway, gryvia-gpu-operator, gryvia-ai-operator, gryvia-quota-operator
+gryvia status
+```
+
+**2. You can sign in.** The user is `admin`; the password is the `auth.apiKey` you set (`Admin@321` on a lab install).
+To read the key in use:
+
+```bash
+kubectl -n gryvia-system get secret gryvia-api-key -o jsonpath='{.data.GRYVIA_API_KEY}' | base64 -d; echo
+```
+
+**3. Every page loads.** Open each menu (Work, Models, Cloud, Platform, Observe). On a cluster with no GPUs the pages
+show empty states ("No GPU samples yet", "Nothing is waiting"), not errors. A page that says *unavailable* means the
+API answered 502 or 403: run `kubectl -n gryvia-system logs deploy/gryvia-api-gateway | grep -E ' (403|502) '` and open
+an issue with the line.
+
+**4. The API answers.** Sign in for a token, then call it:
+
+```bash
+TOKEN=$(curl -sk -X POST https://<node-ip>:32443/api/auth/login -H 'content-type: application/json' \
+  -d '{"username":"admin","password":"<your key>"}' | python3 -c 'import sys,json; print(json.load(sys.stdin)["token"])')
+curl -sk -H "Authorization: Bearer $TOKEN" https://<node-ip>:32443/api/queue
+```
+
+**5. Try the billing and gateway features** (no GPUs needed):
+
+| Feature | How to try it |
+|---|---|
+| Your own name in the console | `--set apiGateway.branding.name="Acme Compute" --set apiGateway.branding.supportUrl=mailto:gpu@acme.example`; sign out and in again. Unset it to get Gryvia back. |
+| Billing commitment (monthly minimum) | Cloud, Tenants, **Commitment** on a tenant; or `PUT /api/tenants/<name>/commitment` with `{"monthlyMinimum":500,"currency":"USD","startPeriod":"2026-01"}` |
+| LLM rate limits | Set `requestsPerMinute` on a `GryviaQuota` for a tenant's namespace; the LLM gateway page lists it, and requests over it get 429 with `Retry-After` ([docs/llm-gateway.md](docs/llm-gateway.md)) |
+| Overflow to a provider, with residency rules | [docs/llm-gateway.md](docs/llm-gateway.md#overflow-to-external-providers) |
+| Idle GPU hours and right-sizing | Cloud, **Efficiency**; Work, **Queue** for who is waiting |
+| VRAM-aware billing | `memoryGiB` and `billingBasis` on a `GryviaGpuSku` ([docs/billing-ledger.md](docs/billing-ledger.md)) |
+
+**6. Simulate a busy cluster without GPUs.** Export your jobs and nodes to a
+[Janus](https://github.com/zyvorai/janus) bundle and replay them under different schedulers:
+`./scripts/export-janus-bundle.py --from-kubectl --out janus-bundle --profiles-dir ../janus/configs/profiles`. Janus
+models runtimes from calibrated profiles that are estimates, so treat the result as a comparison between schedulers,
+not a forecast.
+
+**7. Run the test suites from a checkout.**
+
+```bash
+make test                                   # operators, CLI and API gateway
+cd web-ui && npm ci && npm test             # dashboard (vitest); npm run lint, npx tsc --noEmit
+cd services/api-gateway && pip install -r requirements-dev.txt && pytest
+helm lint helm/gryvia                       # chart
+bash scripts/tests/gateway-rbac-kinds.test.sh   # the gateway may read every kind it lists (needs bash 5 and helm)
+```
+
+To deploy a checkout to your own single-node server and run the smoke tests against it:
+`./scripts/deploy-remote.sh user@host` (add `--verify-only` to rerun just the checks). It needs `podman` or docker on the
+server, because it builds the images there.
 
 ### Submit without YAML
 

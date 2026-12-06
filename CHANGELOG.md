@@ -5,6 +5,8 @@ and the project aims to follow [Semantic Versioning](https://semver.org/) once i
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-07
+
 ### Changed
 - The dashboard is served by the API gateway itself; the nginx-based `gryvia-ui` image and Deployment are gone. The
   `gryvia-ui` Service (443, HTTPS) remains and selects the gateway pods, so port-forwards, NodePorts, the Ingress and the
@@ -15,10 +17,23 @@ and the project aims to follow [Semantic Versioning](https://semver.org/) once i
   separate UI workload.
 
 ### Fixed
+- The API gateway could not read `GryviaGpuPool`, `GryviaLiveExperiment` or `GryviaFederation`, so the Pools and Experiments pages
+  answered 502 on a stock install. A new test checks every kind the gateway lists against its ClusterRole.
+- The gpu-operator crash-looped on a stock install because its role could not list `GryviaGpuPool`.
+- `GET /api/llm/usage` hid quotas that set only `requestsPerMinute` or `tokensPerMinute`.
 - nginx no longer substitutes `Bearer demo-key-change-me` for a request without an `Authorization` header (the proxy that did
   it is removed): an unauthenticated request now gets the gateway's 401.
 
 ### Added
+- A Gryvia logo of its own (a "G" ring with a lit node) in the header, the sign-in page and the favicon; a custom `branding.logoUrl` still wins.
+- The dashboard opens in dark by default and has a motion pack (route fade, staggered entrances, count-up figures, card lift,
+  skeleton shimmer); all of it is off under `prefers-reduced-motion`.
+- Efficiency page (idle GPU hours against measured utilization, and right-sizing advice) and Queue page (who is waiting, their
+  place in line, wait times).
+- Tenants page: set or remove a tenant's billing commitment.
+- LLM gateway page: rate-limit pills on quotas, and a provider grouping with the provider's charge for administrators.
+- `scripts/install.sh` runs on a Kubeza or K3s node without a standalone `kubectl`.
+- README: how to install and test Gryvia yourself.
 - LLM gateway idempotency keys: an `Idempotency-Key` header makes a retried request return the stored reply (billed once); a different body is 422, a concurrent duplicate 409; bounded in-memory retention per replica. Unit tests with stand-in upstreams only. See docs/llm-gateway.md.
 - LLM gateway latency targets (`latencyTargets` in the overflow policy): a recent TTFT or duration percentile over `maxMs` sends requests to a faster, residency-allowed overflow provider (reason `latency`) and steers between shared replicas. Unit tests with delaying stand-in servers only. See docs/llm-gateway.md.
 - VRAM-aware GPU billing: `GryviaGpuSku` fields `memoryGiB` and `billingBasis` (`share`, `vram`, `max`); usage records carry `vramGiB`, `vramGiBHours` and `billingBasis`; usage API and CSV export include VRAM GiB-hours; catalog API and page edit the fields. Defaults keep billing unchanged. Unit tests with fake clients; not run on GPUs. See the GPU as a Service guide.
