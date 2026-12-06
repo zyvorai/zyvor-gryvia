@@ -120,6 +120,10 @@ git clone https://github.com/zyvorai/zyvor-gryvia && cd zyvor-gryvia
 GRYVIA_LOCAL_IMAGES=1 ./scripts/kind-demo.sh    # build from this checkout; adds a Jupyter workspace you open from the dashboard
 ```
 
+The images published from `main` are `linux/amd64` only. On an arm64 host (Apple Silicon, ARM Linux) the script
+notices and builds the images from your checkout instead (needs docker, about 10 minutes); without docker it stops and
+says so. `GRYVIA_IMAGE_TAG=0.1.0 ./scripts/kind-demo.sh` uses the multi-arch release images instead.
+
 Sign in as `admin` / `Admin@321`. That is a well-known lab key: set your own (`auth.apiKey`) before sharing an
 install; the sign-in page shows the `kubectl` command that reads the key in use. See
 [Authentication and TLS](website/docs/guides/AUTH_AND_TLS.md).
