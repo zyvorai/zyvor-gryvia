@@ -6,7 +6,7 @@ require (
 	github.com/go-logr/logr v1.4.4
 	k8s.io/api v0.37.3
 	k8s.io/apimachinery v0.37.3
-	k8s.io/client-go v0.37.2
+	k8s.io/client-go v0.37.3
 	sigs.k8s.io/controller-runtime v0.25.3
 )
 
