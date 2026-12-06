@@ -13,7 +13,36 @@ type WorkspaceType string
 const (
 	WorkspaceTypeJupyter WorkspaceType = "jupyter"
 	WorkspaceTypeVSCode  WorkspaceType = "vscode"
+	// WorkspaceTypeApp runs any HTTP application image (spec.image and spec.ports are required). The first port is
+	// the one opened at /ws/<namespace>/<name>/; the others are reachable at /wsp/<namespace>/<name>/<port>/.
+	WorkspaceTypeApp WorkspaceType = "app"
 )
+
+// WorkspacePort is a TCP port of the workload that is exposed through the gateway.
+type WorkspacePort struct {
+	// Name is a DNS label of at most 15 characters. Defaults to "p<port>".
+	// +kubebuilder:validation:MaxLength=15
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	// +optional
+	Name string `json:"name,omitempty"`
+
+	// Port is the container port the workload listens on (HTTP).
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
+	Port int32 `json:"port"`
+}
+
+// WorkspacePortStatus reports where one exposed port can be reached.
+type WorkspacePortStatus struct {
+	// Name of the port.
+	Name string `json:"name"`
+	// Port is the container port.
+	Port int32 `json:"port"`
+	// Primary is true for the port served at the workspace's main URL.
+	Primary bool `json:"primary,omitempty"`
+	// URL is the gateway path (authenticated) when the workspace proxy is on, else the in-cluster address.
+	URL string `json:"url,omitempty"`
+}
 
 // GryviaWorkspaceSpec defines the desired state of GryviaWorkspace
 type GryviaWorkspaceSpec struct {
@@ -52,6 +81,29 @@ type GryviaWorkspaceSpec struct {
 
 	// Paused indicates whether the workspace should be scaled down
 	Paused bool `json:"paused,omitempty"`
+
+	// Ports are HTTP ports of the workload exposed through the gateway's authenticated proxy, each at
+	// /wsp/<namespace>/<name>/<port>/. For type app the first entry is the main port (served at the workspace URL);
+	// for jupyter and vscode they are extra ports besides 8888 / 8080. At most 16, unique port numbers.
+	// +kubebuilder:validation:MaxItems=16
+	// +optional
+	Ports []WorkspacePort `json:"ports,omitempty"`
+
+	// Command overrides the image entrypoint (type app).
+	// +optional
+	Command []string `json:"command,omitempty"`
+
+	// Args are the container arguments (type app).
+	// +optional
+	Args []string `json:"args,omitempty"`
+
+	// ReadinessPath is the HTTP path probed on the main port of an app (default "/").
+	// +optional
+	ReadinessPath string `json:"readinessPath,omitempty"`
+
+	// MountPath is where the workspace volume is mounted (default /workspace).
+	// +optional
+	MountPath string `json:"mountPath,omitempty"`
 }
 
 // WorkspacePhase represents the current state of a workspace
@@ -94,6 +146,9 @@ type GryviaWorkspaceStatus struct {
 
 	// Message provides additional status information
 	Message string `json:"message,omitempty"`
+
+	// Ports lists every exposed port with its URL.
+	Ports []WorkspacePortStatus `json:"ports,omitempty"`
 }
 
 //+kubebuilder:object:root=true
