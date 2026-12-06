@@ -8,6 +8,9 @@ def handler(tokens,upstream,limiter):
         def reply(self,status,payload):
             data=json.dumps(payload,allow_nan=False).encode()
             self.send_response(status);self.send_header("Content-Type","application/json");self.send_header("Content-Length",str(len(data)));self.end_headers();self.wfile.write(data)
+        def do_GET(self):
+            if self.path=="/healthz":return self.reply(200,{"status":"alive"})
+            return self.reply(404,{"error":"not found"})
         def do_POST(self):
             self.connection.settimeout(15)
             if self.path!="/v1/chat/completions":return self.reply(404,{"error":"not found"})
