@@ -39,19 +39,33 @@ def handler(engine, token):
     return API
 
 def main():
-    import torch
     token=os.environ["GRYVIA_RUNTIME_TOKEN"]
     if len(token)<32: raise ValueError("token too short")
     device=os.environ.get("GRYVIA_DEVICE","cuda:0")
     if device=="cpu" and os.environ.get("GRYVIA_ALLOW_CPU")!="1":
         raise ValueError("CPU mode must be explicitly enabled")
-    engine=Engine(torch,device,int(os.environ["GRYVIA_BUFFER_BYTES"]))
-    engine=Lease(engine,int(os.environ.get("GRYVIA_LEASE_SECONDS","3600")))
+    budget=int(os.environ["GRYVIA_BUFFER_BYTES"])
+    backend=os.environ.get("GRYVIA_RUNTIME_BACKEND","torch")
+    if backend=="native-cuda":
+        from native_cuda import Driver, NativeEngine
+        engine=NativeEngine(Driver(int(os.environ.get("GRYVIA_CUDA_ORDINAL","0"))),budget)
+    elif backend=="torch":
+        import torch
+        engine=Engine(torch,device,budget)
+    else:
+        raise ValueError("unsupported backend")
+    worker=engine
+    engine=Lease(worker,int(os.environ.get("GRYVIA_LEASE_SECONDS","3600")))
     context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version=ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(os.environ["GRYVIA_TLS_CERT"],os.environ["GRYVIA_TLS_KEY"])
     server=HTTPServer(("127.0.0.1",int(os.environ.get("GRYVIA_PORT","8443"))),handler(engine,token))
     server.socket=context.wrap_socket(server.socket,server_side=True)
-    server.serve_forever()
+    try:
+        server.serve_forever()
+    finally:
+        server.server_close()
+        if hasattr(worker,"close"):
+            worker.close()
 
 if __name__=="__main__": main()
