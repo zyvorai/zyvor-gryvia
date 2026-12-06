@@ -8,7 +8,7 @@ import { errorMessage } from '@/lib/errors'
 import { notify } from '@/lib/notify'
 import { fieldAria } from '@/lib/forms'
 import { useIsAdmin } from '@/lib/useRole'
-import { EMPTY_SKU_FORM, buildSkuBody, formatRate, skuErrors, skuToForm, spotRate, visibleSkus, type Sku, type SkuForm } from '@/lib/cloud'
+import { BILLING_BASES, EMPTY_SKU_FORM, buildSkuBody, formatRate, skuErrors, skuToForm, spotRate, visibleSkus, type BillingBasis, type Sku, type SkuForm } from '@/lib/cloud'
 import { formatPercent } from '@/lib/format'
 import type { FilterDef, SortAccessor } from '@/lib/tableState'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
@@ -85,6 +85,17 @@ export default function Catalog() {
       render: (s) =>
         s.spec.spotDiscount ? (
           <span title={`Spot rate ${formatRate(spotRate(s.spec.hourlyRate, s.spec.spotDiscount), s.spec.currency)} / hour`}>{formatPercent(s.spec.spotDiscount)}</span>
+        ) : (
+          '—'
+        ),
+    },
+    {
+      key: 'vram',
+      header: 'VRAM',
+      numeric: true,
+      render: (s) =>
+        s.spec.memoryGiB ? (
+          <span title={`${formatRate(s.spec.vramGiBHourlyRate, s.spec.currency)} per GiB-hour; billed by ${s.spec.billingBasis === 'vram' ? 'VRAM' : s.spec.billingBasis === 'max' ? 'the larger of compute share and VRAM' : 'compute share'}`}>{`${s.spec.memoryGiB} GiB`}</span>
         ) : (
           '—'
         ),
@@ -237,6 +248,23 @@ function SkuModal({ sku, onClose }: { sku: Sku | null; onClose: () => void }) {
             Spot discount (%)
             <input type="number" min={0} max={100} value={form.spotDiscount} onChange={(e) => set({ spotDiscount: e.target.value })} {...fieldAria(`${uid}-spotDiscount`, shown('spotDiscount'))} />
             {msg('spotDiscount', shown('spotDiscount'))}
+          </label>
+        </div>
+        <div className="formgrid">
+          <label className="field">
+            Memory per GPU (GiB)
+            <input type="text" inputMode="numeric" value={form.memoryGiB} onChange={(e) => set({ memoryGiB: e.target.value })} placeholder="80" {...fieldAria(`${uid}-memoryGiB`, shown('memoryGiB'), true)} />
+            {msg('memoryGiB', shown('memoryGiB'), 'Optional. Adds VRAM GiB-hours to usage records.')}
+          </label>
+          <label className="field">
+            Fractional jobs are billed by
+            <select value={form.billingBasis} onChange={(e) => set({ billingBasis: e.target.value as BillingBasis })}>
+              {BILLING_BASES.map((b) => (
+                <option key={b.value} value={b.value}>
+                  {b.label}
+                </option>
+              ))}
+            </select>
           </label>
         </div>
         <label className="field">

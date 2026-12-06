@@ -54,6 +54,17 @@ spec:
             description: GryviaGpuSkuSpec defines one entry of the provider's GPU
               price catalog.
             properties:
+              billingBasis:
+                description: |-
+                  BillingBasis is what a job that asks for part of a GPU is billed for: share (the compute share, default),
+                  vram (the memory fraction: gryvia.io/gpu-memory in MiB, else the share or MIG slice) or max (the larger of
+                  the two). Use vram only where the sharing backend enforces memory limits: a request is billed as declared.
+                  vram and max need memoryGiB.
+                enum:
+                - share
+                - vram
+                - max
+                type: string
               currency:
                 default: USD
                 description: Currency is the ISO currency code of hourlyRate
@@ -82,6 +93,14 @@ spec:
                 description: HourlyRate is the price per GPU-hour in the SKU currency
                 minimum: 0
                 type: number
+              memoryGiB:
+                description: |-
+                  MemoryGiB is the memory (VRAM) of one GPU of this SKU. When set, usage records also report VRAM GiB-hours;
+                  the price of one VRAM GiB-hour is then hourlyRate / memoryGiB.
+                format: int32
+                maximum: 4096
+                minimum: 1
+                type: integer
               spotDiscount:
                 description: SpotDiscount is the percentage discount for spot capacity
                   (0-100)
@@ -93,6 +112,10 @@ spec:
             - gpuType
             - hourlyRate
             type: object
+            x-kubernetes-validations:
+            - message: billingBasis vram or max needs memoryGiB
+              rule: '!has(self.billingBasis) || self.billingBasis == ''share'' ||
+                has(self.memoryGiB)'
         type: object
     served: true
     storage: true

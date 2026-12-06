@@ -6,10 +6,10 @@
 Any authenticated user can read the catalog; a tenant sees only enabled SKUs and, when its
 GryviaTenant sets ``spec.allowedSkus``, only those (matched by SKU name or gpuType). Writes are admin only.
 """
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .common import Deps, create_item, delete_item, get_item, list_items, patch_item, require_admin
 from .pricing import SKU_PLURAL
@@ -30,13 +30,34 @@ class SkuFields(BaseModel):
     spotDiscount: int = Field(default=0, ge=0, le=100)
     description: str = Field(default="", max_length=512)
     enabled: bool = True
+    memoryGiB: Optional[int] = Field(default=None, ge=1, le=4096)  # VRAM of one GPU
+    billingBasis: Optional[Literal["share", "vram", "max"]] = None
+
+    @model_validator(mode="after")
+    def _basis_needs_memory(self):
+        if self.billingBasis in ("vram", "max") and not self.memoryGiB:
+            raise ValueError("billingBasis vram or max needs memoryGiB")
+        return self
 
     def to_spec(self) -> Dict[str, Any]:
-        return self.model_dump()
+        spec = self.model_dump()
+        # Left out of the request: keep what the SKU has (the PUT is a merge patch). Sent as null: remove it.
+        for name in ("memoryGiB", "billingBasis"):
+            if name not in self.model_fields_set:
+                spec.pop(name)
+        return spec
 
 
 class CreateSku(SkuFields):
     name: str = Field(min_length=1, max_length=NAME_MAX, pattern=NAME_PATTERN)
+
+
+def vram_rate(spec: Dict[str, Any]) -> Optional[float]:
+    """Price of one VRAM GiB-hour: hourlyRate / memoryGiB; None when the SKU does not declare its memory."""
+    rate, mem = spec.get("hourlyRate"), spec.get("memoryGiB")
+    if not isinstance(rate, (int, float)) or not isinstance(mem, int) or mem <= 0:
+        return None
+    return round(rate / mem, 8)
 
 
 def to_ui(obj: Dict[str, Any]) -> Dict[str, Any]:
@@ -51,6 +72,9 @@ def to_ui(obj: Dict[str, Any]) -> Dict[str, Any]:
             "spotDiscount": s.get("spotDiscount", 0),
             "description": s.get("description", ""),
             "enabled": s.get("enabled", True) is not False,
+            "memoryGiB": s.get("memoryGiB"),
+            "billingBasis": s.get("billingBasis"),
+            "vramGiBHourlyRate": vram_rate(s),
         }),
     }
 
@@ -108,7 +132,7 @@ def build_router(deps: Deps) -> APIRouter:
     @deps.limiter.limit("10/minute")
     async def create_sku(request: Request, body: CreateSku, _=Depends(deps.verify_auth),
                          __=Depends(require_admin)):
-        spec = body.to_spec()
+        spec = {k: v for k, v in body.to_spec().items() if v is not None}
         spec.pop("name", None)
         return to_ui(await create_item(deps, SKU_PLURAL, KIND, body.name, spec))
 

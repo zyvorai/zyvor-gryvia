@@ -25,7 +25,7 @@ Gryvia defines 49 custom resources in the `gryvia.io` API group (version `v1alph
 | `GryviaGPUSharingPolicy` | `gryviagpusharingpolicies` | Cluster | gpu-operator | `strategy` | `fractionalGPU`, `mig`, `nodeSelector`, `priority`, `qos`, `spatial`, `tenantQuotas`, `timeSlicing` |
 | `GryviaGpuMemoryOptimizer` | `gryviagpumemoryoptimizers` | Cluster | gpu-operator | `scope` | `inferencePacking`, `oomPrevention`, `rightSizing` |
 | `GryviaGpuNode` | `gryviagpunodes` | Cluster | gpu-operator | `gpuCount`, `gpuType`, `nodeName` | `bandwidth`, `computeCapability`, `drivers`, `healthCheck`, `interconnect`, `labels`, `memoryGB`, `rdma`, … |
-| `GryviaGpuSku` | `gryviagpuskus` | Cluster | none | `gpuType`, `hourlyRate` | `currency`, `description`, `enabled`, `gpusPerUnit`, `spotDiscount` |
+| `GryviaGpuSku` | `gryviagpuskus` | Cluster | none | `gpuType`, `hourlyRate` | `billingBasis`, `currency`, `description`, `enabled`, `gpusPerUnit`, `memoryGiB`, `spotDiscount` |
 | `GryviaHealthCheck` | `gryviahealthchecks` | Cluster | gpu-operator | `target` | `checks`, `onFailure`, `remediation`, `schedule` |
 | `GryviaInferenceInsight` | `gryviainferenceinsights` | Namespaced | network-intelligence | none | `analysisWindow`, `targetService` |
 | `GryviaInferenceService` | `gryviainferenceservices` | Namespaced | ai-operator | `backend`, `modelRef` | `args`, `autoscaling`, `canary`, `gpuCount`, `gpuType`, `healthCheck`, `image`, `replicas`, … |
@@ -55,7 +55,7 @@ Gryvia defines 49 custom resources in the `gryvia.io` API group (version `v1alph
 | `GryviaTrainingInsight` | `gryviatraininginsights` | Namespaced | network-intelligence | none | `analysisWindow`, `metrics`, `targetJob` |
 | `GryviaTrainingProfiler` | `gryviatrainingprofilers` | Namespaced | ai-operator | `target` | `analysis`, `metrics`, `output` |
 | `GryviaTrainingTimeMachine` | `gryviatrainingtimemachines` | Namespaced | ai-operator | `sourceJob` | `forks`, `retention`, `timeline` |
-| `GryviaUsageRecord` | `gryviausagerecords` | Namespaced | quota-operator | `cost`, `final`, `gpuHours`, `gpus`, `job`, `jobUID`, `rate`, `start`, `tenant` | `currency`, `effectiveGpus`, `end`, `gpuType`, `inputTokens`, `kind`, `model`, `outputTokens`, … |
+| `GryviaUsageRecord` | `gryviausagerecords` | Namespaced | quota-operator | `cost`, `final`, `gpuHours`, `gpus`, `job`, `jobUID`, `rate`, `start`, `tenant` | `billingBasis`, `currency`, `effectiveGpus`, `end`, `gpuType`, `inputTokens`, `kind`, `model`, … |
 | `GryviaVectorIndex` | `gryviavectorindexes` | Namespaced | ai-operator | `datasetRef`, `embedding`, `store` | `chunking`, `collection`, `ingestImage`, `schedule`, `suspend` |
 | `GryviaWorkflow` | `gryviaworkflows` | Namespaced | ai-operator | `steps` | `parameters`, `schedule` |
 | `GryviaWorkspace` | `gryviaworkspaces` | Namespaced | ai-operator | `type` | `cpuLimit`, `cpuRequest`, `env`, `gpuCount`, `gpuType`, `idleTimeoutMinutes`, `image`, `maxLifetimeHours`, … |
