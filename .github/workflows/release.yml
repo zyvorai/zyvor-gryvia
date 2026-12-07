@@ -219,8 +219,15 @@ jobs:
     needs: [images, chart, cli]
     steps:
       - uses: actions/checkout@v7
+      # Only the chart and the CLI binaries are release assets. The per-image digest files (named by sha256, empty)
+      # are build plumbing: uploading them fails with "Bad Content-Length".
       - uses: actions/download-artifact@v8
         with:
+          name: chart
+          path: artifacts
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: cli-*
           path: artifacts
           merge-multiple: true
       - name: Bundle the CRDs
