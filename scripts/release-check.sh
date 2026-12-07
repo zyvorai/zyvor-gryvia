@@ -11,7 +11,7 @@
 # It prints a checklist and exits non-zero if anything failed. It never pushes tags or triggers workflows.
 #
 # usage: scripts/release-check.sh vX.Y.Z[-rcN] [--install] [--skip-cosign] [--skip-download]
-#            [--registry ghcr.io/zyvorai] [--repo zyvorai/gryvia] [--namespace NS] [--keep-install] [--dry-run]
+#            [--registry ghcr.io/zyvorai] [--repo zyvorai/zyvor-gryvia] [--namespace NS] [--keep-install] [--dry-run]
 # Needs curl, python3, helm; cosign unless --skip-cosign; kubectl with --install.
 # Not run against a real release by the author (none is published yet): tests use fakes
 # (scripts/tests/release-check.test.sh).
@@ -19,7 +19,7 @@ set -uo pipefail
 
 usage() { sed -n '2,/^set -uo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; }
 
-TAG="" INSTALL=0 SKIP_COSIGN=0 SKIP_DL=0 REGISTRY=ghcr.io/zyvorai REPO=zyvorai/gryvia NS=gryvia-release-check KEEP=0 DRY=0
+TAG="" INSTALL=0 SKIP_COSIGN=0 SKIP_DL=0 REGISTRY=ghcr.io/zyvorai REPO=zyvorai/zyvor-gryvia NS=gryvia-release-check KEEP=0 DRY=0
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--install) INSTALL=1; shift ;;
@@ -43,7 +43,7 @@ VER="${TAG#v}"
 HOST="${REGISTRY%%/*}"
 ORG="${REGISTRY#*/}"
 IMAGES=(gpu-operator ai-operator quota-operator storage-operator network-operator network-intelligence-operator ebpf-collector api-gateway)
-CHARTS=(gryvia network-intelligence)
+CHARTS=(gryvia gryvia-network-intelligence)
 CLI_TARGETS=(linux-amd64 linux-arm64 darwin-arm64)
 IDENTITY_RE="^https://github.com/${REPO}/\\.github/workflows/release\\.yml@refs/.+\$"
 ISSUER=https://token.actions.githubusercontent.com
