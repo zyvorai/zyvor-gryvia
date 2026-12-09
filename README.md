@@ -15,6 +15,8 @@
 
 Gryvia ships Flight Recorder, eBPF fabric intelligence, workload intelligence, token+GPU FinOps, sovereign composition.
 
+Zyvor AI Labs is a member of [NVIDIA Inception](https://www.nvidia.com/en-us/startups/).
+
 [![Docs site](https://github.com/zyvorai/zyvor-gryvia/actions/workflows/pages.yml/badge.svg)](https://zyvorai.github.io/zyvor-gryvia/)
 [![License](https://img.shields.io/badge/License-Zyvor%20Production%202.0-0071e3?style=flat-square&labelColor=1d1d1f)](LICENSE)
 [![Kubernetes](https://img.shields.io/badge/Kubernetes-1.30+-0071e3?style=flat-square&labelColor=1d1d1f&logo=kubernetes&logoColor=white)](https://kubernetes.io/)
