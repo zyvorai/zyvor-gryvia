@@ -20,7 +20,7 @@ jobs:
         working-directory: services/gpu-runtime
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
       - run: python -m unittest test_deployment test_native_cuda test_kernels test_streams test_blas test_transfers test_mixed_blas test_graphs test_nccl test_nccl_job test_dnn test_dnn_ops test_convolution test_lt test_lt_epilogue -v
