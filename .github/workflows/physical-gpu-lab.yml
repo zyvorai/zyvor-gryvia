@@ -41,7 +41,7 @@ jobs:
       GPU_DRA_CLASS: ${{ inputs.dra_class }}
       GPU_COUNT: ${{ inputs.gpu_count }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Physical accelerator probe
