@@ -29,7 +29,7 @@ jobs:
           [[ "$MIXED" != "true" ]] || args+=(--mixed)
           [[ "$INT8" != "true" ]] || args+=(--int8)
           python3 services/gpu-runtime/validate_native.py "${args[@]}" | tee "$RUNNER_TEMP/native-cuda.json"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: success()
         with:
           name: native-cuda-validation
