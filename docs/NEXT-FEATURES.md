@@ -26,6 +26,8 @@ This ranked list focuses on features that differentiate a multi-tenant GPU platf
 - Integration point for a quote/attestation verifier (operator or webhook).
 - Job status records the attestation result.
 
+**Status:** Implementation started. See `features/confidential-gpu.md` and the `feat/confidential-gpu-admission` branch.
+
 **Builds on:** admission webhook, GPU node registration.
 
 ## Priority 3 — Production inference serving (vLLM / TensorRT-LLM / Triton)
