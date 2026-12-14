@@ -1,0 +1,1 @@
+$(cat /tmp/gryviaaijob_confidential.go)
