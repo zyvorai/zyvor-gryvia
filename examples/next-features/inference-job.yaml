@@ -1,0 +1,14 @@
+apiVersion: gryvia.io/v1alpha1
+kind: GryviaAIJob
+metadata:
+  name: vllm-serving
+  namespace: default
+spec:
+  type: inference
+  model: llama-70b
+  gpus: 4
+  gpuType: H100
+  image: vllm/vllm-openai:latest
+  inference:
+    engine: vllm
+    continuousBatching: true

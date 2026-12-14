@@ -1,0 +1,13 @@
+apiVersion: gryvia.io/v1alpha1
+kind: GryviaAIJob
+metadata:
+  name: confidential-training
+  namespace: default
+spec:
+  type: training
+  model: llama-70b
+  gpus: 8
+  gpuType: H100
+  image: nvcr.io/nvidia/pytorch:24.01-py3
+  security:
+    requireConfidential: true
