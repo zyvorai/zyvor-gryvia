@@ -1,6 +1,6 @@
 # Next Features for Gryvia (ranked)
 
-**Status: design and prioritization only.** Gryvia is alpha (`gryvia.io/v1alpha1`). Nothing here is committed. Hardware verification, Kueue/KAI GPU runs, and real vLLM/Triton workloads remain the highest-leverage open work (see [ROADMAP.md](../website/docs/guides/ROADMAP.md)).
+**Status: design + skeleton types on `feat/confidential-gpu-admission`.** Gryvia is alpha (`gryvia.io/v1alpha1`). Hardware verification, Kueue/KAI GPU runs, and real vLLM/Triton workloads remain the highest-leverage open work (see [ROADMAP.md](../website/docs/guides/ROADMAP.md)).
 
 This ranked list focuses on features that differentiate a multi-tenant GPU platform once the core placement, metering, and ML controllers are proven on real hardware. Each item includes why it matters, a minimal viable shape, and how it builds on existing CRDs/operators.
 
@@ -14,6 +14,8 @@ This ranked list focuses on features that differentiate a multi-tenant GPU platf
 - `GryviaAIJob` / `GryviaInferenceService` can request `runtime: mlx | llama.cpp | vllm` and get placed on the matching node class.
 - Shared billing: GPU-hour or memory-hour SKUs that cover both.
 
+**Status:** Skeleton types (`HybridFleetConfig`) added. See `features/hybrid-apple-nvidia.md`.
+
 **Builds on:** existing node selection scoring, tenants, quotas, metering.
 
 ## Priority 2 — Confidential GPU & attested jobs
@@ -26,7 +28,7 @@ This ranked list focuses on features that differentiate a multi-tenant GPU platf
 - Integration point for a quote/attestation verifier (operator or webhook).
 - Job status records the attestation result.
 
-**Status:** Control-plane hook implemented on `feat/confidential-gpu-admission`. Admission rejects jobs that require confidential GPUs when no CC-capable node is registered. Full quote verification remains open. See `features/confidential-gpu.md`.
+**Status:** Control-plane hook implemented. Admission rejects jobs that require confidential GPUs when no CC-capable node is registered. Full quote verification remains open. See `features/confidential-gpu.md`.
 
 **Builds on:** admission webhook, GPU node registration.
 
@@ -38,6 +40,8 @@ This ranked list focuses on features that differentiate a multi-tenant GPU platf
 - First-class templates / examples for vLLM with continuous batching, chunked prefill, and KV-cache metrics exported to the existing Flight Recorder / fabric signals.
 - Intent routing in the LLM gateway: route by model, max-tokens, or latency SLO; overflow to external provider when local capacity is exhausted (already sketched).
 - Canary + SLO gating that actually consumes vLLM Prometheus metrics.
+
+**Status:** Skeleton types (`InferenceServingConfig`) added. See `features/production-inference.md`.
 
 **Builds on:** inference service controller, LLM gateway, observability.
 
@@ -51,6 +55,8 @@ This ranked list focuses on features that differentiate a multi-tenant GPU platf
 - CLI: `gryvia workflow status|graph|logs|retry`.
 - Export to Argo (optional).
 
+**Status:** Skeleton types (`DynamicDAGConfig`) added. See `features/dynamic-dags.md`.
+
 **Builds on:** existing ML controllers and workflow CRD.
 
 ## Priority 5 — Carbon-aware & cost-aware placement
@@ -61,6 +67,8 @@ This ranked list focuses on features that differentiate a multi-tenant GPU platf
 - Optional node annotations or external signal (carbon intensity API, electricity price).
 - Scoring bonus in the existing node selection logic (same place as RDMA/NVLink scores).
 - Recommend-only mode first (status field `preferredForCarbon`).
+
+**Status:** Skeleton types (`CarbonAwareConfig`) added. See `features/carbon-aware.md`.
 
 **Builds on:** AI operator scoring, billing/SKU catalog.
 
@@ -73,6 +81,8 @@ This ranked list focuses on features that differentiate a multi-tenant GPU platf
 - GPU memory optimizer already exists; extend it with hard limits and eviction signals.
 - NetworkPolicy templates per tenant (already partially present).
 
+**Status:** Skeleton types (`IsolationConfig`) added. See `features/isolation.md`.
+
 **Builds on:** GPU sharing policy, tenant controller, admission.
 
 ## Priority 7 — Predictive reclaim & right-sizing
@@ -83,6 +93,8 @@ This ranked list focuses on features that differentiate a multi-tenant GPU platf
 - Idle detection via DCGM / eBPF metrics → recommend or auto-evict after a grace period (opt-in).
 - Right-size suggestions written to job status or a `GryviaCostPredictor` enhancement.
 
+**Status:** Skeleton types (`RightSizeConfig`) added. See `features/predictive-reclaim.md`.
+
 **Builds on:** checkpoint guard, cost predictor, usage records.
 
 ## How to use this list
@@ -91,5 +103,7 @@ This ranked list focuses on features that differentiate a multi-tenant GPU platf
 2. Open an issue linking the design.
 3. Implement behind a feature flag / opt-in controller so the alpha surface stays stable.
 4. Verify on real GPU hardware before claiming the feature in the README.
+
+All skeletons above are already on the `feat/confidential-gpu-admission` branch so they can land in a single PR.
 
 See also the current planned waves in the [ROADMAP](../website/docs/guides/ROADMAP.md).
