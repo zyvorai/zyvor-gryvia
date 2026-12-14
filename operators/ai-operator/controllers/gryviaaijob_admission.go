@@ -62,9 +62,43 @@ func (r *GryviaAIJobReconciler) admit(ctx context.Context, job *gryviav1.GryviaA
 // sticky, so a rejected job is never re-evaluated). Failing open: any lookup error lets the
 // job through with a Warning event and an AdmissionUnchecked condition.
 func (r *GryviaAIJobReconciler) admissionGate(ctx context.Context, job *gryviav1.GryviaAIJob) (bool, ctrl.Result, error) {
-	if (!r.AdmissionGate && !r.PreflightEnforce) || job.Status.Phase != PhasePending {
+	if job.Status.Phase != PhasePending {
 		return false, ctrl.Result{}, nil
 	}
+
+	// Confidential GPU check (Priority 2 next-features). Runs even when the main admission gate is off.
+	allowed, msg := r.checkConfidentialRequirement(ctx, job)
+	if !allowed {
+		log := r.Log.WithValues("gryviaaijob", job.Namespace+"/"+job.Name)
+		log.Info("confidential computing requirement not met", "reason", msg)
+		base := job.DeepCopy()
+		job.Status.Phase = PhaseRejected
+		job.Status.Message = msg
+		meta.SetStatusCondition(&job.Status.Conditions, metav1.Condition{
+			Type: "Rejected", Status: metav1.ConditionTrue, Reason: "ConfidentialGPURequired", Message: msg,
+			LastTransitionTime: metav1.Now(),
+		})
+		if err := r.Status().Patch(ctx, job, client.MergeFrom(base)); err != nil {
+			return true, ctrl.Result{}, err
+		}
+		if err := r.recordAttestation(ctx, job, false, msg); err != nil {
+			r.Log.Info("could not record attestation", "error", err.Error())
+		}
+		if r.Recorder != nil {
+			r.Recorder.Event(job, corev1.EventTypeWarning, "ConfidentialGPURequired", msg)
+		}
+		return true, ctrl.Result{}, nil
+	}
+	if job.Spec.Security != nil && job.Spec.Security.RequireConfidential && msg != "" {
+		if err := r.recordAttestation(ctx, job, true, msg); err != nil {
+			r.Log.Info("could not record attestation", "error", err.Error())
+		}
+	}
+
+	if (!r.AdmissionGate && !r.PreflightEnforce) {
+		return false, ctrl.Result{}, nil
+	}
+
 	log := r.Log.WithValues("gryviaaijob", job.Namespace+"/"+job.Name)
 
 	d, err := r.admit(ctx, job)

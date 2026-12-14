@@ -1,0 +1,12 @@
+apiVersion: gryvia.io/v1alpha1
+kind: GryviaAIJob
+metadata:
+  name: reclaim-enabled-job
+  namespace: default
+spec:
+  type: training
+  model: custom
+  gpus: 4
+  image: example/training:latest
+  rightSize:
+    enableIdleReclaim: true

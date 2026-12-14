@@ -44,6 +44,10 @@ type GryviaGpuNodeSpec struct {
 
 	// Labels are custom labels to apply to the node
 	Labels map[string]string `json:"labels,omitempty"`
+
+	// ConfidentialComputing indicates the node supports NVIDIA confidential computing / TEE.
+	// +optional
+	ConfidentialComputing bool `json:"confidentialComputing,omitempty"`
 }
 
 // GpuDriversConfig defines driver configuration
@@ -83,6 +87,10 @@ type GryviaGpuNodeStatus struct {
 
 	// LastHealthCheck is the timestamp of the last health check
 	LastHealthCheck *metav1.Time `json:"lastHealthCheck,omitempty"`
+
+	// ConfidentialComputing reports whether confidential computing is active on the node.
+	// +optional
+	ConfidentialComputing bool `json:"confidentialComputing,omitempty"`
 }
 
 // GpuDeviceStatus represents the status of a single GPU

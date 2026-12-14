@@ -1,47 +1,27 @@
 # Confidential GPU & Attested Workloads
 
-> **Status: design.** Not implemented. Targets NVIDIA Confidential Computing (Hopper/Blackwell) and similar TEEs.
+> **Status: control-plane hook implemented (alpha).** Types, node fields, and admission rejection are on the `feat/confidential-gpu-admission` branch. Full quote verification, node agent, CRD regeneration, and hardware testing remain open.
 
 ## Goal
 
 Allow a tenant or job to require that it only runs on attested confidential GPUs, and record the attestation result in the job status.
 
-## Node side
+## Current progress
 
-- `GryviaGpuNode` status (or labels) report `confidentialComputing: true` and the device mode.
-- Optional node agent or DaemonSet collects the quote / attestation evidence.
+- `GryviaAIJobSpec.Security.RequireConfidential` added.
+- `GryviaAIJobStatus.Attestation` added.
+- `GryviaGpuNode` Spec/Status `ConfidentialComputing` fields added.
+- `checkConfidentialRequirement` lists CC-capable nodes and rejects the job (PhaseRejected) when none exist.
+- Attestation status is recorded on the job.
+- Wired into `admissionGate` so the check runs even when the main admission gate is disabled.
 
-## Admission
+## Remaining
 
-Existing validating admission webhook is extended (opt-in):
-
-```yaml
-spec:
-  security:
-    requireConfidential: true
-    # optional: minAttestationLevel, allowedVendors, ...
-```
-
-If the selected node cannot prove attestation, the job stays Pending with a clear reason.
-
-## Status
-
-```yaml
-status:
-  attestation:
-    verified: true
-    timestamp: "2026-12-14T..."
-    quoteHash: "..."
-```
-
-## Implementation notes
-
-- Start with a webhook or external verifier; do not block the core scheduler.
-- Document the threat model: what is protected (model weights in GPU memory, intermediate activations) vs what is not.
-- Pair with the existing GPU memory optimizer and tenant NetworkPolicies.
-
-## Why it belongs in Gryvia
-
-Multi-tenant GPU-as-a-Service platforms are increasingly asked for confidential computing. Putting the policy next to the existing admission and billing path keeps the experience consistent.
+- Regenerate CRDs and `zz_generated.deepcopy.go`.
+- Unit tests for the requireConfidential path.
+- Node agent or DaemonSet that reports confidential computing capability and collects quotes.
+- Real attestation verifier integration.
+- Hardware validation on Hopper/Blackwell CC devices.
+- Scoring preference for CC nodes when the flag is set.
 
 See also [NEXT-FEATURES.md](../docs/NEXT-FEATURES.md).

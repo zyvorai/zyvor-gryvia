@@ -118,6 +118,38 @@ type GryviaAIJobSpec struct {
 	// ("gryvia") if that LocalQueue exists. Only applies to workloadKind "job".
 	// See docs/kueue-integration.md.
 	QueueName string `json:"queueName,omitempty"`
+
+	// Security configures optional confidential-computing requirements.
+	// +optional
+	Security *SecurityConfig `json:"security,omitempty"`
+
+	// Hybrid configures NVIDIA + Apple Silicon placement preferences.
+	// +optional
+	Hybrid *HybridFleetConfig `json:"hybrid,omitempty"`
+
+	// Inference configures production serving options.
+	// +optional
+	Inference *InferenceServingConfig `json:"inference,omitempty"`
+
+	// Carbon configures carbon-aware placement bias.
+	// +optional
+	Carbon *CarbonAwareConfig `json:"carbon,omitempty"`
+
+	// Isolation configures stronger isolation levels.
+	// +optional
+	Isolation *IsolationConfig `json:"isolation,omitempty"`
+
+	// RightSize configures idle reclaim and right-sizing recommendations.
+	// +optional
+	RightSize *RightSizeConfig `json:"rightSize,omitempty"`
+}
+
+// SecurityConfig holds optional security and attestation requirements for a job.
+type SecurityConfig struct {
+	// RequireConfidential asks that the job only run on nodes that report confidential computing
+	// (NVIDIA CC / TEE). When true the admission path checks for at least one CC-capable GryviaGpuNode.
+	// Full quote verification is not yet implemented; this is the first control-plane hook.
+	RequireConfidential bool `json:"requireConfidential,omitempty"`
 }
 
 // DistributedConfig defines distributed training configuration
@@ -263,6 +295,20 @@ type GryviaAIJobStatus struct {
 	// Elastic is the current and desired size of an elastic job's Indexed Job.
 	// +optional
 	Elastic *ElasticStatus `json:"elastic,omitempty"`
+
+	// Attestation records the result of a confidential-computing check when requested.
+	// +optional
+	Attestation *AttestationStatus `json:"attestation,omitempty"`
+}
+
+// AttestationStatus records the result of a confidential-computing check for a job.
+type AttestationStatus struct {
+	// Verified is true when a CC-capable node was found (full quote verification is future work).
+	Verified bool `json:"verified,omitempty"`
+	// Message explains the outcome.
+	Message string `json:"message,omitempty"`
+	// CheckedAt is when the check ran.
+	CheckedAt *metav1.Time `json:"checkedAt,omitempty"`
 }
 
 // AIJobDataset is the dataset locality decision for a job.

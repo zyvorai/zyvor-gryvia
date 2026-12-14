@@ -1,0 +1,12 @@
+apiVersion: gryvia.io/v1alpha1
+kind: GryviaAIJob
+metadata:
+  name: isolated-training
+  namespace: default
+spec:
+  type: training
+  model: custom
+  gpus: 2
+  image: example/training:latest
+  isolation:
+    level: kata

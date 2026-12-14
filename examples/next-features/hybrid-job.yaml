@@ -1,0 +1,13 @@
+apiVersion: gryvia.io/v1alpha1
+kind: GryviaAIJob
+metadata:
+  name: hybrid-mlx-job
+  namespace: default
+spec:
+  type: fine-tuning
+  model: llama-8b
+  gpus: 1
+  image: ghcr.io/example/mlx-job:latest
+  hybrid:
+    preferredRuntime: mlx
+    allowAppleSilicon: true
