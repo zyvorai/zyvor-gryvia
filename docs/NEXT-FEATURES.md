@@ -26,7 +26,7 @@ This ranked list focuses on features that differentiate a multi-tenant GPU platf
 - Integration point for a quote/attestation verifier (operator or webhook).
 - Job status records the attestation result.
 
-**Status:** Implementation started. See `features/confidential-gpu.md` and the `feat/confidential-gpu-admission` branch.
+**Status:** Control-plane hook implemented on `feat/confidential-gpu-admission`. Admission rejects jobs that require confidential GPUs when no CC-capable node is registered. Full quote verification remains open. See `features/confidential-gpu.md`.
 
 **Builds on:** admission webhook, GPU node registration.
 
