@@ -203,6 +203,20 @@ pub fn tenant_get_lines(t: &Value, color: bool) -> Vec<String> {
     if !managed.is_empty() {
         lines.push(row("Managed namespaces", managed.join(", ")));
     }
+    let (region, tier) = (
+        str_at(t, "/spec/billing/region"),
+        str_at(t, "/spec/billing/tier"),
+    );
+    if !region.is_empty() || !tier.is_empty() {
+        lines.push(row(
+            "Price region / tier",
+            format!(
+                "{} / {}",
+                if region.is_empty() { "-" } else { region },
+                if tier.is_empty() { "-" } else { tier }
+            ),
+        ));
+    }
     lines
 }
 
@@ -370,5 +384,15 @@ Total: 2 tenants";
         let beta = tenant_get_lines(&fixture()[1], false).join("\n");
         assert!(beta.contains("all enabled SKUs"));
         assert!(beta.contains("unlimited"));
+    }
+
+    #[test]
+    fn get_report_shows_price_region_and_tier() {
+        let t = serde_json::json!({"metadata": {"name": "eu"}, "spec": {"billing": {"region": "eu-west"}}});
+        let text = tenant_get_lines(&t, false).join("\n");
+        assert!(text.contains("Price region / tier"));
+        assert!(text.contains("eu-west / -"));
+        let plain = tenant_get_lines(&fixture()[1], false).join("\n");
+        assert!(!plain.contains("Price region"));
     }
 }

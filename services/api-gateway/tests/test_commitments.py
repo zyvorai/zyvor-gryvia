@@ -114,3 +114,17 @@ def test_finalize_refuses_unfinished_month_and_other_currency(make_client, fake_
     assert "has not ended" in c.post(f"/api/invoices/acme/{now:%Y-%m}/finalize").json()["detail"]
     r = c.post("/api/invoices/acme/2026-09/finalize")
     assert r.status_code == 409 and "EUR" in r.json()["detail"]
+
+
+def test_pricing_api(make_client, fake_k8s):
+    tenant(fake_k8s, "alpha")
+    c = make_client("tenants")
+    r = c.put("/api/tenants/alpha/pricing", json={"region": "eu-west", "tier": "premium"})
+    assert r.status_code == 200 and r.json()["spec"]["region"] == "eu-west" and r.json()["spec"]["tier"] == "premium"
+    r = c.put("/api/tenants/alpha/pricing", json={"region": "us-east"})  # tier left out clears it
+    assert r.json()["spec"]["region"] == "us-east" and "tier" not in r.json()["spec"]
+    for bad in ({"region": "no spaces"}, {"tier": ""}, {"zone": "x"}):
+        assert c.put("/api/tenants/alpha/pricing", json=bad).status_code == 422, bad
+    assert c.put("/api/tenants/none/pricing", json={"region": "x"}).status_code == 404
+    assert make_client("tenants", role="tenant", tenants=["alpha"]).put(
+        "/api/tenants/alpha/pricing", json={"tier": "free"}).status_code == 403

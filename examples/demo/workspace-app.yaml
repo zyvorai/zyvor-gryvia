@@ -1,0 +1,21 @@
+# A generic app workspace with an extra exposed port (a tiny HTTP echo server). The image reference is an example
+# of a well-known upstream image by name and tag; it was not pulled or run when this file was written. With the
+# workspace proxy on, open the main page with `gryvia workspace open demo-app -n gryvia-system` and the extra
+# port with `gryvia workspace open demo-app --port 9090 -n gryvia-system`.
+apiVersion: gryvia.io/v1alpha1
+kind: GryviaWorkspace
+metadata:
+  name: demo-app
+  namespace: gryvia-system
+spec:
+  type: app
+  image: hashicorp/http-echo:1.0
+  args: ["-listen=:5678", "-text=hello from demo-app"]
+  ports:
+    - name: web
+      port: 5678
+    - name: metrics
+      port: 9090
+  cpuRequest: 100m
+  memRequest: 64Mi
+  memLimit: 256Mi

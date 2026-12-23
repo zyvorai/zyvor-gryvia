@@ -26,6 +26,7 @@ It runs as `/manager llm-gateway`, a mode of the ai-operator binary (same image)
 | Latency targets: sliding-window quantiles, a slow local model overflowing to a provider within the residency rules, fast models and thin data staying local, faster providers first and slow ones skipped, fallback to local, steering between shared replicas, tracker fed by real request timing | `operators/ai-operator/pkg/llmgateway/latency_test.go` (race detector, `httptest` stand-ins that delay their first token) |
 
 | Rate limits, overflow and residency on a real k3s cluster (Kubeza v1.0.0, December 2026, no GPU) with a stand-in local model that answers 200, 429 or 503 and a stand-in provider: 5 requests a minute gives 200 x5 then 429 with `Retry-After`, an OpenAI `rate_limit_error` body and `gryvia_llm_rate_limited_total{limit="requests"}`; the limit lifts when the `GryviaQuota` is deleted; a local 429 overflows as `saturated` and a 503 as `unavailable`, with `X-Gryvia-Overflow`, the provider name absent from the response and present in the usage record; a model outside every allow rule is not sent out; `gryvia_llm_overflow_requests_total`, the duration histogram and token counters appear | Manual run with `GryviaInferenceService` stand-ins; not part of CI |
+| Load test: throughput, TTFT/TPOT/end-to-end percentiles, token counts, error breakdown, the caps (concurrency, requests, duration, tokens, prompt size), one test per namespace with a cooldown, abort when everything fails, quotas applied, scope and auth | `operators/ai-operator/pkg/llmgateway/loadtest_test.go` (race detector, a fake model server with configurable TTFT and token pace); CLI table in `cli/src/commands/llm.rs` tests |
 
 | Not verified | Why |
 | --- | --- |
@@ -115,6 +116,7 @@ curl http://<release>-llm-gateway.gryvia-system.svc.cluster.local:8080/v1/chat/c
 | `GET /v1/models` | The models the key may call |
 | `POST /v1/chat/completions`, `/v1/completions`, `/v1/embeddings` | Proxied to the model's endpoint; streaming responses are relayed event by event |
 | `POST /v1/retrieve` | Nearest chunks of a `GryviaVectorIndex` of the key's namespace; the query embedding is metered (see [RAG](rag.md)) |
+| `POST /v1/loadtest` | A bounded load test of a model (see [Load test](#load-test)) |
 | `GET /healthz` | No key needed |
 
 Errors use the OpenAI shape `{"error": {"message", "type", "code"}}`: 401 (missing or unknown key), 404 (unknown model
@@ -358,6 +360,47 @@ provider model and reads a quantile from them for every request.
   model). The target steers new requests; it does not interrupt running ones and is not an SLA guarantee. Replicas
   with little traffic have few samples and enforce nothing.
 - Without an overflow policy (`--overflow-policy-file`) there are no targets.
+## Load test
+
+`POST /v1/loadtest` (and `gryvia llm loadtest`) drives concurrent chat requests at one model through the gateway and
+reports what it saw. It needs a key that may call the model, like any request.
+
+```bash
+gryvia llm loadtest chat --concurrency 4 --requests 40 --max-tokens 128      # GRYVIA_LLM_GATEWAY_URL, GRYVIA_LLM_KEY
+curl .../v1/loadtest -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"model":"chat","concurrency":4,"requests":40,"durationSeconds":30,"maxTokens":128}'
+```
+
+The body takes `model`, `concurrency` (default 1), `requests` (10), `durationSeconds` (30: no new request starts after
+it), `maxTokens` (64), `prompt` (a short fixed one) and `stream` (true; without a stream there is no TTFT or TPOT).
+The reply has `attempted`, `succeeded`, `failed`, `errors` by HTTP status, `overflowed`, `requestsPerSecond`,
+`inputTokens`, `outputTokens`, `outputTokensPerSecond`, and `ttftMs`, `tpotMs` and `e2eMs` as
+`{samples, p50, p90, p95, p99, max}` in milliseconds, plus `stopped` (`completed`, `duration`, or `aborted`) and the
+`limits` in force. TTFT is the time to the first event with generated output; TPOT is the mean time per output token
+after the first; percentiles are nearest-rank over the successful requests.
+
+**Safety caps.** A test over a cap is refused with 400, never trimmed:
+
+| Cap | Default (flag) | Hard ceiling, whatever the flag |
+| --- | --- | --- |
+| Concurrency | 8 (`--loadtest-max-concurrency`; `0` turns the endpoint off) | 64 |
+| Requests per test | 500 (`--loadtest-max-requests`) | 5000 |
+| Duration | 1m (`--loadtest-max-duration`) | 10m |
+| `max_tokens` per request | 256 (`--loadtest-max-tokens`) | 1024 |
+| Prompt | 2000 characters | 2000 |
+
+- Only models the key may call can be tested, and only through this gateway: the endpoint cannot be pointed at any
+  other URL.
+- One test per namespace at a time and at least 10 s between two tests of a namespace (429 with `Retry-After`); at most
+  two tests at once per replica.
+- A test whose first 10 requests all fail stops (`aborted`) instead of hammering a broken model.
+- Each request has a 1 minute timeout. Requests already started when the duration ends finish, so a test can run up to
+  that much longer than `durationSeconds`.
+- The requests are real traffic: they are routed, overflowed, rate limited, **billed and metered** under the key, and
+  count against its `tokensPerDay` and per-minute limits. A key under its limits is the only guard on cost beyond the
+  caps above.
+- The load is generated by a gateway replica, so results include the gateway's own overhead and the network between
+  the gateway and the model, not between you and the gateway. It does not simulate many users with different prompts.
 
 ## Scale to zero
 
@@ -394,5 +437,6 @@ proxy timeouts above the cold-start time: the api-gateway playground allows 300 
 | `--counter-namespace` | `$POD_NAMESPACE` (the chart sets it) |
 | `--idempotency-ttl` | `24h` |
 | `--idempotency-max-entries` | `10000` (`0` disables) |
+| `--loadtest-max-concurrency`, `--loadtest-max-requests`, `--loadtest-max-duration`, `--loadtest-max-tokens` | `8`, `500`, `1m`, `256` |
 | `--max-body-bytes` | 16 MiB |
 | `--upstream-timeout` | `10m` |

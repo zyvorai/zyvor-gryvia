@@ -33,6 +33,35 @@ def rates_from_skus(skus: list) -> Dict[str, float]:
     return rates
 
 
+def _same(a: Any, b: Any) -> bool:
+    return isinstance(a, str) and isinstance(b, str) and a.lower() == b.lower()
+
+
+def price_for(spec: Dict[str, Any], region: str = "", tier: str = "") -> Dict[str, Any]:
+    """The price a tenant in ``region``/``tier`` pays for a SKU spec: the same rule as the quota operator
+    (GryviaGpuSkuSpec.PriceFor). An entry applies when each of its region and tier that is set equals the
+    tenant's; the most specific wins (region and tier, then region only, then tier only), else the base
+    ``hourlyRate``/``currency``. Returns ``{hourlyRate, currency, region?, tier?}``; region/tier name the entry."""
+    base_cur = (spec.get("currency") or "USD").upper()
+    best, best_score = None, 0
+    for p in spec.get("prices") or []:
+        r, t = p.get("region") or "", p.get("tier") or ""
+        if (not r and not t) or (r and not _same(r, region)) or (t and not _same(t, tier)):
+            continue
+        score = 3 if r and t else 2 if r else 1
+        if score > best_score:
+            best, best_score = p, score
+    if best is None:
+        return {"hourlyRate": float(spec.get("hourlyRate") or 0), "currency": base_cur}
+    out: Dict[str, Any] = {"hourlyRate": float(best.get("hourlyRate") or 0),
+                           "currency": (best.get("currency") or base_cur).upper()}
+    if best.get("region"):
+        out["region"] = best["region"]
+    if best.get("tier"):
+        out["tier"] = best["tier"]
+    return out
+
+
 async def load_rates(custom: Any) -> Dict[str, float]:
     """gpuType -> hourly rate per GPU from enabled SKUs; the fallback table when none exist."""
     try:

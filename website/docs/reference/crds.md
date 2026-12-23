@@ -27,6 +27,7 @@ Gryvia defines 50 custom resources in the `gryvia.io` API group (version `v1alph
 | `GryviaGpuNode` | `gryviagpunodes` | Cluster | gpu-operator | `gpuCount`, `gpuType`, `nodeName` | `bandwidth`, `computeCapability`, `drivers`, `healthCheck`, `interconnect`, `labels`, `memoryGB`, `rdma`, … |
 | `GryviaGpuPool` | `gryviagpupools` | Cluster | gpu-operator | none | `allowedTenants`, `isolation`, `maxVGpusPerCard`, `nodeSelector`, `overcommit`, `sharingPolicyRef`, `sharingRatio` |
 | `GryviaGpuSku` | `gryviagpuskus` | Cluster | none | `gpuType`, `hourlyRate` | `billingBasis`, `billingGranularity`, `currency`, `description`, `enabled`, `gpusPerUnit`, `memoryGiB`, `spotDiscount` |
+| `GryviaGpuSku` | `gryviagpuskus` | Cluster | none | `gpuType`, `hourlyRate` | `billingBasis`, `billingGranularity`, `currency`, `description`, `enabled`, `gpusPerUnit`, `memoryGiB`, `prices`, … |
 | `GryviaHealthCheck` | `gryviahealthchecks` | Cluster | gpu-operator | `target` | `checks`, `onFailure`, `remediation`, `schedule` |
 | `GryviaInferenceInsight` | `gryviainferenceinsights` | Namespaced | network-intelligence | none | `analysisWindow`, `targetService` |
 | `GryviaInferenceService` | `gryviainferenceservices` | Namespaced | ai-operator | `backend`, `modelRef` | `args`, `autoscaling`, `canary`, `gpuCount`, `gpuType`, `healthCheck`, `image`, `replicas`, … |
