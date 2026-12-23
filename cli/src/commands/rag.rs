@@ -93,8 +93,8 @@ pub async fn reingest(client: &GryviaClient, name: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn retrieve_body(index: &str, query: &str, top_k: u32) -> Value {
-    json!({"index": index, "query": query, "topK": top_k})
+pub fn retrieve_body(index: &str, query: &str, top_k: u32, mode: &str) -> Value {
+    json!({"index": index, "query": query, "topK": top_k, "mode": mode})
 }
 
 /// The LLM gateway to query: `--llm-gateway-url` / `GRYVIA_LLM_GATEWAY_URL` and a key of the index's namespace.
@@ -170,10 +170,11 @@ pub async fn query(
     index: &str,
     text: &str,
     top_k: u32,
+    mode: &str,
     output: &str,
 ) -> Result<()> {
     let reply = GatewayClient::new(cfg)
-        .post_json("/v1/retrieve", &retrieve_body(index, text, top_k))
+        .post_json("/v1/retrieve", &retrieve_body(index, text, top_k, mode))
         .await?;
     if output != "table" {
         return crate::output::print_serialized(output, &reply);
@@ -191,8 +192,8 @@ mod tests {
     #[test]
     fn body_and_gateway_config() {
         assert_eq!(
-            retrieve_body("kb", "q", 3),
-            json!({"index": "kb", "query": "q", "topK": 3})
+            retrieve_body("kb", "q", 3, "hybrid"),
+            json!({"index": "kb", "query": "q", "topK": 3, "mode": "hybrid"})
         );
         let cfg = llm_gateway(Some("http://localhost:8080/"), Some(" gk-1 ")).unwrap();
         assert_eq!(cfg.base_url, "http://localhost:8080");

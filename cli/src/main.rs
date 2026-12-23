@@ -605,7 +605,7 @@ enum Commands {
     /// A GryviaVectorIndex (namespaced, -n) names a GryviaDataset, an embedding model published on the LLM gateway
     /// and a store (a managed Qdrant or an external one). The ai-operator (chart value aiOperator.rag.enabled)
     /// ingests each dataset version; `query` calls the gateway's /v1/retrieve with a key of the same namespace.
-    #[command(after_help = examples(&["gryvia rag index create -f examples/rag/vector-index.yaml -n tenant-alpha", "gryvia rag index list -n tenant-alpha", "gryvia rag reingest handbook -n tenant-alpha", "gryvia rag query handbook quotas --top-k 3", "gryvia rag index delete handbook -n tenant-alpha --yes"]))]
+    #[command(after_help = examples(&["gryvia rag index create -f examples/rag/vector-index.yaml -n tenant-alpha", "gryvia rag index list -n tenant-alpha", "gryvia rag reingest handbook -n tenant-alpha", "gryvia rag query handbook quotas --top-k 3", "gryvia rag query handbook E1042 --mode hybrid", "gryvia rag index delete handbook -n tenant-alpha --yes"]))]
     Rag {
         #[command(subcommand)]
         action: RagCommands,
@@ -949,6 +949,10 @@ enum RagCommands {
         /// Number of chunks (at most 50)
         #[arg(long, default_value_t = 4)]
         top_k: u32,
+
+        /// Search mode: vector (default), keyword (exact words, no embedding) or hybrid (both, fused)
+        #[arg(long, value_parser = ["vector", "keyword", "hybrid"], default_value = "vector")]
+        mode: String,
 
         /// LLM gateway base URL
         #[arg(long, env = "GRYVIA_LLM_GATEWAY_URL")]
@@ -1673,13 +1677,14 @@ async fn run() -> Result<()> {
                     index,
                     query,
                     top_k,
+                    mode,
                     llm_gateway_url,
                     key,
                     output,
                 },
         } => {
             let cfg = commands::rag::llm_gateway(llm_gateway_url.as_deref(), key.as_deref())?;
-            commands::rag::query(cfg, index, query, *top_k, output.as_str()).await?;
+            commands::rag::query(cfg, index, query, *top_k, mode, output.as_str()).await?;
             return Ok(());
         }
         // Talks only to the api-gateway.
