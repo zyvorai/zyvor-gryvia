@@ -1,52 +1,41 @@
-# Hybrid NVIDIA + Apple Silicon Scheduling
+# Hybrid fleets (NVIDIA + Apple Silicon) — design sketch
 
-> **Status: design.** Not implemented. Relies on the separate [zyvor-gryvia-apple](https://github.com/zyvorai/zyvor-gryvia-apple) agent ideas and the existing Gryvia node selection + tenant model.
+**Priority 1** from [NEXT-FEATURES.md](../docs/NEXT-FEATURES.md).
 
 ## Goal
 
-One control plane, one set of tenants/quotas/billing, that can place:
+One control plane that can place and bill work on both discrete NVIDIA GPUs and Apple Silicon unified memory (Mac Studios / Mac Minis running MLX or llama.cpp), under the same tenants, quotas and SKUs.
 
-- CUDA training / vLLM inference on NVIDIA GPUs (full, fractional, MIG)
-- MLX fine-tunes, llama.cpp, or local inference on Apple Silicon unified memory
+## Minimal viable shape
 
-## Admission model
+1. **Node registration**
+   - New optional CRD `GryviaAppleNode` (or extend `GryviaGpuNode` with a `runtimeClass` / `memoryType` field).
+   - Lightweight agent (DaemonSet or host process) reports unified memory size, available cores, and supported runtimes (`mlx`, `llama.cpp`).
 
-| Resource | NVIDIA path | Apple path |
-|----------|-------------|------------|
-| Compute  | `nvidia.com/gpu` or MIG profile | GPU cores / Neural Engine (reported by agent) |
-| Memory   | GPU memory (DCGM) | Unified memory reservation (existing Apple design) |
-| Placement| Existing scoring (GPU type, RDMA, NVLink, free capacity) | Score on free unified memory + thermal/idle state |
+2. **Admission & scoring**
+   - AI operator node selection already scores on GPU type, free memory, RDMA, etc.
+   - Add a parallel path: if the job requests `runtime: mlx` or `memoryType: unified`, score only Apple nodes; otherwise prefer NVIDIA.
+   - Quotas can be expressed in GPU-hours or memory-GiB-hours so both classes count against the same budget.
 
-A job declares `spec.runtime: vllm | mlx | llama.cpp | pytorch`. The scheduler filters nodes by runtime capability.
+3. **Job / InferenceService**
+   - `GryviaAIJob.spec.runtime` and `GryviaInferenceService.spec.runtime` accept `vllm | mlx | llama.cpp`.
+   - Placement writes the chosen node class into status.
 
-## Minimal CRD sketch
+4. **Billing**
+   - SKU catalog already supports region/tier prices. Add optional `memoryGiBHour` rate for unified-memory SKUs.
+   - Usage records carry `memoryType` so reports can split NVIDIA vs Apple spend.
 
-```yaml
-apiVersion: gryvia.io/v1alpha1
-kind: GryviaAIJob
-metadata:
-  name: mlx-finetune
-spec:
-  runtime: mlx
-  resources:
-    memoryGiB: 24          # unified memory reservation
-    gpuCores: 8            # optional
-  image: ...               # or agent-local model path
-  command: ["python", "train_mlx.py"]
-```
+## Non-goals for the first slice
 
-## Agent
+- Full MIG-style partitioning of unified memory.
+- Automatic image conversion between CUDA and MLX.
+- Cross-node distributed training that mixes the two architectures.
 
-Reuse the lightweight Swift/Python agent pattern from Gryvia for Apple: it heartbeats node status (memory free, GPU utilization, owner present, thermal) into a `GryviaGpuNode` or a new kind. No need to run full Kubernetes on the Mac for the first version; the agent can be a worker that the control plane talks to directly (same model as the Apple repo).
+## Next concrete steps
 
-## Billing
+- [ ] Define the CRD delta (or new kind) and regenerate.
+- [ ] Stub the agent that creates `GryviaAppleNode` objects.
+- [ ] Extend the scoring function with a `memoryType` filter (behind a feature flag).
+- [ ] Add one example job YAML and a unit test for the scorer.
 
-SKU catalog already exists. Add memory-hour or core-hour prices so Apple and NVIDIA consumption land in the same `GryviaUsageRecord` / invoice path.
-
-## Open questions
-
-- Do Macs join the Kubernetes cluster (kind/k3s node) or stay external workers?
-- How to handle model weight transfer (shared PVC vs agent-local cache)?
-- Owner-awareness / yield-and-resume for desktop Macs (already designed in the Apple repo).
-
-See also [NEXT-FEATURES.md](../docs/NEXT-FEATURES.md).
+This is design only; no runtime changes yet.
