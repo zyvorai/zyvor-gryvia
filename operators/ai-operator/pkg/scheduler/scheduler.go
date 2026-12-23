@@ -318,6 +318,7 @@ func getAvailableGPUs(node corev1.Node, gpuUsage map[string]int64) int64 {
 
 // scoreNodes assigns a score to each node based on various factors
 func scoreNodes(nodes []corev1.Node, job *gryviav1.GryviaAIJob, gpuUsage map[string]int64) []NodeScore {
+	nodes = filterByMemoryType(nodes, job)
 	scored := make([]NodeScore, len(nodes))
 
 	for i, node := range nodes {
