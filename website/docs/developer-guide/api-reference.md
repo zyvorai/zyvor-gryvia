@@ -139,6 +139,7 @@ Deployments and Services, workflows and tuners create child jobs, and registry e
 | `POST /api/invoices/{tenant}/{YYYY-MM}/void` | admin, billing ledger | Body `{"reason": "..."}`; voids a Finalized (not Paid) invoice, which is kept |
 | `GET /api/ledger/{tenant}/verify` | admin or own tenant, billing ledger | Recompute the tenant's hash chain: `{entries, valid, problems[], headSequence, headHash, hashVersion}` |
 | `PUT /api/tenants/{name}/commitment`, `DELETE` | admin | Monthly minimum spend of a tenant; invoices bill the shortfall as `commitment-shortfall` ([billing ledger](https://github.com/zyvorai/zyvor-gryvia/blob/main/docs/billing-ledger.md#monthly-commitments)) |
+| `PUT /api/tenants/{name}/pricing` | admin | Billing region and tier of a tenant, which pick its prices on `GryviaGpuSku` `spec.prices` ([region and tier pricing](https://github.com/zyvorai/zyvor-gryvia/blob/main/docs/billing-ledger.md#region-and-tier-pricing)) |
 | `POST /api/invoices/{tenant}/{YYYY-MM}/stripe` | admin, Stripe test mode | Create and finalize a Stripe invoice for a Finalized `GryviaInvoice`; stores `spec.payment` once |
 | `POST /api/billing/stripe/webhook` | Stripe signature | `invoice.paid` (test mode only) sets the matching invoice to Paid |
 

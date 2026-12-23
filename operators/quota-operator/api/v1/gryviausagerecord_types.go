@@ -28,6 +28,10 @@ type GryviaUsageRecordSpec struct {
 	// Sku is the name of the matching GryviaGpuSku, empty when the default price table was used
 	Sku string `json:"sku,omitempty"`
 
+	// PriceRegion and PriceTier name the SKU price entry that set rate (empty when the base price applied)
+	PriceRegion string `json:"priceRegion,omitempty"`
+	PriceTier   string `json:"priceTier,omitempty"`
+
 	// Gpus is the whole GPU unit count (TotalGPUs); kept for compatibility and dashboards that
 	// expect an integer slot count.
 	Gpus int32 `json:"gpus"`

@@ -23,3 +23,25 @@ spec:
   currency: USD
   description: "NVIDIA T4 16GB for inference and light training"
   enabled: true
+---
+# Region and tier prices: a tenant with spec.billing.region/tier pays the most specific match.
+apiVersion: gryvia.io/v1alpha1
+kind: GryviaGpuSku
+metadata:
+  name: h100-regional
+spec:
+  gpuType: H100
+  gpusPerUnit: 1
+  hourlyRate: 6.5
+  currency: USD
+  prices:
+    - region: eu-west
+      hourlyRate: 6.9
+      currency: EUR
+    - region: eu-west
+      tier: premium
+      hourlyRate: 8.4
+      currency: EUR
+    - tier: premium
+      hourlyRate: 7.5
+  enabled: true

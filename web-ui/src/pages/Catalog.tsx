@@ -8,7 +8,7 @@ import { errorMessage } from '@/lib/errors'
 import { notify } from '@/lib/notify'
 import { fieldAria } from '@/lib/forms'
 import { useIsAdmin } from '@/lib/useRole'
-import { BILLING_BASES, EMPTY_SKU_FORM, buildSkuBody, formatRate, skuErrors, skuToForm, spotRate, visibleSkus, type BillingBasis, type Sku, type SkuForm } from '@/lib/cloud'
+import { BILLING_BASES, pricesToText, EMPTY_SKU_FORM, buildSkuBody, formatRate, skuErrors, skuToForm, spotRate, visibleSkus, type BillingBasis, type Sku, type SkuForm } from '@/lib/cloud'
 import { formatPercent } from '@/lib/format'
 import type { FilterDef, SortAccessor } from '@/lib/tableState'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
@@ -96,6 +96,19 @@ export default function Catalog() {
       render: (s) =>
         s.spec.memoryGiB ? (
           <span title={`${formatRate(s.spec.vramGiBHourlyRate, s.spec.currency)} per GiB-hour; billed by ${s.spec.billingBasis === 'vram' ? 'VRAM' : s.spec.billingBasis === 'max' ? 'the larger of compute share and VRAM' : 'compute share'}`}>{`${s.spec.memoryGiB} GiB`}</span>
+        ) : (
+          '—'
+        ),
+    },
+    {
+      key: 'prices',
+      header: 'Your price',
+      numeric: true,
+      render: (s) =>
+        s.spec.effectivePrice ? (
+          <span title={s.spec.effectivePrice.region || s.spec.effectivePrice.tier ? `Price for ${[s.spec.effectivePrice.region, s.spec.effectivePrice.tier].filter(Boolean).join(' / ')}` : 'The base price'}>{formatRate(s.spec.effectivePrice.hourlyRate, s.spec.effectivePrice.currency)}</span>
+        ) : s.spec.prices?.length ? (
+          <span className="mono" title={pricesToText(s.spec.prices)}>{`${s.spec.prices.length} regional`}</span>
         ) : (
           '—'
         ),
@@ -267,6 +280,11 @@ function SkuModal({ sku, onClose }: { sku: Sku | null; onClose: () => void }) {
             </select>
           </label>
         </div>
+        <label className="field">
+          Region and tier prices
+          <textarea rows={3} value={form.prices} onChange={(e) => set({ prices: e.target.value })} placeholder={'eu-west 4.40 EUR\neu-west/premium 5.50 EUR\n/premium 5.00'} spellCheck={false} {...fieldAria(`${uid}-prices`, shown('prices'))} />
+          {msg('prices', shown('prices'), 'Optional, one per line: region, region/tier or /tier, the rate and a currency (the SKU currency if left out). A tenant pays the most specific match.')}
+        </label>
         <label className="field">
           Description
           <input type="text" value={form.description} onChange={(e) => set({ description: e.target.value })} placeholder="80 GB, NVLink" autoComplete="off" />

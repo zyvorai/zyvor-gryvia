@@ -90,6 +90,17 @@ spec:
                   purchaseOrder:
                     description: PurchaseOrder number
                     type: string
+                  region:
+                    description: Region selects the region price of a GryviaGpuSku
+                      (spec.prices); empty uses the base price
+                    pattern: ^[A-Za-z0-9]([-A-Za-z0-9._]{0,61}[A-Za-z0-9])?$
+                    type: string
+                  tier:
+                    description: |-
+                      Tier selects the tier price of a GryviaGpuSku (spec.prices), for example standard or premium. It is a price
+                      class the provider assigns; it does not change scheduling priority.
+                    pattern: ^[A-Za-z0-9]([-A-Za-z0-9._]{0,61}[A-Za-z0-9])?$
+                    type: string
                 type: object
               description:
                 description: Description of the tenant
