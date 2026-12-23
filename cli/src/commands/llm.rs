@@ -1,7 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-//! `gryvia llm keys|models|usage`: the LLM gateway (docs/llm-gateway.md) through the Kubernetes API.
+//! `gryvia llm keys|models|usage|loadtest`: the LLM gateway (docs/llm-gateway.md) through the Kubernetes API.
 //!
 //! A key is a Secret in the gateway's key namespace (default gryvia-llm-keys) labelled gryvia.io/llm-key=true that
 //! holds only the sha256 of the key and the namespace it belongs to; `keys create` prints the key once. Models are
@@ -20,6 +20,7 @@ use serde_json::{json, Value};
 
 use crate::client::GryviaClient;
 use crate::display;
+use crate::gateway::{GatewayClient, GatewayConfig};
 use crate::ui::{self, Cell2, Marker};
 
 const KEY_LABEL: &str = "gryvia.io/llm-key";
@@ -459,6 +460,133 @@ pub async fn usage(
     Ok(())
 }
 
+/// Body of the gateway's `POST /v1/loadtest`.
+pub fn loadtest_body(
+    model: &str,
+    concurrency: u32,
+    requests: u32,
+    duration: u32,
+    max_tokens: u32,
+    prompt: Option<&str>,
+    stream: bool,
+) -> Value {
+    let mut body = json!({"model": model, "concurrency": concurrency, "requests": requests,
+        "durationSeconds": duration, "maxTokens": max_tokens, "stream": stream});
+    if let Some(p) = prompt {
+        body["prompt"] = json!(p);
+    }
+    body
+}
+
+fn dist_cells(label: &str, d: &Value) -> Vec<Cell2> {
+    let f = |k: &str| match d.get(k).and_then(Value::as_f64) {
+        Some(v) if d.get("samples").and_then(Value::as_i64).unwrap_or(0) > 0 => {
+            (format!("{v:.1}"), None)
+        }
+        _ => ("-".to_string(), None),
+    };
+    vec![
+        (label.to_string(), None),
+        f("p50"),
+        f("p90"),
+        f("p95"),
+        f("p99"),
+        f("max"),
+        (
+            d.get("samples")
+                .and_then(Value::as_i64)
+                .unwrap_or(0)
+                .to_string(),
+            None,
+        ),
+    ]
+}
+
+/// The result of a load test as a summary and a latency table (milliseconds).
+pub fn loadtest_lines(r: &Value, color: bool) -> Vec<String> {
+    let n = |p: &str| r.pointer(p).and_then(Value::as_i64).unwrap_or(0);
+    let x = |p: &str| r.pointer(p).and_then(Value::as_f64).unwrap_or(0.0);
+    let mut lines = vec![
+        ui::header(
+            &format!(
+                "Load test of {} ({} concurrent, {})",
+                str_at(r, "/model"),
+                n("/concurrency"),
+                if r.pointer("/stream").and_then(Value::as_bool) == Some(true) {
+                    "streaming"
+                } else {
+                    "not streaming"
+                }
+            ),
+            color,
+        ),
+        String::new(),
+        format!(
+            "Requests:    {} sent, {} ok, {} failed ({}), {} served by an overflow provider",
+            n("/attempted"),
+            n("/succeeded"),
+            n("/failed"),
+            str_at(r, "/stopped"),
+            n("/overflowed")
+        ),
+        format!(
+            "Throughput:  {:.2} requests/s, {:.1} output tokens/s over {:.1}s",
+            x("/requestsPerSecond"),
+            x("/outputTokensPerSecond"),
+            x("/durationSeconds")
+        ),
+        format!(
+            "Tokens:      {} input, {} output",
+            n("/inputTokens"),
+            n("/outputTokens")
+        ),
+    ];
+    if let Some(errs) = r.get("errors").and_then(Value::as_object) {
+        if !errs.is_empty() {
+            let parts: Vec<String> = errs.iter().map(|(k, v)| format!("HTTP {k}: {v}")).collect();
+            lines.push(format!("Errors:      {}", parts.join(", ")));
+        }
+    }
+    lines.push(String::new());
+    let rows = vec![
+        dist_cells("TTFT", &r["ttftMs"]),
+        dist_cells("TPOT", &r["tpotMs"]),
+        dist_cells("END TO END", &r["e2eMs"]),
+    ];
+    lines.extend(ui::grid(
+        &["MS", "P50", "P90", "P95", "P99", "MAX", "SAMPLES"],
+        &rows,
+        color,
+    ));
+    lines.push(String::new());
+    lines.push(
+        "These requests were billed and counted against the key's quotas like real traffic."
+            .to_string(),
+    );
+    lines
+}
+
+/// Runs the test on the gateway and prints the result. The HTTP timeout covers the longest test plus the
+/// time the gateway lets requests in flight finish.
+pub async fn loadtest(
+    mut cfg: GatewayConfig,
+    body: &Value,
+    duration: u32,
+    output: &str,
+) -> Result<()> {
+    cfg.timeout = std::time::Duration::from_secs(u64::from(duration) + 90);
+    let reply = GatewayClient::new(cfg)
+        .post_json("/v1/loadtest", body)
+        .await?;
+    if output != "table" {
+        return crate::output::print_serialized(output, &reply);
+    }
+    for line in loadtest_lines(&reply, ui::color_enabled()) {
+        println!("{line}");
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -481,6 +609,38 @@ mod tests {
             hash_key("abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+    }
+
+    #[test]
+    fn loadtest_body_and_table() {
+        let b = loadtest_body("chat", 4, 40, 30, 128, None, true);
+        assert_eq!(
+            b,
+            json!({"model": "chat", "concurrency": 4, "requests": 40, "durationSeconds": 30,
+                "maxTokens": 128, "stream": true})
+        );
+        assert_eq!(
+            loadtest_body("chat", 1, 1, 1, 1, Some("hi"), false)["prompt"],
+            "hi"
+        );
+        let r = json!({"model": "chat", "concurrency": 4, "stream": true, "stopped": "completed",
+            "attempted": 40, "succeeded": 38, "failed": 2, "errors": {"429": 2}, "overflowed": 0,
+            "durationSeconds": 12.5, "requestsPerSecond": 3.04, "outputTokens": 2432, "inputTokens": 342,
+            "outputTokensPerSecond": 194.6,
+            "ttftMs": {"samples": 38, "p50": 120.0, "p90": 200.0, "p95": 250.0, "p99": 400.0, "max": 410.0},
+            "tpotMs": {"samples": 38, "p50": 15.0, "p90": 20.0, "p95": 22.0, "p99": 30.0, "max": 31.0},
+            "e2eMs": {"samples": 0}});
+        let text = loadtest_lines(&r, false).join("\n");
+        for want in [
+            "Load test of chat",
+            "38 ok",
+            "HTTP 429: 2",
+            "194.6 output tokens/s",
+            "120.0",
+            "TPOT",
+        ] {
+            assert!(text.contains(want), "{want}: {text}");
+        }
     }
 
     #[test]

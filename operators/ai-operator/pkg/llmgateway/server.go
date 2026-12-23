@@ -52,6 +52,8 @@ type Gateway struct {
 	Idempotency *IdempotencyStore
 	// Latency holds recent latency samples for the latency targets of the overflow policy; nil disables them.
 	Latency *LatencyTracker
+	// LoadTest serves POST /v1/loadtest, a bounded load test of a model through this gateway; nil leaves it 404.
+	LoadTest *LoadTester
 
 	wakes, touches throttle
 }
@@ -89,6 +91,9 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !g.withIdempotency(w, r, key, func(w http.ResponseWriter, r *http.Request) { g.proxy(w, r, key) }) {
 			g.proxy(w, r, key)
 		}
+		g.proxy(w, r, key)
+	case r.URL.Path == "/v1/loadtest" && r.Method == http.MethodPost && g.LoadTest != nil:
+		g.loadtest(w, r, key)
 	case r.URL.Path == "/v1/retrieve" && r.Method == http.MethodPost && g.Indexes != nil:
 		g.retrieve(w, r, key)
 	default:
