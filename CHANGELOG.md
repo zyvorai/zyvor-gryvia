@@ -279,3 +279,6 @@ current numbers are 49 CRDs (43 with a registered controller) and 47 eBPF progra
 - The dashboard bundle no longer contains a login credential; the gateway validates sign-in.
 - The chart runs no root containers: the TLS Secret is mounted with `fsGroup` instead of a root init container.
 - Login attempts are constant-time compared, delayed on failure and rate limited per client address.
+
+### Known issue
+- k8s.io v0.38.0 brings structured-merge-diff v7. controller-runtime v0.25.3 still uses v6, so tests that import the fake client fail to compile. Tracked until a newer controller-runtime is available.
