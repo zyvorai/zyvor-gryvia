@@ -373,6 +373,8 @@ func scoreNodes(nodes []corev1.Node, job *gryviav1.GryviaAIJob, gpuUsage map[str
 		// Score based on general node resources
 		score += calculateResourceScore(node)
 
+		score = applyCarbonAware(score, node, job)
+
 		scored[i] = NodeScore{
 			NodeName: node.Name,
 			Score:    score,
