@@ -191,3 +191,19 @@ Rules:
   region or tier; no per-tenant price overrides below the SKU; no currency conversion (each price is stated, never
   derived). Upgrade the CRDs (`GryviaGpuSku`, `GryviaTenant`, `GryviaUsageRecord`) first: Helm does not upgrade
   CRDs, and an older schema drops the new fields.
+
+
+### Setting region and tier
+
+```bash
+# Admin API
+curl -X PUT -H "Authorization: Bearer $TOKEN" \
+  https://<gateway>/api/tenants/my-team/pricing \
+  -d '{"region":"eu-west","tier":"premium"}'
+
+# Or patch the CR
+kubectl patch gryviatenant my-team --type=merge \
+  -p '{"spec":{"billing":{"region":"eu-west","tier":"premium"}}}'
+```
+
+`gryvia tenant get` shows the current region and tier. The catalog page uses the effective price for the caller's tenant.
