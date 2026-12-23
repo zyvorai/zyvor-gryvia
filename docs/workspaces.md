@@ -90,7 +90,7 @@ gryvia workspace resume nb -n team-a
 gryvia workspace delete nb -n team-a --yes   # also deletes the volume and its data
 ```
 
-`get` and `create -f <file>` work as for the other kinds; `ws` is an alias of `workspace`.
+`workspace new` also takes `--type app` and repeatable `--port [NAME=]PORT`; see [Apps and exposed ports](#apps-and-exposed-ports). `get` and `create -f <file>` work as for the other kinds; `ws` is an alias of `workspace`.
 
 ### SSH and sync (kubectl)
 
@@ -104,6 +104,57 @@ gryvia workspace sync nb --path ./src   # kubectl cp into /workspace/
 
 Both commands patch `gryvia.io/last-activity` so idle pause timers reset. There is no SSH daemon in the
 pod by default; this is an exec wrapper (SkyPilot-style local UX without opening NetPol for port 22).
+
+## Apps and exposed ports
+
+`spec.type: app` runs any HTTP image, and `spec.ports` exposes ports of any workspace type through the same
+authenticated gateway.
+
+```yaml
+apiVersion: gryvia.io/v1alpha1
+kind: GryviaWorkspace
+metadata: {name: chat, namespace: team-a}
+spec:
+  type: app
+  image: ghcr.io/open-webui/open-webui:main   # example reference; not pulled or run when this was written
+  storage: 20Gi
+  mountPath: /app/backend/data                # default /workspace
+  readinessPath: /health                      # default /
+  ports:
+    - {name: web, port: 8080}                 # the first port is the main one (opened like any workspace)
+    - {name: api, port: 11434}
+```
+
+- **App rules**: `image` and at least one port are required (a workspace that breaks them goes `Failed` with the
+  reason in `status.message`); `command` and `args` replace the image's entrypoint. No Jupyter token or code-server
+  password is injected, and idle detection is off (there is no activity endpoint), so use `maxLifetimeHours` or pause
+  by hand. Port numbers are unique, names are DNS labels of at most 15 characters (`http` is reserved), at most 16
+  ports; for Jupyter and VS Code the workspace's own 8888 / 8080 cannot be listed.
+- **How a port is reached**: the Service and NetworkPolicy gain the ports (a running workspace picks up changes on
+  the next reconcile; the pod is not restarted). With the workspace proxy on, port `P` is served at
+  `<publicURL>/wsp/<namespace>/<name>/P/`. `POST /api/workspaces/{name}/ports/{P}/open` (same authentication and
+  tenant scope as `open`, only for declared ports of a Running or Idle workspace) returns a 120-second launch link
+  that sets a cookie limited to that port's path; a cookie for one port or workspace is useless for another, and it is
+  not passed to the workload. The gateway removes the path prefix before forwarding, so the workload sees `/`.
+  Without the proxy, `status.ports[].url` is the in-cluster address.
+- **Status**: `status.ports` lists every exposed port as `{name, port, primary, url}`; `gryvia workspace ports NAME`
+  prints it and the dashboard card shows an Open button for each extra port.
+- **Limits**: only HTTP and WebSocket traffic is proxied (no raw TCP or UDP); an application that builds absolute
+  URLs from the root of the host (many web UIs do) may not work under a path prefix, in which case use its own
+  base-path setting if it has one. Behaviour of specific third-party images has not been verified.
+
+```bash
+gryvia workspace new chat --type app --image ghcr.io/open-webui/open-webui:main --port web=8080 --port api=11434 -n team-a
+gryvia workspace ports chat -n team-a
+gryvia workspace open chat --port 11434
+```
+
+## Logs
+
+`GET /api/workspaces/{name}/logs?tail=200` (1 to 2000 lines, tenant-scoped; the gateway needs `pods/log` get, which
+the chart's gateway ClusterRole already has) returns `{pod, container, lines, truncated, message?}` for the
+`workspace` container; a paused workspace has no pod and answers with an empty list and a message. CLI:
+`gryvia workspace logs NAME --tail 100` (needs `GRYVIA_GATEWAY_URL`); the Workspaces page has a Logs button.
 
 ## Job idle autostop
 

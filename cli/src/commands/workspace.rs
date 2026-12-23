@@ -55,6 +55,8 @@ pub const WORKSPACES: KindSpec = KindSpec {
 pub struct NewWorkspace {
     pub name: String,
     pub ws_type: String,
+    /// `PORT` or `NAME=PORT` entries.
+    pub ports: Vec<String>,
     pub gpus: u32,
     pub gpu_type: Option<String>,
     pub image: Option<String>,
@@ -63,9 +65,42 @@ pub struct NewWorkspace {
     pub idle_pause: bool,
 }
 
+/// Parse `PORT` or `NAME=PORT` into a CRD `spec.ports` entry.
+pub fn parse_port(raw: &str) -> Result<Value> {
+    let (name, num) = match raw.split_once('=') {
+        Some((n, p)) => (Some(n), p),
+        None => (None, raw),
+    };
+    let port: u32 = num
+        .parse()
+        .ok()
+        .filter(|p| (1..=65535).contains(p))
+        .with_context(|| format!("--port {raw:?}: the port must be a number from 1 to 65535"))?;
+    match name {
+        None => Ok(json!({ "port": port })),
+        Some(n) => {
+            let ok = !n.is_empty()
+                && n.len() <= 15
+                && n.chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+                && !n.starts_with('-')
+                && !n.ends_with('-');
+            if !ok {
+                bail!(
+                    "--port {raw:?}: the name is at most 15 lowercase letters, digits or hyphens"
+                );
+            }
+            Ok(json!({ "name": n, "port": port }))
+        }
+    }
+}
+
 pub fn build_workspace(w: &NewWorkspace, namespace: &str) -> Result<Value> {
-    if !matches!(w.ws_type.as_str(), "jupyter" | "vscode") {
-        bail!("--type is jupyter or vscode");
+    if !matches!(w.ws_type.as_str(), "jupyter" | "vscode" | "app") {
+        bail!("--type is jupyter, vscode or app");
+    }
+    if w.ws_type == "app" && (w.image.is_none() || w.ports.is_empty()) {
+        bail!("--type app needs --image and at least one --port");
     }
     if w.idle_pause && w.idle_timeout_minutes.is_none() {
         bail!("--idle-pause needs --idle-timeout");
@@ -82,6 +117,14 @@ pub fn build_workspace(w: &NewWorkspace, namespace: &str) -> Result<Value> {
     }
     if let Some(s) = &w.storage {
         spec["storage"] = json!(s);
+    }
+    if !w.ports.is_empty() {
+        let ports = w
+            .ports
+            .iter()
+            .map(|p| parse_port(p))
+            .collect::<Result<Vec<_>>>()?;
+        spec["ports"] = Value::Array(ports);
     }
     if let Some(m) = w.idle_timeout_minutes {
         spec["idleTimeoutMinutes"] = json!(m);
@@ -241,13 +284,78 @@ pub fn launch_url(base_url: &str, reply: &Value) -> Result<String> {
     }
 }
 
-pub async fn open(gateway: Option<GatewayConfig>, name: &str, print_only: bool) -> Result<()> {
+/// Print the exposed ports of a workspace from its status.
+pub async fn ports(client: &GryviaClient, name: &str) -> Result<()> {
+    let ws = get_workspace(client, name).await?;
+    print!("{}", format_ports(&ws));
+    Ok(())
+}
+
+/// A table of `status.ports`: name, port, whether it is the main one and the URL.
+pub fn format_ports(ws: &Value) -> String {
+    let list = ws
+        .pointer("/status/ports")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if list.is_empty() {
+        return "No ports reported yet (the operator fills status.ports once the workspace is reconciled).\n".into();
+    }
+    let mut out = format!("{:<16} {:<6} {:<8} URL\n", "NAME", "PORT", "MAIN");
+    for p in &list {
+        out.push_str(&format!(
+            "{:<16} {:<6} {:<8} {}\n",
+            p.get("name").and_then(Value::as_str).unwrap_or("-"),
+            p.get("port").and_then(Value::as_u64).unwrap_or(0),
+            if p.get("primary").and_then(Value::as_bool).unwrap_or(false) {
+                "yes"
+            } else {
+                ""
+            },
+            p.get("url").and_then(Value::as_str).unwrap_or("-"),
+        ));
+    }
+    out
+}
+
+/// Recent log lines through the gateway (`GET /api/workspaces/{name}/logs`).
+pub async fn logs(gateway: Option<GatewayConfig>, name: &str, tail: u32) -> Result<()> {
+    let Some(cfg) = gateway else {
+        bail!("gryvia workspace logs goes through the api-gateway: set --gateway or GRYVIA_GATEWAY_URL (and GRYVIA_API_KEY)");
+    };
+    let reply = GatewayClient::new(cfg)
+        .get_json(&format!("/api/workspaces/{name}/logs?tail={tail}"))
+        .await?;
+    print!("{}", format_logs(&reply));
+    Ok(())
+}
+
+pub fn format_logs(reply: &Value) -> String {
+    let mut out = String::new();
+    if let Some(lines) = reply.get("lines").and_then(Value::as_array) {
+        for l in lines.iter().filter_map(Value::as_str) {
+            out.push_str(l);
+            out.push('\n');
+        }
+    }
+    if let Some(m) = reply.get("message").and_then(Value::as_str) {
+        out.push_str(&format!("({m})\n"));
+    }
+    out
+}
+
+pub async fn open(
+    gateway: Option<GatewayConfig>,
+    name: &str,
+    port: Option<u16>,
+    print_only: bool,
+) -> Result<()> {
     let Some(cfg) = gateway else {
         bail!("gryvia workspace open goes through the api-gateway: set --gateway or GRYVIA_GATEWAY_URL (and GRYVIA_API_KEY)");
     };
     let base = cfg.base_url.clone();
     let reply = GatewayClient::new(cfg)
-        .post_json(&format!("/api/workspaces/{name}/open"), &json!({}))
+        .post_json(&open_path(name, port), &json!({}))
         .await?;
     let url = launch_url(&base, &reply)?;
     if print_only || open_browser(&url).is_err() {
@@ -257,6 +365,13 @@ pub async fn open(gateway: Option<GatewayConfig>, name: &str, print_only: bool) 
     }
     println!("Opened workspace {name} in your browser.");
     Ok(())
+}
+
+fn open_path(name: &str, port: Option<u16>) -> String {
+    match port {
+        Some(p) => format!("/api/workspaces/{name}/ports/{p}/open"),
+        None => format!("/api/workspaces/{name}/open"),
+    }
 }
 
 fn open_browser(url: &str) -> std::io::Result<()> {
@@ -344,6 +459,79 @@ mod tests {
     }
 
     #[test]
+    fn app_workspace_with_ports_matches_the_crd() {
+        let crd: serde_yaml::Value = serde_yaml::from_str(include_str!(
+            "../../../crds/gryvia.io_gryviaworkspaces.yaml"
+        ))
+        .unwrap();
+        let props = crd["spec"]["versions"][0]["schema"]["openAPIV3Schema"]["properties"]["spec"]
+            ["properties"]
+            .as_mapping()
+            .unwrap();
+        let mut w = ws("chat");
+        w.ws_type = "app".into();
+        w.image = Some("example/app:1".into());
+        w.ports = vec!["web=3000".into(), "9090".into()];
+        let out = build_workspace(&w, "ml").unwrap();
+        for key in out["spec"].as_object().unwrap().keys() {
+            assert!(
+                props.contains_key(key.as_str()),
+                "spec.{key} is not in the CRD"
+            );
+        }
+        assert_eq!(
+            out["spec"]["ports"],
+            json!([{"name": "web", "port": 3000}, {"port": 9090}])
+        );
+    }
+
+    #[test]
+    fn app_needs_image_and_port_and_ports_are_validated() {
+        let mut w = ws("chat");
+        w.ws_type = "app".into();
+        assert!(build_workspace(&w, "ml").is_err());
+        w.image = Some("x".into());
+        assert!(build_workspace(&w, "ml").is_err());
+        for bad in [
+            "0",
+            "70000",
+            "abc",
+            "=80",
+            "Web=80",
+            "-a=80",
+            "averyveryverylongname=80",
+            "a=b",
+        ] {
+            assert!(parse_port(bad).is_err(), "{bad}");
+        }
+        assert_eq!(
+            parse_port("tb=6006").unwrap(),
+            json!({"name": "tb", "port": 6006})
+        );
+    }
+
+    #[test]
+    fn open_paths_and_output_formats() {
+        assert_eq!(open_path("nb", None), "/api/workspaces/nb/open");
+        assert_eq!(
+            open_path("nb", Some(9090)),
+            "/api/workspaces/nb/ports/9090/open"
+        );
+        let ws = json!({"status": {"ports": [
+            {"name": "web", "port": 3000, "primary": true, "url": "https://g/ws/ml/chat/"},
+            {"name": "api", "port": 11434, "url": "https://g/wsp/ml/chat/11434/"}]}});
+        let t = format_ports(&ws);
+        assert!(
+            t.contains("web") && t.contains("yes") && t.contains("https://g/wsp/ml/chat/11434/"),
+            "{t}"
+        );
+        assert!(format_ports(&json!({})).contains("No ports reported"));
+        let l =
+            format_logs(&json!({"lines": ["a", "b"], "message": "container is not running yet"}));
+        assert_eq!(l, "a\nb\n(container is not running yet)\n");
+    }
+
+    #[test]
     fn launch_urls() {
         let abs = json!({"url": "https://g.example.com/ws/ml/nb/?gryvia_launch=t"});
         assert_eq!(
@@ -361,7 +549,7 @@ mod tests {
 
     #[tokio::test]
     async fn open_needs_a_gateway() {
-        let err = open(None, "nb", true).await.unwrap_err();
+        let err = open(None, "nb", None, true).await.unwrap_err();
         assert!(err.to_string().contains("GRYVIA_GATEWAY_URL"), "{err}");
     }
 }
