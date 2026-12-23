@@ -176,7 +176,12 @@ func Run(args []string) error {
 	if *idemMax > 0 {
 		idempotency = NewIdempotencyStore(*idemTTL, *idemMax)
 	}
+	var loadTester *LoadTester
+	if *ltConc > 0 {
+		loadTester = NewLoadTester(*ltConc, *ltReqs, *ltDur, *ltTokens)
+	}
 	gw := &Gateway{
+		LoadTest:    loadTester,
 		Overflow:    overflow,
 		Idempotency: idempotency,
 		Latency:     NewLatencyTracker(),
@@ -188,21 +193,6 @@ func Run(args []string) error {
 		Client:      &http.Client{Timeout: *timeout},
 		MaxBody:     *maxBody,
 		Activator:   &KubeActivator{Client: direct},
-	var loadTester *LoadTester
-	if *ltConc > 0 {
-		loadTester = NewLoadTester(*ltConc, *ltReqs, *ltDur, *ltTokens)
-	}
-	gw := &Gateway{
-		LoadTest:  loadTester,
-		Overflow:  overflow,
-		Intent:    intent,
-		Source:    source,
-		Indexes:   source,
-		Meter:     meter,
-		Quotas:    quotas,
-		Client:    &http.Client{Timeout: *timeout},
-		MaxBody:   *maxBody,
-		Activator: &KubeActivator{Client: direct},
 	}
 	go every(ctx, *quotaEvery, func() {
 		if err := quotas.Refresh(ctx); err != nil {
