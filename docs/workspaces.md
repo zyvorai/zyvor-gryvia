@@ -172,3 +172,22 @@ gryvia submit --image my/debug:1 --gpu 1 --idle-timeout 30m --type inference -- 
 Without `spec.image` the operator uses `quay.io/jupyter/pytorch-notebook:cuda12-latest` (Jupyter docker-stacks, CUDA
 12 and PyTorch; several GB) or `codercom/code-server:latest`. Both are moving tags; pin a digest with
 `--workspace-jupyter-image` and `--workspace-code-image` (chart `aiOperator.extraArgs`) for reproducible workspaces.
+
+### Quick example: app workspace with extra ports
+
+```bash
+# Create an app workspace exposing ports 8080 and 3000
+gryvia workspace new my-app --type app --image hashicorp/http-echo:1.0 \
+  --port 8080 --port metrics=3000
+
+# Open the main port in the browser
+gryvia workspace open my-app
+
+# Open a named port
+gryvia workspace open my-app --port 3000
+
+# Tail logs
+gryvia workspace logs my-app --tail 100
+```
+
+Declared ports appear on the Workspaces page with Open buttons and a Logs viewer.
