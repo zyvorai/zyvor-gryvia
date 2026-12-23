@@ -15,12 +15,14 @@ the data).
 | --- | --- |
 | Managed store (Service, non-root StatefulSet, PVC), external store with a mirrored API key, the index's own gateway key (raw key in the index's namespace, hash in the key namespace), ingestion Jobs per dataset version, spec change, reingest annotation and schedule tick, Ready/Failed/suspended states, validation, finalizer clean-up | Fake-client tests in `operators/ai-operator/controllers/gryviavectorindex_controller_test.go` |
 | `/v1/retrieve`: namespace scoping, 404/409/400/429, query embedding through the published model, metering, Qdrant search request and reply mapping, store API key | `operators/ai-operator/pkg/llmgateway/retrieve_test.go` (`httptest` backends) |
+| `mode` keyword and hybrid: the scroll request shape, BM25 ranking, reciprocal rank fusion, a keyword-only hit surfacing in hybrid, no embedding or metering for keyword, fallbacks and 400/502 | `operators/ai-operator/pkg/llmgateway/hybrid_test.go` (stand-in Qdrant over a small corpus; its scroll emulates case-sensitive substring matching) |
 | Reading text, JSONL and HTML, skipping binaries, chunking, batching, retries, the new-collection-then-alias switch, removal of old collections, the termination message | `examples/rag/test_ingest.py` (in-process fake gateway and Qdrant) |
 | Routes, CLI and dashboard helpers | `services/api-gateway/tests/test_vector_indexes.py`, `cli/src/commands/rag.rs`, `web-ui/src/lib/rag.test.ts` |
 | The whole path on kind: the real Qdrant image (`-unprivileged`, uid 1000) and the real ingestion image, a dataset from a stand-in file server, embeddings from a stand-in OpenAI server published on the gateway, Ready with the expected counts, the right nearest chunk, metering, reingest and deletion | The "RAG" steps of `.github/workflows/e2e-ml.yml`; these steps also passed on a single-node k3s host (2026-10-01) |
 
 | Not verified | Why |
 | --- | --- |
+| Keyword and hybrid retrieval against a real Qdrant (the `points/scroll` request with `should` text matches, with and without a full-text index), and result quality | Only a stand-in store was used; the request shape follows Qdrant's documented API and has not been run against the real image |
 | A real embedding model served by vLLM | No GPU in CI; the stand-in returns OpenAI-shaped embeddings |
 | External stores other than a Qdrant API (Qdrant Cloud has not been tried either) | Only Qdrant's REST API is implemented |
 | Large datasets against a real store and model | Chunks are embedded and upserted as they are read (below), and a 69 MiB, 300,000-record JSONL corpus peaked at 0.2 MiB of Python allocations with stub embedder and store (339.5 MiB before the change); throughput and Qdrant behaviour at that size have not been measured |
@@ -157,6 +159,29 @@ curl http://<release>-llm-gateway.<namespace>:8080/v1/retrieve \
   | 409 | The index has not finished its first ingestion |
   | 502 | The embedding server or the store fails |
 
+- **Search modes.** `"mode"` is `vector` (default, as above), `keyword` or `hybrid`. Vector search misses exact
+  identifiers (an error code, a SKU, a function name); keyword search finds them.
+
+  | Mode | What happens |
+  | --- | --- |
+  | `vector` | Embed the query and take the nearest chunks. Scores are cosine similarity |
+  | `keyword` | No embedding, so no tokens are metered (the request still counts against the key's request limits). The gateway asks the store for chunks whose `text` contains any of the query's words, ranks them with BM25 and returns the best `topK` |
+  | `hybrid` | Both searches (the vector pool is `3 x topK`, at most 100; the keyword pool `10 x topK`, at most 200), merged with reciprocal rank fusion (`1/(60+rank)` per list). The embedding is metered as for `vector`. `score` is the fused score, which is not comparable to a cosine score, and each hit lists the searches that found it in `via` |
+
+  ```bash
+  curl .../v1/retrieve -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+    -d '{"index": "handbook", "query": "error E1042 node drained", "topK": 4, "mode": "hybrid"}'
+  gryvia rag query handbook "error E1042" --mode hybrid
+  ```
+
+  Keyword search uses the first 8 distinct words of the query, without very short words and common English stop
+  words (a query made only of those is a 400 for `keyword`, and `hybrid` falls back to vector). Limits to know: the
+  keyword search is a store-side text filter over the chunk `text`, not an index lookup, so on a large collection it
+  scans (a full-text payload index on `text` in Qdrant makes it fast; ingestion does not create one); the filter asks
+  for each word in lower-case, Capitalised and UPPER case, so other mixed-case spellings can be missed by the
+  store (ranking is case-insensitive); BM25 statistics (idf, average length) are taken over the candidate chunks, not
+  the whole collection; there is no stemming. Hybrid uses a failing keyword search as an error (502) rather than
+  quietly answering from vectors alone. An unknown `mode` is a 400.
 - Pass the returned `text` fields to a chat model as context: `/v1/chat/completions` through the same gateway.
 
 ## Gateway routes, CLI and dashboard
@@ -166,7 +191,7 @@ curl http://<release>-llm-gateway.<namespace>:8080/v1/retrieve \
 | `GET/POST /api/vector-indexes`, `GET/DELETE /api/vector-indexes/{name}`, `POST .../{name}/reingest`, `.../suspend`, `.../resume` | Manage indexes; the list also returns `retrieveURL` |
 | `gryvia rag index list\|get\|create -f\|delete` | The same through the Kubernetes API |
 | `gryvia rag reingest <name>` | Sets `gryvia.io/reingest` |
-| `gryvia rag query <index> <text> [--top-k N]` | Calls `/v1/retrieve` (`GRYVIA_LLM_GATEWAY_URL`, `GRYVIA_LLM_KEY`); needs no kubeconfig |
+| `gryvia rag query <index> <text> [--top-k N] [--mode vector\|keyword\|hybrid]` | Calls `/v1/retrieve` (`GRYVIA_LLM_GATEWAY_URL`, `GRYVIA_LLM_KEY`); needs no kubeconfig |
 | Dashboard: Models → Vector indexes | Table, details, re-ingest, suspend/resume, delete, a curl example |
 
 Tenant roles (`gryvia-tenant-viewer`, `-member`, `-admin`) can read `gryviavectorindexes`. Members and admins can

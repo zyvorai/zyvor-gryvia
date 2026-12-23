@@ -81,6 +81,8 @@ type RetrieveRequest struct {
 	Index string `json:"index"`
 	Query string `json:"query"`
 	TopK  int    `json:"topK"`
+	// Mode is "vector" (default), "keyword" or "hybrid" (both, fused with reciprocal rank fusion).
+	Mode string `json:"mode"`
 }
 
 // RetrieveHit is one chunk of a /v1/retrieve reply.
@@ -89,6 +91,8 @@ type RetrieveHit struct {
 	Text   string  `json:"text"`
 	Source string  `json:"source"`
 	Chunk  int64   `json:"chunk"`
+	// Via names the searches that found the chunk (hybrid mode only): "vector", "keyword".
+	Via []string `json:"via,omitempty"`
 }
 
 // retrieve embeds the query through the index's embedding model (metered under the caller's key) and returns the
@@ -104,6 +108,19 @@ func (g *Gateway) retrieve(w http.ResponseWriter, r *http.Request, k Key) {
 	}
 	if len(req.Query) > maxQueryChars {
 		WriteError(w, http.StatusBadRequest, openAIErrorInvalid, fmt.Sprintf("query over %d characters", maxQueryChars))
+		return
+	}
+	switch req.Mode {
+	case "":
+		req.Mode = ModeVector
+	case ModeVector, ModeKeyword, ModeHybrid:
+	default:
+		WriteError(w, http.StatusBadRequest, openAIErrorInvalid, `mode must be "vector", "keyword" or "hybrid"`)
+		return
+	}
+	terms := queryTerms(req.Query)
+	if req.Mode == ModeKeyword && len(terms) == 0 {
+		WriteError(w, http.StatusBadRequest, openAIErrorInvalid, "the query has no searchable words for a keyword search")
 		return
 	}
 	if req.TopK <= 0 {
@@ -123,6 +140,24 @@ func (g *Gateway) retrieve(w http.ResponseWriter, r *http.Request, k Key) {
 	}
 	if !idx.Queryable {
 		WriteError(w, http.StatusConflict, openAIErrorInvalid, fmt.Sprintf("index %q has not finished its first ingestion", req.Index))
+		return
+	}
+
+	if req.Mode == ModeKeyword {
+		// No embedding: nothing is metered, but the request still counts against the key's limits.
+		if !g.allowed(w, r, k, idx.EmbedModel) {
+			return
+		}
+		cands, err := g.scroll(r.Context(), idx, terms, min(req.TopK*10, maxKeywordPool))
+		if err != nil {
+			WriteError(w, http.StatusBadGateway, "api_error", "searching the vector store: "+err.Error())
+			return
+		}
+		hits := bm25Rank(cands, terms)
+		if len(hits) > req.TopK {
+			hits = hits[:req.TopK]
+		}
+		g.writeRetrieve(w, idx, req.Mode, hits, Usage{})
 		return
 	}
 
@@ -153,14 +188,42 @@ func (g *Gateway) retrieve(w http.ResponseWriter, r *http.Request, k Key) {
 		return
 	}
 
-	hits, err := g.search(r.Context(), idx, vector, req.TopK)
+	if req.Mode == ModeVector {
+		hits, err := g.search(r.Context(), idx, vector, req.TopK)
+		if err != nil {
+			WriteError(w, http.StatusBadGateway, "api_error", "searching the vector store: "+err.Error())
+			return
+		}
+		g.writeRetrieve(w, idx, req.Mode, hits, usage)
+		return
+	}
+
+	// Hybrid: a wider vector pool and a keyword pool, ranked separately and fused. A query with no searchable
+	// words is answered by the vector search alone.
+	vhits, err := g.search(r.Context(), idx, vector, min(req.TopK*3, maxVectorPool))
 	if err != nil {
 		WriteError(w, http.StatusBadGateway, "api_error", "searching the vector store: "+err.Error())
 		return
 	}
+	lists, via := [][]RetrieveHit{vhits}, []string{ModeVector}
+	if len(terms) > 0 {
+		cands, err := g.scroll(r.Context(), idx, terms, min(req.TopK*10, maxKeywordPool))
+		if err != nil {
+			WriteError(w, http.StatusBadGateway, "api_error", "searching the vector store: "+err.Error())
+			return
+		}
+		lists, via = append(lists, bm25Rank(cands, terms)), append(via, ModeKeyword)
+	}
+	g.writeRetrieve(w, idx, req.Mode, fuseRRF(lists, via, req.TopK), usage)
+}
+
+func (g *Gateway) writeRetrieve(w http.ResponseWriter, idx Index, mode string, hits []RetrieveHit, usage Usage) {
+	if hits == nil {
+		hits = []RetrieveHit{}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
-		"object": "list", "index": idx.Name, "model": idx.EmbedModel, "data": hits,
+		"object": "list", "index": idx.Name, "model": idx.EmbedModel, "mode": mode, "data": hits,
 		"usage": map[string]int64{"prompt_tokens": usage.PromptTokens, "total_tokens": usage.PromptTokens},
 	})
 }
