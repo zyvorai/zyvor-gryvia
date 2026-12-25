@@ -2,6 +2,8 @@
 
 <img src="docs/assets/hero.svg" width="100%" alt="Gryvia: schedule AI work on shared GPUs. A Kubernetes platform to train, fine-tune and serve.">
 
+<p align="center"><b>Stop hand-tuning who gets which GPU: submit the job, let operators place, meter and bill it.</b></p>
+
 [![Release](https://img.shields.io/github/v/release/zyvorai/zyvor-gryvia?label=release&color=0071e3)](https://github.com/zyvorai/zyvor-gryvia/releases)
 [![License: Zyvor Production Licence v2.0](https://img.shields.io/badge/license-Zyvor_Production_Licence_v2.0-0071e3)](LICENSE)
 
@@ -49,14 +51,50 @@ The example requests storage from a StorageClass named `vast-fast`; edit or remo
 
 ## What you get
 
-| Feature | What it does |
-|---|---|
-| **Placement** | The ai-operator filters and scores nodes on GPU type, RDMA/SR-IOV, NVLink/NVSwitch, free GPUs and memory, and records its choice in the job status. [Scheduling](website/docs/guides/SCHEDULING.md) |
-| **Your scheduler** | Built-in placement by default, or opt in to [KAI Scheduler](docs/kai-scheduler.md), [Kueue](docs/kueue-integration.md) or the alpha [native queue scheduler](docs/native-scheduler.md). |
-| **Sharing and gangs** | `--gpu 0.5` shares a GPU (needs the native queue scheduler or KAI), `--mig` takes a MIG slice and `--nodes` starts a multi-node job. [How](docs/try-it.md#submit-without-yaml) |
-| **Workspaces** | JupyterLab and VS Code in the browser through the gateway, with idle pause (opt-in). [Workspaces](docs/workspaces.md) |
-| **Multi-tenant GPU cloud** | Tenants with their own namespaces, quotas and budgets, a GPU price catalog, GPU-hour metering and estimate invoices. [GPU as a Service](website/docs/guides/GPU_AS_A_SERVICE.md) |
-| **Models and serving** | Model evaluation, inference serving and an LLM gateway with rate limits and overflow. [Serving](docs/inference-serving.md) · [LLM gateway](docs/llm-gateway.md) |
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**Placement**<br>
+The ai-operator filters and scores nodes on GPU type, RDMA/SR-IOV, NVLink/NVSwitch, free GPUs and memory, and records its choice in the job status. [Scheduling](website/docs/guides/SCHEDULING.md)
+
+</td>
+<td width="50%" valign="top">
+
+**Your scheduler**<br>
+Built-in placement by default, or opt in to [KAI Scheduler](docs/kai-scheduler.md), [Kueue](docs/kueue-integration.md) or the alpha [native queue scheduler](docs/native-scheduler.md).
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**Sharing and gangs**<br>
+`--gpu 0.5` shares a GPU (needs the native queue scheduler or KAI), `--mig` takes a MIG slice and `--nodes` starts a multi-node job. [How](docs/try-it.md#submit-without-yaml)
+
+</td>
+<td width="50%" valign="top">
+
+**Workspaces**<br>
+JupyterLab and VS Code in the browser through the gateway, with idle pause (opt-in). [Workspaces](docs/workspaces.md)
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**Multi-tenant GPU cloud**<br>
+Tenants with their own namespaces, quotas and budgets, a GPU price catalog, GPU-hour metering and estimate invoices. [GPU as a Service](website/docs/guides/GPU_AS_A_SERVICE.md)
+
+</td>
+<td width="50%" valign="top">
+
+**Models and serving**<br>
+Model evaluation, inference serving and an LLM gateway with rate limits and overflow. [Serving](docs/inference-serving.md) · [LLM gateway](docs/llm-gateway.md)
+
+</td>
+</tr>
+</table>
 
 <a id="architecture"></a>
 
