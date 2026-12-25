@@ -48,9 +48,10 @@ for the same reason the README does — it gets shared and viewed standalone (li
 without the surrounding disclaimer. Do not remove that line, and do not add numeric performance claims
 to the card.
 
-## Manual step: GitHub Social Preview
+## README banner and GitHub social preview
 
-GitHub's repository Social Preview (shown when the repo link is shared) is **not** settable via the
-API — upload `docs/social/gryvia-share-card.png` by hand:
+`gryvia-banner.html` builds the light and dark README banners (`build-banner.sh`).
+`gryvia-social-preview.html` builds the 1280x640 GitHub social preview (`build-social-preview.sh`).
 
-Settings → General → Social preview → Edit → upload `docs/social/gryvia-share-card.png`.
+GitHub's social preview cannot be set through the API. Upload
+`docs/social/gryvia-social-preview.png` by hand: Settings, General, Social preview.
