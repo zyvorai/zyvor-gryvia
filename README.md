@@ -1,9 +1,6 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/social/gryvia-banner-dark.png">
-  <img src="docs/social/gryvia-banner-light.png" width="840" alt="Gryvia: schedule AI work on shared GPUs. A Kubernetes platform to train, fine-tune and serve.">
-</picture>
+<img src="docs/assets/hero.svg" width="100%" alt="Gryvia: schedule AI work on shared GPUs. A Kubernetes platform to train, fine-tune and serve.">
 
 [![Release](https://img.shields.io/github/v/release/zyvorai/zyvor-gryvia?label=release&color=0071e3)](https://github.com/zyvorai/zyvor-gryvia/releases)
 [![License: Zyvor Production Licence v2.0](https://img.shields.io/badge/license-Zyvor_Production_Licence_v2.0-0071e3)](LICENSE)
