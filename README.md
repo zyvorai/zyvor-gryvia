@@ -9,6 +9,8 @@
 
 </div>
 
+Gryvia is a Kubernetes platform for teams that share GPUs: submit training, fine-tuning and inference jobs, and it places them, applies tenant quotas and meters the use. It is alpha ([what works today](#what-works-today)).
+
 ## Quickstart
 
 Try it with no GPUs. You need [kind](https://kind.sigs.k8s.io) with a container runtime, `kubectl` and Helm.
@@ -33,7 +35,7 @@ helm install gryvia oci://ghcr.io/zyvorai/charts/gryvia \
 <a id="install-the-cli"></a>
 <a id="submit-without-yaml"></a>
 
-**The CLI** is built from source with Rust. From the checkout:
+**The CLI** `gryvia` is attached to [releases](https://github.com/zyvorai/zyvor-gryvia/releases) for Linux (amd64, arm64) and macOS (arm64). To build it from the checkout with Rust instead:
 
 ```bash
 (cd cli && cargo install --path .)
