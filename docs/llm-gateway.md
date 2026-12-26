@@ -445,7 +445,7 @@ proxy timeouts above the cold-start time: the api-gateway playground allows 300 
 
 ```bash
 # From the CLI (requires GRYVIA_LLM_GATEWAY_URL and GRYVIA_LLM_KEY)
-gryvia llm loadtest my-model --concurrency 8 --requests 100 --max-tokens 256 --duration 60s
+gryvia llm loadtest my-model --concurrency 8 --requests 100 --max-tokens 256 --duration 60
 ```
 
 This produces a table with p50/p95/p99 latencies and throughput. The requests are real and billed.

@@ -26,7 +26,6 @@ Gryvia defines 50 custom resources in the `gryvia.io` API group (version `v1alph
 | `GryviaGpuMemoryOptimizer` | `gryviagpumemoryoptimizers` | Cluster | gpu-operator | `scope` | `inferencePacking`, `oomPrevention`, `rightSizing` |
 | `GryviaGpuNode` | `gryviagpunodes` | Cluster | gpu-operator | `gpuCount`, `gpuType`, `nodeName` | `bandwidth`, `computeCapability`, `drivers`, `healthCheck`, `interconnect`, `labels`, `memoryGB`, `rdma`, … |
 | `GryviaGpuPool` | `gryviagpupools` | Cluster | gpu-operator | none | `allowedTenants`, `isolation`, `maxVGpusPerCard`, `nodeSelector`, `overcommit`, `sharingPolicyRef`, `sharingRatio` |
-| `GryviaGpuSku` | `gryviagpuskus` | Cluster | none | `gpuType`, `hourlyRate` | `billingBasis`, `billingGranularity`, `currency`, `description`, `enabled`, `gpusPerUnit`, `memoryGiB`, `spotDiscount` |
 | `GryviaGpuSku` | `gryviagpuskus` | Cluster | none | `gpuType`, `hourlyRate` | `billingBasis`, `billingGranularity`, `currency`, `description`, `enabled`, `gpusPerUnit`, `memoryGiB`, `prices`, … |
 | `GryviaHealthCheck` | `gryviahealthchecks` | Cluster | gpu-operator | `target` | `checks`, `onFailure`, `remediation`, `schedule` |
 | `GryviaInferenceInsight` | `gryviainferenceinsights` | Namespaced | network-intelligence | none | `analysisWindow`, `targetService` |
@@ -60,4 +59,4 @@ Gryvia defines 50 custom resources in the `gryvia.io` API group (version `v1alph
 | `GryviaUsageRecord` | `gryviausagerecords` | Namespaced | quota-operator | `cost`, `final`, `gpuHours`, `gpus`, `job`, `jobUID`, `rate`, `start`, `tenant` | `billingBasis`, `billingGranularity`, `currency`, `effectiveGpus`, `end`, `gpuType`, `inputTokens`, `kind`, … |
 | `GryviaVectorIndex` | `gryviavectorindexes` | Namespaced | ai-operator | `datasetRef`, `embedding`, `store` | `chunking`, `collection`, `ingestImage`, `schedule`, `suspend` |
 | `GryviaWorkflow` | `gryviaworkflows` | Namespaced | ai-operator | `steps` | `parameters`, `schedule` |
-| `GryviaWorkspace` | `gryviaworkspaces` | Namespaced | ai-operator | `type` | `cpuLimit`, `cpuRequest`, `env`, `gpuCount`, `gpuType`, `idleTimeoutMinutes`, `image`, `maxLifetimeHours`, … |
+| `GryviaWorkspace` | `gryviaworkspaces` | Namespaced | ai-operator | `type` | `args`, `command`, `cpuLimit`, `cpuRequest`, `env`, `gpuCount`, `gpuType`, `idleTimeoutMinutes`, … |

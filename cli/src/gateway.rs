@@ -180,7 +180,7 @@ impl GatewayClient {
     }
 
     fn tls_config(&self) -> Result<ClientConfig> {
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let builder = ClientConfig::builder_with_provider(provider.clone())
             .with_safe_default_protocol_versions()
             .context("TLS protocol setup")?;
@@ -530,7 +530,7 @@ mod tests {
             rustls::pki_types::PrivateKeyDer::from_pem_slice(ee_key.serialize_pem().as_bytes())
                 .unwrap();
         let cfg = rustls::ServerConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
+            rustls::crypto::aws_lc_rs::default_provider(),
         ))
         .with_safe_default_protocol_versions()
         .unwrap()

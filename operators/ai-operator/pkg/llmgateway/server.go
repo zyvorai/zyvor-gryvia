@@ -91,7 +91,6 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !g.withIdempotency(w, r, key, func(w http.ResponseWriter, r *http.Request) { g.proxy(w, r, key) }) {
 			g.proxy(w, r, key)
 		}
-		g.proxy(w, r, key)
 	case r.URL.Path == "/v1/loadtest" && r.Method == http.MethodPost && g.LoadTest != nil:
 		g.loadtest(w, r, key)
 	case r.URL.Path == "/v1/retrieve" && r.Method == http.MethodPost && g.Indexes != nil:
