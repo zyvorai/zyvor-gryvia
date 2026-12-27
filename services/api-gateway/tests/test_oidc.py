@@ -11,11 +11,11 @@ import sys
 import time
 import types
 
+import jwt
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
-from jose import jwk, jwt
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
@@ -46,7 +46,7 @@ class Key:
         )
 
     def jwk(self):
-        d = jwk.construct(self.public_pem, "RS256").to_dict()
+        d = jwt.algorithms.RSAAlgorithm.to_jwk(self.private.public_key(), as_dict=True)
         return {**d, "kid": self.kid, "use": "sig", "alg": "RS256"}
 
     def sign(self, claims, kid=None, alg="RS256"):
@@ -386,9 +386,17 @@ def test_auth_config_says_where_the_key_lives(env, monkeypatch):
     monkeypatch.setenv("GRYVIA_JOB_NAMESPACE", "ai-system")
     monkeypatch.setenv("GRYVIA_API_KEY_SECRET", "my-key")
     body = c.get("/api/auth/config").json()
-    assert body["credentials"] == {"username": "admin", "secret": "my-key", "key": "GRYVIA_API_KEY",
-                                   "namespace": "ai-system"}
-    assert body["instance"] == {"product": "Gryvia", "version": main.app.version, "namespace": "ai-system"}
+    assert body["credentials"] == {
+        "username": "admin",
+        "secret": "my-key",
+        "key": "GRYVIA_API_KEY",
+        "namespace": "ai-system",
+    }
+    assert body["instance"] == {
+        "product": "Gryvia",
+        "version": main.app.version,
+        "namespace": "ai-system",
+    }
     assert main.API_KEY not in str(body)
 
 
@@ -508,7 +516,10 @@ def test_token_without_tenant_claims_is_refused(env, keys):
 def test_key_rotation_refresh_works_on_a_freshly_booted_host(env, keys, monkeypatch):
     # A host up for less than the cache TTL has a small monotonic clock; the forced refresh must not depend on it.
     import time
-    monkeypatch.setattr(time, "monotonic", lambda: time.perf_counter() - time.perf_counter() + 100.0)
+
+    monkeypatch.setattr(
+        time, "monotonic", lambda: time.perf_counter() - time.perf_counter() + 100.0
+    )
     c, main, idp = env
     main._jwks_cache, main._jwks_cache_time = {}, 0
     assert me(c, keys[0].sign(claims())).status_code == 200
