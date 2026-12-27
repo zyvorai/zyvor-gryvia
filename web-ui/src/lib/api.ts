@@ -14,7 +14,8 @@ import type { Reservation, ReservationBody } from '@/lib/reservations'
 import type { GpuPool } from '@/pages/Pools'
 import type { Budget } from '@/lib/budgets'
 import type { Experiment } from '@/lib/experiments'
-import type { Sku, SkuBody, TenantResource, CreateTenantBody, UsageReport, FairshareReport } from '@/lib/cloud'
+import type { WasteReport, RightsizingReport, QueueReport, QueueStats } from '@/lib/efficiency'
+import type { Sku, SkuBody, TenantResource, TenantCommitment, CreateTenantBody, UsageReport, FairshareReport } from '@/lib/cloud'
 import type { Invoice, InvoiceReport } from '@/lib/invoices'
 import type { ModelWatch, ModelWatchRun } from '@/lib/modelWatches'
 import type { Dataset } from '@/lib/datasets'
@@ -823,6 +824,16 @@ export const api = {
     return data
   },
 
+  setCommitment: async (name: string, body: TenantCommitment): Promise<TenantResource> => {
+    const { data } = await apiClient.put(`/tenants/${encodeURIComponent(name)}/commitment`, body)
+    return data
+  },
+
+  clearCommitment: async (name: string): Promise<TenantResource> => {
+    const { data } = await apiClient.delete(`/tenants/${encodeURIComponent(name)}/commitment`)
+    return data
+  },
+
   deleteTenant: async (name: string): Promise<void> => {
     await apiClient.delete(`/tenants/${encodeURIComponent(name)}`)
   },
@@ -869,6 +880,26 @@ export const api = {
   getExperiments: async (): Promise<Experiment[]> => {
     const { data } = await apiClient.get('/experiments')
     return data.items || []
+  },
+
+  getWaste: async (days: number): Promise<WasteReport> => {
+    const { data } = await apiClient.get('/waste', { params: { days } })
+    return data
+  },
+
+  getRightsizing: async (days: number): Promise<RightsizingReport> => {
+    const { data } = await apiClient.get('/rightsizing', { params: { days } })
+    return data
+  },
+
+  getQueue: async (): Promise<QueueReport> => {
+    const { data } = await apiClient.get('/queue')
+    return data
+  },
+
+  getQueueStats: async (days: number): Promise<QueueStats> => {
+    const { data } = await apiClient.get('/queue/stats', { params: { days } })
+    return data
   },
 
   getBudgets: async (): Promise<Budget[]> => {
