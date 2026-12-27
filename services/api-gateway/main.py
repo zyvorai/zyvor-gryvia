@@ -38,8 +38,7 @@ from routers.usage import fetch_records
 from routers import observability
 
 import httpx
-from jose import jwt, JWTError
-from jose.exceptions import JOSEError
+import jwt
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -235,7 +234,7 @@ async def _validate_jwt_token(token: str) -> Dict[str, Any]:
     try:
         # Decode header without verification to get the key id
         unverified_header = jwt.get_unverified_header(token)
-    except JWTError:
+    except jwt.PyJWTError:
         raise HTTPException(status_code=401, detail="Invalid token header")
 
     jwks_data = await _fetch_jwks_or_503()
@@ -266,23 +265,27 @@ async def _validate_jwt_token(token: str) -> Dict[str, Any]:
     try:
         payload = jwt.decode(
             token,
-            rsa_key,
+            jwt.PyJWK.from_dict(rsa_key).key,
             algorithms=["RS256", "RS384", "RS512", "ES256", "ES384"],
             audience=OIDC_AUDIENCE,
             issuer=OIDC_ISSUER_URL,
-            options={
-                "require_exp": True,
-                "require_iss": True,
-                "require_aud": True,
-                "require_sub": True,
-            },
+            # iat is informational: rejecting a "future" one would refuse providers whose clock is a little ahead.
+            options={"require": ["exp", "iss", "aud", "sub"], "verify_iat": False},
         )
         return payload
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Token has expired")
-    except jwt.JWTClaimsError as e:
+    except (
+        jwt.InvalidAudienceError,
+        jwt.InvalidIssuerError,
+        jwt.MissingRequiredClaimError,
+        jwt.ImmatureSignatureError,
+        jwt.exceptions.InvalidSubjectError,
+        jwt.exceptions.InvalidJTIError,
+    ) as e:
         raise HTTPException(status_code=401, detail=f"Invalid token claims: {e}")
-    except (JWTError, JOSEError):
+    except (jwt.PyJWTError, ValueError, TypeError):
+        # ValueError/TypeError: a JWKS entry that does not load or does not fit the token's algorithm.
         raise HTTPException(status_code=401, detail="Invalid token")
 
 
