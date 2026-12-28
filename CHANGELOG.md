@@ -5,6 +5,12 @@ and the project aims to follow [Semantic Versioning](https://semver.org/) once i
 
 ## [Unreleased]
 
+### Added
+- Cost before submit: rate x billed GPUs x timeout (SKU share/VRAM billing basis), budget spend and GPU quota headroom on
+  the Submit job page, the new-workspace dialog, `POST /api/jobs/preflight` (`estimate`), `POST /api/estimate` and
+  `gryvia submit --dry-run` (stderr, needs `--gateway`). Without a configured price it says "no price".
+- `gryvia submit --image ... --timeout 2h`.
+
 ## [0.2.0] - 2026-12-07
 
 ### Changed

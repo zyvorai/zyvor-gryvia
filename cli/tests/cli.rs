@@ -221,3 +221,38 @@ fn gpu_memory_uses_the_gateway_and_says_what_it_needs_without_one() {
         .success()
         .stdout(predicate::str::contains("GRYVIA_GATEWAY_URL"));
 }
+
+#[test]
+fn dry_run_prints_the_cost_estimate_on_stderr() {
+    let body = r#"{"price":{"status":"priced","sku":"h100","currency":"USD"},"perHour":4.0,"total":8.0,"budgets":[],"budgetsAvailable":true,"quotas":[],"quotasAvailable":true,"notes":[]}"#;
+    let url = mock_gateway(vec![("/api/estimate", body.to_string())], 1);
+    let out = gryvia()
+        .env("GRYVIA_API_KEY", "test-key")
+        .args([
+            "submit",
+            "--image",
+            "busybox",
+            "--gpu",
+            "2",
+            "--timeout",
+            "2h",
+            "--dry-run",
+            "--gateway",
+            &url,
+        ])
+        .assert()
+        .success();
+    let out = out.get_output();
+    let (stdout, stderr) = (
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr),
+    );
+    assert!(
+        stdout.contains("timeout: 2h") && !stdout.contains("cost:"),
+        "{stdout}"
+    );
+    assert!(
+        stderr.contains("8.00 USD if it runs for the whole timeout"),
+        "{stderr}"
+    );
+}

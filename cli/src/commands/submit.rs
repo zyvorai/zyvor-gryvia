@@ -97,12 +97,16 @@ fn read_sbatch(
 }
 
 /// `gryvia submit --sbatch SCRIPT --dry-run`: the GryviaAIJobs as YAML on stdout, warnings on stderr.
-pub fn print_sbatch(script: &str, image: Option<String>, namespace: Option<String>) -> Result<()> {
+pub fn print_sbatch(
+    script: &str,
+    image: Option<String>,
+    namespace: Option<String>,
+) -> Result<Vec<serde_json::Value>> {
     let out = read_sbatch(script, image, namespace)?;
     for job in &out.jobs {
         print!("---\n{}", serde_yaml::to_string(job)?);
     }
-    Ok(())
+    Ok(out.jobs)
 }
 
 /// `gryvia submit --sbatch SCRIPT`: submits one GryviaAIJob (one per array index).
@@ -166,6 +170,8 @@ pub struct InlineJob {
     pub command: Vec<String>,
     /// Cancel after this idle duration while Running (e.g. "30m"); maps to spec.idleTimeout.
     pub idle_timeout: Option<String>,
+    /// Stop the job after this long; maps to spec.timeout.
+    pub timeout: Option<String>,
 }
 
 /// A job name prefix from the image: `ghcr.io/org/trainer:1.2` becomes `trainer`.
@@ -249,6 +255,9 @@ pub fn build_inline_job(j: &InlineJob, namespace: &str) -> Result<serde_json::Va
     if let Some(idle) = &j.idle_timeout {
         spec["idleTimeout"] = json!(idle);
     }
+    if let Some(t) = &j.timeout {
+        spec["timeout"] = json!(t);
+    }
     if let Some(q) = &j.queue {
         spec["queueName"] = json!(q);
     }
@@ -299,10 +308,10 @@ pub fn build_inline_job(j: &InlineJob, namespace: &str) -> Result<serde_json::Va
 }
 
 /// `gryvia submit --image ... --dry-run`: the GryviaAIJob as YAML on stdout.
-pub fn print_inline(j: &InlineJob, namespace: &str) -> Result<()> {
+pub fn print_inline(j: &InlineJob, namespace: &str) -> Result<serde_json::Value> {
     let job = build_inline_job(j, namespace)?;
     print!("{}", serde_yaml::to_string(&job)?);
-    Ok(())
+    Ok(job)
 }
 
 /// `gryvia submit --image IMAGE [flags] -- CMD...`: builds and submits one GryviaAIJob.

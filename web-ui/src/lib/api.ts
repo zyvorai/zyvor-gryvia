@@ -13,6 +13,7 @@ import { getStoredToken, clearToken } from '@/lib/auth'
 import type { Reservation, ReservationBody } from '@/lib/reservations'
 import type { GpuPool } from '@/pages/Pools'
 import type { Budget } from '@/lib/budgets'
+import type { CostEstimate, EstimateRequest } from '@/lib/estimate'
 import type { Experiment } from '@/lib/experiments'
 import type { WasteReport, RightsizingReport, QueueReport, QueueStats } from '@/lib/efficiency'
 import type { Sku, SkuBody, TenantResource, TenantCommitment, CreateTenantBody, UsageReport, FairshareReport } from '@/lib/cloud'
@@ -632,6 +633,12 @@ export const api = {
 
   preflightJob: async (job: Partial<GryviaAIJob>): Promise<{ admitted: boolean; persisted: boolean; namespace: string; name: string; enforcedOnCreate?: boolean; warnings?: string[]; limitations: string[] }> => {
     const { data } = await apiClient.post('/jobs/preflight', job)
+    return data
+  },
+
+  /** Cost, budget and quota headroom before submitting; reads only. */
+  estimate: async (req: EstimateRequest): Promise<CostEstimate> => {
+    const { data } = await apiClient.post('/estimate', req)
     return data
   },
 

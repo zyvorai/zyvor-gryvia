@@ -13,6 +13,7 @@ import { errorMessage } from '@/lib/errors'
 import type { GryviaAIJob } from '@/types'
 import { Trash2 } from 'lucide-react'
 import PageHero from '@/components/PageHero'
+import CostEstimate from '@/components/CostEstimate'
 import ConfirmDialog from '@/components/ConfirmDialog'
 import { ErrorState, Skeleton } from '@/components/StateViews'
 import { notify } from '@/lib/notify'
@@ -639,6 +640,26 @@ export default function SubmitJob() {
               </div>
             ))}
           </div>
+        </section>
+
+        <section className="card span3">
+          <p className="eyebrow">COST</p>
+          <h2 className="card-title">Before you submit</h2>
+          <CostEstimate
+            request={{
+              kind: 'job',
+              spec: {
+                gpus: totalGpus,
+                gpuType: formData.gpuType,
+                type: formData.type,
+                timeout: formData.timeout.trim(),
+                ...(formData.distributedEnabled && !shared
+                  ? { distributed: { enabled: true, nodes: formData.nodes, gpusPerNode: formData.gpusPerNode } }
+                  : {}),
+              },
+              annotations: gpuShareAnnotations(formData),
+            }}
+          />
         </section>
 
         {error && <p className="warning span3" role="alert">{error}</p>}

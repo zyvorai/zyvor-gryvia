@@ -29,7 +29,7 @@ from slowapi.errors import RateLimitExceeded
 import logging
 from collections import defaultdict
 
-from routers import submission
+from routers import estimate, submission
 from routers import tenancy
 from routers.phases import count_phases, is_billable, normalize as normalize_phase
 from routers.pricing import load_rates
@@ -1035,9 +1035,16 @@ async def preflight_job(request: Request, _=Depends(verify_auth)):
     """Preview real Kubernetes admission without persisting a job."""
     target_ns = _query_namespaces(request)[0]
     body = await submission.read_job(request, target_ns)
-    return await submission.admit_job(
+    report = await submission.admit_job(
         k8s_custom, body, target_ns, enforced=deps.submission_admission
     )
+    try:
+        report["estimate"] = await estimate.estimate(
+            k8s_custom, target_ns, body["spec"], body["metadata"].get("annotations")
+        )
+    except Exception:  # the cost estimate is advice; it must not fail the admission preview
+        logger.exception("Could not estimate the job cost")
+    return report
 
 
 @app.post("/api/jobs")
