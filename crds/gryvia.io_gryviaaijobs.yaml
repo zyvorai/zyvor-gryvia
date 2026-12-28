@@ -3650,6 +3650,29 @@ spec:
                 description: GPUs allocated
                 format: int32
                 type: integer
+              idleHistory:
+                description: IdleHistory records what idle reclaim and idleTimeout
+                  did, newest last (at most 20)
+                items:
+                  description: IdleEvent is one entry of a job's idle-reclaim history.
+                  properties:
+                    action:
+                      description: Action is Warned, Suspended, Resumed, Kept, Recovered
+                        or Cancelled
+                      type: string
+                    by:
+                      description: By is who asked, for Kept
+                      type: string
+                    message:
+                      type: string
+                    time:
+                      format: date-time
+                      type: string
+                  required:
+                  - action
+                  - time
+                  type: object
+                type: array
               message:
                 description: Human-readable message indicating details about the current
                   phase

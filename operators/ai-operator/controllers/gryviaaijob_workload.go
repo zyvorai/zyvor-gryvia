@@ -380,6 +380,18 @@ func (r *GryviaAIJobReconciler) checkIdleTimeout(ctx context.Context, job *gryvi
 	}
 
 	now := r.now()
+	if until, ok := keepUntil(job, now); ok {
+		if err := patchAnnotations(ctx, r.Client, job, reset); err != nil {
+			return false, ctrl.Result{}, err
+		}
+		if recordKept(job, until, now) {
+			if err := r.Status().Update(ctx, job); err != nil {
+				return false, ctrl.Result{}, err
+			}
+		}
+		return false, ctrl.Result{}, r.setIdleTimeoutState(ctx, job, metav1.ConditionTrue, "KeptRunning",
+			"Kept running until "+until.UTC().Format(time.RFC3339))
+	}
 	source := r.Activity
 	if source == nil {
 		source = StatusActivity{}
@@ -413,9 +425,11 @@ func (r *GryviaAIJobReconciler) checkIdleTimeout(ctx context.Context, job *gryvi
 	if now.Sub(since) < time.Duration(*secs)*time.Second {
 		// Caller continues reconcile; active jobs already requeue every 30s.
 		return false, ctrl.Result{}, r.setIdleTimeoutState(ctx, job, metav1.ConditionTrue, "GPUIdle",
-			fmt.Sprintf("GPUs are idle; the job is cancelled if they stay idle for %s", job.Spec.IdleTimeout))
+			fmt.Sprintf("GPUs are idle; the job is cancelled at %s if they stay idle. Use \"keep running\" to prevent this",
+				since.Add(time.Duration(*secs)*time.Second).UTC().Format(time.RFC3339)))
 	}
 	msg := fmt.Sprintf("Cancelled after idleTimeout %s (GPUs below %.0f%% since %s)", job.Spec.IdleTimeout, threshold, since.UTC().Format(time.RFC3339))
+	addIdleEvent(job, IdleActionCancelled, msg, "", now)
 	if err := r.finishJob(ctx, job, PhaseCancelled, "IdleTimeout", msg); err != nil {
 		return true, ctrl.Result{}, err
 	}
@@ -425,14 +439,16 @@ func (r *GryviaAIJobReconciler) checkIdleTimeout(ctx context.Context, job *gryvi
 // setIdleTimeoutState writes the IdleTimeoutActive condition when its status or reason changes, and
 // emits an event when the job stops being judged.
 func (r *GryviaAIJobReconciler) setIdleTimeoutState(ctx context.Context, job *gryviav1.GryviaAIJob, status metav1.ConditionStatus, reason, msg string) error {
-	if c := apimeta.FindStatusCondition(job.Status.Conditions, ConditionIdleTimeoutActive); c != nil && c.Status == status && c.Reason == reason {
+	c := apimeta.FindStatusCondition(job.Status.Conditions, ConditionIdleTimeoutActive)
+	if c != nil && c.Status == status && c.Reason == reason && c.Message == msg {
 		return nil
 	}
+	newReason := c == nil || c.Reason != reason
 	r.updateCondition(job, ConditionIdleTimeoutActive, status, reason, msg)
 	if err := r.Status().Update(ctx, job); err != nil {
 		return err
 	}
-	if status == metav1.ConditionFalse && r.Recorder != nil {
+	if newReason && status == metav1.ConditionFalse && r.Recorder != nil {
 		r.Recorder.Event(job, corev1.EventTypeWarning, reason, msg)
 	}
 	return nil

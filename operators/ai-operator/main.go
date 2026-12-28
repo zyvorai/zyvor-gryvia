@@ -79,7 +79,7 @@ func main() {
 	var admissionGate bool
 	var idleReclaim, idleReclaimSuspend bool
 	var idleReclaimThreshold float64
-	var idleReclaimWindow time.Duration
+	var idleReclaimWindow, idleReclaimGrace time.Duration
 	var gpuTelemetryURL string
 	var checkpointGuard bool
 	var preflightEnforce bool
@@ -132,13 +132,15 @@ func main() {
 	flag.BoolVar(&checkpointGuard, "checkpoint-guard", false,
 		"Inject a matching GryviaCheckpointGuard's checkpoint environment into new batch jobs, create their status ConfigMap and Role, and replace pods stuck on lost nodes for AutoRestore guards.")
 	flag.BoolVar(&idleReclaim, "idle-reclaim", false,
-		"Flag running jobs whose GPU utilization (status.metrics.gpuUtilization, written by a GryviaTrainingProfiler) stays below --idle-reclaim-threshold for --idle-reclaim-window: sets the IdleGPU condition and emits an event. A job annotated gryvia.io/idle-reclaim=false is exempt. Off by default.")
+		"Warn about running jobs whose GPUs stay below --idle-reclaim-threshold for --idle-reclaim-window (see --gpu-telemetry-prometheus-url): sets the IdleGPU condition, records status.idleHistory and emits an event. A job without telemetry is never judged idle; one annotated gryvia.io/idle-reclaim=false is exempt. Off by default.")
 	flag.BoolVar(&idleReclaimSuspend, "idle-reclaim-suspend", false,
-		"With --idle-reclaim: also set spec.suspend on a flagged job so its GPUs and Kueue quota are released. Off by default (report only).")
+		"With --idle-reclaim: suspend a warned job (spec.suspend) that stays idle for --idle-reclaim-grace, releasing its GPUs. Kueue-managed and non-batch jobs cannot be suspended. Off by default (report only).")
 	flag.Float64Var(&idleReclaimThreshold, "idle-reclaim-threshold", 10,
 		"With --idle-reclaim: utilization percentage below which a job counts as idle.")
 	flag.DurationVar(&idleReclaimWindow, "idle-reclaim-window", 30*time.Minute,
-		"With --idle-reclaim: how long a job must stay below the threshold before it is flagged.")
+		"With --idle-reclaim: how long a job must stay below the threshold before it is warned.")
+	flag.DurationVar(&idleReclaimGrace, "idle-reclaim-grace", 15*time.Minute,
+		"With --idle-reclaim-suspend: how long after the warning a job must stay idle before it is suspended.")
 	flag.StringVar(&gpuTelemetryURL, "gpu-telemetry-prometheus-url", "",
 		"Prometheus base URL holding dcgm-exporter metrics (DCGM_FI_DEV_GPU_UTIL with pod labels). Used by spec.idleTimeout and --idle-reclaim to see whether a job's GPUs are busy. Empty: only a fresh status.metrics.gpuUtilization is used, and a job without one is never treated as idle.")
 	flag.BoolVar(&admissionGate, "admission-gate", false,
@@ -287,6 +289,8 @@ func main() {
 			Recorder:  mgr.GetEventRecorderFor("gryvia-idle-reclaim"),
 			Threshold: idleReclaimThreshold,
 			Window:    idleReclaimWindow,
+			Grace:     idleReclaimGrace,
+			Activity:  gpuActivity,
 			Suspend:   idleReclaimSuspend,
 		}).SetupWithManager(mgr); err != nil {
 			setupLog.Error(err, "unable to create controller", "controller", "IdleReclaim")

@@ -655,6 +655,11 @@ export const api = {
     return data.items || []
   },
 
+  keepJobRunning: async (name: string, hours: number): Promise<{ keepUntil: string; resumed: boolean }> => {
+    const { data } = await apiClient.post(`/jobs/${encodeURIComponent(name)}/keep-running`, { hours })
+    return data
+  },
+
   resizeJob: async (name: string, nodes: number): Promise<JobResize> => {
     const { data } = await apiClient.post(`/jobs/${encodeURIComponent(name)}/resize`, { nodes })
     return data

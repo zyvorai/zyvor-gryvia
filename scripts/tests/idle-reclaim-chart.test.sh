@@ -26,6 +26,10 @@ has "flag" '--idle-reclaim=true'
 has "suspend off" '--idle-reclaim-suspend=false'
 has "threshold" '--idle-reclaim-threshold=10'
 has "window" '--idle-reclaim-window=30m'
+has "grace" '--idle-reclaim-grace=15m'
+lacks "no telemetry URL by default" '--gpu-telemetry-prometheus-url'
+OUT="$(render --set aiOperator.gpuTelemetry.prometheusURL=http://prom:9090)"
+has "telemetry URL" '--gpu-telemetry-prometheus-url=http://prom:9090'
 
 echo "enabled=true with the nested defaults missing (--reuse-values from an older release)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
@@ -42,6 +46,7 @@ has "flag" '--idle-reclaim=true'
 has "suspend has a value" '--idle-reclaim-suspend=false'
 has "threshold has a value" '--idle-reclaim-threshold=10'
 has "window has a value" '--idle-reclaim-window=30m'
+has "grace has a value" '--idle-reclaim-grace=15m'
 lacks "no empty flag value" '--idle-reclaim-[a-z]+=$'
 
 echo

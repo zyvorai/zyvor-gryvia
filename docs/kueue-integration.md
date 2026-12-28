@@ -313,15 +313,24 @@ and that an unrestricted neighbour borrows the idle quota.
 
 ## Idle-GPU reclaim (opt-in)
 
-`aiOperator.idleReclaim.enabled` (flag `--idle-reclaim`) watches running jobs whose `status.metrics.gpuUtilization`
-stays below `thresholdPercent` (default 10) for `window` (default 30m): it sets the `IdleGPU` condition and emits one
-`IdleGPU` event. `suspend: true` also sets `spec.suspend`, which releases the job's GPUs and Kueue quota. A job annotated
-`gryvia.io/idle-reclaim: "false"` is exempt; a job with no utilization measurement is never judged idle. The idle start is
-kept in the annotation `gryvia.io/idle-since`, so it survives an operator restart.
+`aiOperator.idleReclaim.enabled` (flag `--idle-reclaim`) warns first and acts later:
 
-The input is the measured SM utilization in `status.metrics.gpuUtilization` (the profiler's composite score is in
-`efficiencyScore` and is not used). The controller is unit-tested and starts in the kind cluster, but has not been
-driven by a real running GPU job.
+1. A running GPU job whose GPUs stay below `thresholdPercent` (default 10) for `window` (default 30m) gets condition
+   `IdleGPU=True` (reason `IdleWarning`), a `Warned` entry in `status.idleHistory` and an `IdleGPU` event.
+2. With `suspend: true`, a job that stays idle for `grace` (default 15m) after that warning gets `spec.suspend`, which
+   releases its GPUs. Only a batch Job that Kueue does not manage can be suspended this way; for a Kueue-managed or
+   StatefulSet job the warning says so and nothing else happens.
+
+**Keep running** (button on the job page, or `POST /api/jobs/{name}/keep-running` with `{"hours": 4}`, 1 to 168) holds
+both `idleReclaim` and `spec.idleTimeout` off until then, and resumes a job that idle reclaim suspended. Afterwards the
+window, warning and grace period start over. A job annotated `gryvia.io/idle-reclaim: "false"` is exempt.
+
+The measurement is the same as for [`spec.idleTimeout`](idle-autostop.md): set `aiOperator.gpuTelemetry.prometheusURL`.
+A job without a measurement is never judged idle (`IdleGPU=Unknown`, reason `NoGPUTelemetry`), and a gap in the
+telemetry restarts the window. Without the URL only a `status.metrics.gpuUtilization` under 5 minutes old counts, which
+the training profiler's 30-minute cooldown does not provide.
+
+The controller is unit-tested against a fake activity source and Prometheus. It has not been driven by a real GPU job.
 
 ## Fabric ranking for queue-managed jobs
 

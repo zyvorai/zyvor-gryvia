@@ -26,6 +26,10 @@ Where the measurement comes from:
 restarts the idle clock, as does a pause of the operator. MIG slices do not report `DCGM_FI_DEV_GPU_UTIL`, so MIG jobs
 are not judged. This has been tested against a fake Prometheus, not on GPU hardware.
 
+A job shows when it will be cancelled (condition `IdleTimeoutActive`, reason `GPUIdle`). **Keep running** on the job
+page, or `POST /api/jobs/{name}/keep-running`, holds the limit off. Opt-in reclaim for all jobs, with a warning and grace
+period, is described under [idle-GPU reclaim](kueue-integration.md#idle-gpu-reclaim-opt-in).
+
 To restart the clock by hand:
 
 ```bash

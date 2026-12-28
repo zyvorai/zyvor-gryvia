@@ -199,6 +199,10 @@ func (d *DistributedConfig) DesiredWorkers() (n int32, ok bool) {
 
 // GryviaAIJobStatus defines the observed state of GryviaAIJob
 type GryviaAIJobStatus struct {
+	// IdleHistory records what idle reclaim and idleTimeout did, newest last (at most 20)
+	// +optional
+	IdleHistory []IdleEvent `json:"idleHistory,omitempty"`
+
 	// Current phase (Pending, Queued, Scheduling, Running, Succeeded, Failed, Rejected, Preempted, Cancelled, Unknown).
 	// See docs/aijob-lifecycle.md for the state machine.
 	Phase string `json:"phase,omitempty"`
@@ -334,6 +338,16 @@ type PlacementExplanation struct {
 
 	// SignalAgeSeconds is how old the node's fabric measurement was when used
 	SignalAgeSeconds int64 `json:"signalAgeSeconds,omitempty"`
+}
+
+// IdleEvent is one entry of a job's idle-reclaim history.
+type IdleEvent struct {
+	Time metav1.Time `json:"time"`
+	// Action is Warned, Suspended, Resumed, Kept, Recovered or Cancelled
+	Action  string `json:"action"`
+	Message string `json:"message,omitempty"`
+	// By is who asked, for Kept
+	By string `json:"by,omitempty"`
 }
 
 // JobMetrics represents job performance metrics

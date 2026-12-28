@@ -5,6 +5,17 @@ and the project aims to follow [Semantic Versioning](https://semver.org/) once i
 
 ## [Unreleased]
 
+### Changed
+- Idle-GPU reclaim (opt-in) warns before it acts: `spec.suspend` is set only if the job stays idle for
+  `aiOperator.idleReclaim.grace` (`--idle-reclaim-grace`, 15m) after the warning. It reads DCGM utilisation through
+  `aiOperator.gpuTelemetry.prometheusURL`; profiler samples alone are too infrequent to trigger it. Jobs that
+  `spec.suspend` cannot stop (Kueue-managed, StatefulSet) are only reported, and a resumed job is no longer suspended
+  again at once.
+
+### Added
+- "Keep running" on the job page and `POST /api/jobs/{name}/keep-running`, and the job's idle history
+  (`status.idleHistory`).
+
 ### Fixed
 - `GryviaAIJob.spec.idleTimeout` cancelled busy jobs: nothing wrote the activity annotation, so it was in effect a limit
   from the job's start. It now counts GPU idleness, read from dcgm-exporter through
