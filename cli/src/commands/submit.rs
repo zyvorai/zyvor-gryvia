@@ -164,7 +164,7 @@ pub struct InlineJob {
     pub memory: Option<String>,
     pub env: Vec<String>,
     pub command: Vec<String>,
-    /// Cancel after this idle duration while Running (e.g. "30m"); maps to spec.idleTimeout.
+    /// Cancel after the GPUs stay idle this long while Running (e.g. "30m"); maps to spec.idleTimeout.
     pub idle_timeout: Option<String>,
 }
 

@@ -107,6 +107,11 @@ aiOperator:
   # instead. Estimates only; fails OPEN on lookup errors. Off by default; the operators ClusterRole already
   # grants the reads it needs. See docs/gpuaas-completion.md.
   admissionGate: false
+  # GPU activity for spec.idleTimeout and idle reclaim (--gpu-telemetry-prometheus-url): a Prometheus that scrapes
+  # dcgm-exporter with pod attribution (DCGM_FI_DEV_GPU_UTIL with namespace/pod labels). Empty: no job is judged idle
+  # unless something else keeps status.metrics.gpuUtilization fresh.
+  gpuTelemetry:
+    prometheusURL: ""
   # Idle-GPU reclaim (--idle-reclaim): flag running jobs whose profiler-reported GPU utilization stays under
   # thresholdPercent for window (condition IdleGPU plus an event). suspend=true also sets spec.suspend to release
   # the GPUs. Needs a GryviaTrainingProfiler for the job; a job annotated gryvia.io/idle-reclaim=false is exempt.

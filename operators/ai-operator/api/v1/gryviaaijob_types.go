@@ -81,9 +81,10 @@ type GryviaAIJobSpec struct {
 	// StatefulSet workload.
 	Timeout string `json:"timeout,omitempty"`
 
-	// IdleTimeout cancels a Running job after this long with no activity (e.g. "30m").
-	// Activity is gryvia.io/last-activity when set, otherwise status.startTime. Distinct from
-	// timeout (absolute activeDeadline). Useful for long-lived StatefulSet / interactive jobs.
+	// IdleTimeout cancels a Running job whose GPUs stay idle this long (e.g. "30m"), as measured by
+	// GPU utilization telemetry. Without telemetry, or for a job without GPUs, nothing is cancelled
+	// (condition IdleTimeoutActive says why). The gryvia.io/last-activity annotation restarts the
+	// clock. Distinct from timeout (absolute activeDeadline).
 	IdleTimeout string `json:"idleTimeout,omitempty"`
 
 	// Node selector

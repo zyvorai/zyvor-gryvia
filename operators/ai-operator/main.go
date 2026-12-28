@@ -80,6 +80,7 @@ func main() {
 	var idleReclaim, idleReclaimSuspend bool
 	var idleReclaimThreshold float64
 	var idleReclaimWindow time.Duration
+	var gpuTelemetryURL string
 	var checkpointGuard bool
 	var preflightEnforce bool
 	var admissionDefaultHours float64
@@ -138,6 +139,8 @@ func main() {
 		"With --idle-reclaim: utilization percentage below which a job counts as idle.")
 	flag.DurationVar(&idleReclaimWindow, "idle-reclaim-window", 30*time.Minute,
 		"With --idle-reclaim: how long a job must stay below the threshold before it is flagged.")
+	flag.StringVar(&gpuTelemetryURL, "gpu-telemetry-prometheus-url", "",
+		"Prometheus base URL holding dcgm-exporter metrics (DCGM_FI_DEV_GPU_UTIL with pod labels). Used by spec.idleTimeout and --idle-reclaim to see whether a job's GPUs are busy. Empty: only a fresh status.metrics.gpuUtilization is used, and a job without one is never treated as idle.")
 	flag.BoolVar(&admissionGate, "admission-gate", false,
 		"Before creating a job's workload, check the quotas and hard budgets covering its namespace (spend from usage records plus a forecast for the job) and reject it instead of creating it. Fails open on lookup errors. Off by default.")
 	flag.BoolVar(&preflightEnforce, "preflight-enforce", false,
@@ -195,6 +198,11 @@ func main() {
 		os.Exit(1)
 	}
 
+	var gpuActivity controllers.GPUActivitySource = controllers.StatusActivity{}
+	if gpuTelemetryURL != "" {
+		gpuActivity = controllers.PrometheusActivity{Client: mgr.GetClient(), URL: gpuTelemetryURL}
+	}
+
 	if err = (&controllers.GryviaAIJobReconciler{
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),
@@ -218,6 +226,8 @@ func main() {
 		PreflightEnforce:      preflightEnforce,
 		AdmissionDefaultHours: admissionDefaultHours,
 		PlacementHolds:        placementHolds,
+		Activity:              gpuActivity,
+		IdleThreshold:         idleReclaimThreshold,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "GryviaAIJob")
 		os.Exit(1)

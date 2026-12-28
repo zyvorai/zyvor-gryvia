@@ -6,6 +6,11 @@ and the project aims to follow [Semantic Versioning](https://semver.org/) once i
 ## [Unreleased]
 
 ### Fixed
+- `GryviaAIJob.spec.idleTimeout` cancelled busy jobs: nothing wrote the activity annotation, so it was in effect a limit
+  from the job's start. It now counts GPU idleness, read from dcgm-exporter through
+  `aiOperator.gpuTelemetry.prometheusURL` (`--gpu-telemetry-prometheus-url`). **Behaviour change:** without that
+  telemetry, and for jobs without GPUs, nothing is cancelled; condition `IdleTimeoutActive` says why. Use
+  `spec.timeout` for a hard time limit.
 - The training profiler wrote its composite efficiency score into a job's `status.metrics.gpuUtilization`, so idle reclaim
   (including suspend) and `/api/rightsizing` treated the score as GPU utilisation. It now reports the measured SM
   utilisation there (with `gpuUtilizationTime`) and the score in `status.metrics.efficiencyScore`. A job without a
