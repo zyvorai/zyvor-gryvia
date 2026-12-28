@@ -10,6 +10,9 @@ and the project aims to follow [Semantic Versioning](https://semver.org/) once i
   the Submit job page, the new-workspace dialog, `POST /api/jobs/preflight` (`estimate`), `POST /api/estimate` and
   `gryvia submit --dry-run` (stderr, needs `--gateway`). Without a configured price it says "no price".
 - `gryvia submit --image ... --timeout 2h`.
+- Budget burn-down on the Budgets page (`GET /api/budgets/{name}/burndown`): actual remaining per day and a separately
+  labelled straight-line forecast. A budget the operator has not reported on shows "not reported" instead of bash.
+  Enforcement is unchanged: a blocking budget refuses new and queued jobs, running jobs are not stopped.
 
 ## [0.2.0] - 2026-12-07
 

@@ -13,6 +13,7 @@ import { getStoredToken, clearToken } from '@/lib/auth'
 import type { Reservation, ReservationBody } from '@/lib/reservations'
 import type { GpuPool } from '@/pages/Pools'
 import type { Budget } from '@/lib/budgets'
+import type { Burndown } from '@/lib/burndown'
 import type { CostEstimate, EstimateRequest } from '@/lib/estimate'
 import type { Experiment } from '@/lib/experiments'
 import type { WasteReport, RightsizingReport, QueueReport, QueueStats } from '@/lib/efficiency'
@@ -906,6 +907,11 @@ export const api = {
 
   getQueueStats: async (days: number): Promise<QueueStats> => {
     const { data } = await apiClient.get('/queue/stats', { params: { days } })
+    return data
+  },
+
+  getBurndown: async (name: string): Promise<Burndown> => {
+    const { data } = await apiClient.get(`/budgets/${encodeURIComponent(name)}/burndown`)
     return data
   },
 
