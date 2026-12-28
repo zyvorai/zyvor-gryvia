@@ -35,7 +35,7 @@ const (
 // spec.suspend, which releases the job's GPUs (and Kueue quota); resume by clearing spec.suspend.
 //
 // The utilization input is status.metrics.gpuUtilization, which the GryviaTrainingProfiler writes,
-// so a job without a profiler is never judged idle.
+// only when it measured one; a job with no measurement is never judged idle.
 type GryviaIdleReclaimReconciler struct {
 	client.Client
 	Scheme   *runtime.Scheme
@@ -69,11 +69,11 @@ func (r *GryviaIdleReclaimReconciler) Reconcile(ctx context.Context, req ctrl.Re
 	}
 
 	exempt := job.Annotations[AnnotationIdleReclaim] == "false"
-	if job.Status.Phase != PhaseRunning || job.Status.Metrics == nil || exempt || job.Spec.GPUs == 0 {
+	if job.Status.Phase != PhaseRunning || job.Status.Metrics == nil || job.Status.Metrics.GpuUtilization == nil || exempt || job.Spec.GPUs == 0 {
 		return ctrl.Result{}, r.clear(ctx, job)
 	}
 
-	if job.Status.Metrics.GpuUtilization >= r.Threshold {
+	if *job.Status.Metrics.GpuUtilization >= r.Threshold {
 		return ctrl.Result{RequeueAfter: idleRecheckInterval}, r.clear(ctx, job)
 	}
 
@@ -95,7 +95,7 @@ func (r *GryviaIdleReclaimReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		return ctrl.Result{RequeueAfter: minDuration(idleRecheckInterval, r.Window-idleFor)}, nil
 	}
 
-	msg := fmt.Sprintf("GPU utilization %.0f%% has been below %.0f%% since %s", job.Status.Metrics.GpuUtilization, r.Threshold, since.UTC().Format(time.RFC3339))
+	msg := fmt.Sprintf("GPU utilization %.0f%% has been below %.0f%% since %s", *job.Status.Metrics.GpuUtilization, r.Threshold, since.UTC().Format(time.RFC3339))
 	already := apimeta.IsStatusConditionTrue(job.Status.Conditions, ConditionIdleGPU)
 	if !already {
 		apimeta.SetStatusCondition(&job.Status.Conditions, metav1.Condition{

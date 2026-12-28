@@ -3656,13 +3656,23 @@ spec:
               metrics:
                 description: Metrics
                 properties:
+                  efficiencyScore:
+                    description: EfficiencyScore is the training profiler's composite
+                      0-100 score. It is not a utilization.
+                    type: number
                   epoch:
                     description: Current epoch
                     format: int32
                     type: integer
                   gpuUtilization:
-                    description: Average GPU utilization %
+                    description: |-
+                      Measured GPU (SM) utilization in percent, averaged over the job's running pods. Absent when
+                      nothing measured it: absent means unknown, never idle.
                     type: number
+                  gpuUtilizationTime:
+                    description: GpuUtilizationTime is when gpuUtilization was measured.
+                    format: date-time
+                    type: string
                   loss:
                     description: Current loss value
                     type: number

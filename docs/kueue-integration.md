@@ -316,11 +316,11 @@ and that an unrestricted neighbour borrows the idle quota.
 `aiOperator.idleReclaim.enabled` (flag `--idle-reclaim`) watches running jobs whose `status.metrics.gpuUtilization`
 stays below `thresholdPercent` (default 10) for `window` (default 30m): it sets the `IdleGPU` condition and emits one
 `IdleGPU` event. `suspend: true` also sets `spec.suspend`, which releases the job's GPUs and Kueue quota. A job annotated
-`gryvia.io/idle-reclaim: "false"` is exempt; a job with no GryviaTrainingProfiler is never judged idle. The idle start is
+`gryvia.io/idle-reclaim: "false"` is exempt; a job with no utilization measurement is never judged idle. The idle start is
 kept in the annotation `gryvia.io/idle-since`, so it survives an operator restart.
 
-The input is the value the training profiler writes into `status.metrics.gpuUtilization`; check what your profiler
-reports before enabling `suspend`. The controller is unit-tested and starts in the kind cluster, but has not been
+The input is the measured SM utilization in `status.metrics.gpuUtilization` (the profiler's composite score is in
+`efficiencyScore` and is not used). The controller is unit-tested and starts in the kind cluster, but has not been
 driven by a real running GPU job.
 
 ## Fabric ranking for queue-managed jobs

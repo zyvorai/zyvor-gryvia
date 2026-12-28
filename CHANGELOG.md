@@ -5,6 +5,13 @@ and the project aims to follow [Semantic Versioning](https://semver.org/) once i
 
 ## [Unreleased]
 
+### Fixed
+- The training profiler wrote its composite efficiency score into a job's `status.metrics.gpuUtilization`, so idle reclaim
+  (including suspend) and `/api/rightsizing` treated the score as GPU utilisation. It now reports the measured SM
+  utilisation there (with `gpuUtilizationTime`) and the score in `status.metrics.efficiencyScore`. A job without a
+  measurement has no `gpuUtilization` and is never judged idle. Apply the new CRDs when upgrading (Helm does not upgrade
+  CRDs). Values written by older versions stay on jobs until they are profiled again.
+
 ## [0.2.0] - 2026-12-07
 
 ### Changed

@@ -141,7 +141,7 @@ func (r *GryviaTrainingProfilerReconciler) Reconcile(ctx context.Context, req ct
 
 		// Store profiling results in job status if configured
 		if fp.Spec.Output.StoreInJobStatus {
-			r.updateJobWithProfilingResults(ctx, log, job, result)
+			r.updateJobWithProfilingResults(ctx, log, job, result, metrics.MeasuredUtilization)
 		}
 
 		// Mark job as profiled by updating the annotation
@@ -293,6 +293,8 @@ func (r *GryviaTrainingProfilerReconciler) collectJobMetrics(ctx context.Context
 		podCount           float64
 		usesMixedPrecision bool
 		usesCompilation    bool
+		measuredUtil       float64
+		measuredPods       float64
 	)
 
 	gpuType := job.Spec.GpuType
@@ -313,6 +315,11 @@ func (r *GryviaTrainingProfilerReconciler) collectJobMetrics(ctx context.Context
 		}
 
 		m := profiler.ExtractGpuMetricsFromAnnotations(annotations, job.Name, gpuType, job.Spec.GPUs, isDistributed)
+
+		if v, ok := profiler.MeasuredSMUtilization(annotations); ok {
+			measuredUtil += v
+			measuredPods++
+		}
 
 		totalSMUtil += m.SMUtilization
 		totalTensorUtil += m.TensorCoreUtilization
@@ -366,6 +373,11 @@ func (r *GryviaTrainingProfilerReconciler) collectJobMetrics(ctx context.Context
 		UsesCompilation:            usesCompilation,
 	}
 
+	if measuredPods > 0 {
+		v := measuredUtil / measuredPods
+		metrics.MeasuredUtilization = &v
+	}
+
 	return metrics, nil
 }
 
@@ -390,12 +402,19 @@ func (r *GryviaTrainingProfilerReconciler) emitRecommendationEvents(fp *gryviav1
 }
 
 // updateJobWithProfilingResults updates the GryviaAIJob status with profiling data
-func (r *GryviaTrainingProfilerReconciler) updateJobWithProfilingResults(ctx context.Context, log logr.Logger, job *gryviav1.GryviaAIJob, result *profiler.AnalysisResult) {
-	// Update GPU utilization in job metrics
+func (r *GryviaTrainingProfilerReconciler) updateJobWithProfilingResults(ctx context.Context, log logr.Logger, job *gryviav1.GryviaAIJob, result *profiler.AnalysisResult, utilization *float64) {
+	// The measured utilization and the composite score are separate fields: idle reclaim and
+	// right-sizing read the former only.
 	if job.Status.Metrics == nil {
 		job.Status.Metrics = &gryviav1.JobMetrics{}
 	}
-	job.Status.Metrics.GpuUtilization = result.EfficiencyScore
+	score := result.EfficiencyScore
+	job.Status.Metrics.EfficiencyScore = &score
+	job.Status.Metrics.GpuUtilization, job.Status.Metrics.GpuUtilizationTime = utilization, nil
+	if utilization != nil {
+		now := metav1.Now()
+		job.Status.Metrics.GpuUtilizationTime = &now
+	}
 
 	if err := r.Status().Update(ctx, job); err != nil {
 		log.Error(err, "Failed to update job status with profiling results", "job", job.Name)

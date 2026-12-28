@@ -337,8 +337,15 @@ type PlacementExplanation struct {
 
 // JobMetrics represents job performance metrics
 type JobMetrics struct {
-	// Average GPU utilization %
-	GpuUtilization float64 `json:"gpuUtilization,omitempty"`
+	// Measured GPU (SM) utilization in percent, averaged over the job's running pods. Absent when
+	// nothing measured it: absent means unknown, never idle.
+	GpuUtilization *float64 `json:"gpuUtilization,omitempty"`
+
+	// GpuUtilizationTime is when gpuUtilization was measured.
+	GpuUtilizationTime *metav1.Time `json:"gpuUtilizationTime,omitempty"`
+
+	// EfficiencyScore is the training profiler's composite 0-100 score. It is not a utilization.
+	EfficiencyScore *float64 `json:"efficiencyScore,omitempty"`
 
 	// Training throughput
 	Throughput string `json:"throughput,omitempty"`

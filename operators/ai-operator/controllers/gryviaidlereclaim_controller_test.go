@@ -23,7 +23,7 @@ func idleFixture(t *testing.T, util float64, ann map[string]string, suspend bool
 	job := &gryviav1.GryviaAIJob{
 		ObjectMeta: metav1.ObjectMeta{Name: "train", Namespace: "ns", Annotations: ann},
 		Spec:       gryviav1.GryviaAIJobSpec{GPUs: 8},
-		Status:     gryviav1.GryviaAIJobStatus{Phase: PhaseRunning, Metrics: &gryviav1.JobMetrics{GpuUtilization: util}},
+		Status:     gryviav1.GryviaAIJobStatus{Phase: PhaseRunning, Metrics: &gryviav1.JobMetrics{GpuUtilization: &util}},
 	}
 	c := fake.NewClientBuilder().WithScheme(newProfilerTestScheme()).WithObjects(job).
 		WithStatusSubresource(&gryviav1.GryviaAIJob{}).Build()
