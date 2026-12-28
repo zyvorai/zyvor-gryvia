@@ -5,6 +5,10 @@ and the project aims to follow [Semantic Versioning](https://semver.org/) once i
 
 ## [Unreleased]
 
+### Added
+- "Why is my job waiting": `GET /api/jobs/{name}/why` and a panel on the job and Queue pages, for Kueue, KAI, the
+  native queue and built-in placement. The native queue scheduler now writes `status.queueExplanation` too.
+
 ## [0.2.0] - 2026-12-07
 
 ### Changed
