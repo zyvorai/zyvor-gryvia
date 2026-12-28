@@ -234,9 +234,9 @@ type GryviaAIJobStatus struct {
 	// +kubebuilder:validation:MaxItems=64
 	PreferredNodes []string `json:"preferredNodes,omitempty"`
 
-	// QueueExplanation says why a job managed by Kueue is waiting: the category, the Kueue
-	// message, the ClusterQueue's quota use and which cohort members hold borrowed capacity.
-	// Set only while the job is queued; cleared once Kueue admits it.
+	// QueueExplanation says why a queued job is waiting: the category, the scheduler's message, the queue's
+	// quota use and (Kueue) which cohort members hold borrowed capacity.
+	// Set only while the job is queued; cleared once it is admitted.
 	// +optional
 	QueueExplanation *QueueExplanation `json:"queueExplanation,omitempty"`
 
@@ -281,9 +281,11 @@ type AIJobDataset struct {
 	Message string `json:"message,omitempty"`
 }
 
-// QueueExplanation is the reason a Kueue-managed job has not started.
+// QueueExplanation is the reason a job held by Kueue or the native queue scheduler has not started. The native
+// scheduler fills Category, Message and, for a configured queue, ClusterQueue (the queue name) and the figures.
 type QueueExplanation struct {
-	// Category is WaitingForWorkload, QuotaExhausted, AdmissionChecksPending, Evicted or Pending
+	// Category is WaitingForWorkload, QuotaExhausted, AdmissionChecksPending, Evicted or Pending (Kueue), or
+	// QuotaExhausted, InsufficientCapacity, WaitingForQueueOrder or a Native* policy error (native scheduler)
 	Category string `json:"category"`
 
 	// Message is Kueue's own explanation, unmodified
