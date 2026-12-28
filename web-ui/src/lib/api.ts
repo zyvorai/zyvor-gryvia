@@ -28,16 +28,21 @@ import type { Agent, AgentReply, ChatMessage } from '@/lib/agents'
 import type { SovereignStatus } from '@/lib/sovereign'
 
 export interface ClusterStats {
-  totalGPUs: number
-  availableGPUs: number
+  /** null: nodes are not visible to this user (a tenant) */
+  totalGPUs: number | null
+  availableGPUs: number | null
+  /** GPUs on nodes that are failed, initializing or unreported */
+  unavailableGPUs?: number | null
   allocatedGPUs: number
-  utilizationPercent: number
+  /** null: no GPU telemetry */
+  utilizationPercent: number | null
   totalJobs: number
   runningJobs: number
   pendingJobs: number
   completedJobs: number
   failedJobs: number
-  totalNodes: number
+  totalNodes: number | null
+  readyNodes?: number | null
   avgGPUUtilization?: number
 }
 
@@ -64,6 +69,10 @@ export interface CostData {
   byTeam: Array<{ team: string; cost: number }>
   byGPUType: Array<{ type: string; cost: number; hours: number }>
   totalCost: number
+  /** 'usage-records' (metered) or 'jobs' (estimated from job wall-clock time when there are no records) */
+  source?: string
+  /** GPU hours that have no configured price and are not in totalCost */
+  unpricedGpuHours?: number
 }
 
 // Network intelligence types

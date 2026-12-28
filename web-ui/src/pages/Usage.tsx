@@ -80,7 +80,7 @@ export default function Usage() {
   const columns: Column<UsageRow>[] = [
     { key: 'key', header: keyHeader(groupBy), sortable: true, render: (r) => <span className="mono">{r.key}</span> },
     { key: 'gpuHours', header: 'GPU hours', sortable: true, numeric: true, render: (r) => formatNumber(Math.round(r.gpuHours * 100) / 100) },
-    { key: 'cost', header: 'Estimated cost', sortable: true, numeric: true, render: (r) => cost(r.cost, r.currency) },
+    { key: 'cost', header: 'Estimated cost', sortable: true, numeric: true, render: (r) => (r.cost === 0 && r.gpuHours > 0 ? 'no price' : cost(r.cost, r.currency)) },
     { key: 'jobs', header: 'Jobs', sortable: true, numeric: true, render: (r) => formatNumber(r.jobs) },
   ]
 
@@ -162,15 +162,15 @@ export default function Usage() {
               <div className="apple-metric-band">
                 <div>
                   <span>GPU hours</span>
-                  <b>{formatNumber(Math.round(data.totals.gpuHours * 100) / 100)}</b>
+                  <b>{data.items.length === 0 ? 'No data' : formatNumber(Math.round(data.totals.gpuHours * 100) / 100)}</b>
                 </div>
                 <div>
                   <span>Estimated cost</span>
-                  <b>{cost(data.totals.cost, data.totals.currency)}</b>
+                  <b>{data.items.length === 0 ? 'No data' : data.totals.cost === 0 && data.totals.gpuHours > 0 ? 'No price' : cost(data.totals.cost, data.totals.currency)}</b>
                 </div>
                 <div>
                   <span>Jobs</span>
-                  <b>{formatNumber(data.totals.jobs)}</b>
+                  <b>{data.items.length === 0 ? 'No data' : formatNumber(data.totals.jobs)}</b>
                 </div>
               </div>
               <p className="faint">Estimated from job wall-clock time; restarts, preemption and spot pricing can make real GPU time differ.</p>
@@ -184,7 +184,7 @@ export default function Usage() {
                 state={table}
                 rowKey={(r) => r.key}
                 searchLabel="Search usage"
-                empty={<EmptyState title="No usage in this period.">Usage appears here once jobs have run in the selected date range.</EmptyState>}
+                empty={<EmptyState title="No usage in this period.">No usage records in this date range. This is not proof that nothing ran: records are written by the quota operator.</EmptyState>}
               />
             </section>
           </>

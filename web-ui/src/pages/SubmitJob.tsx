@@ -111,7 +111,7 @@ export default function SubmitJob() {
   const shared = formData.gpuShare !== ''
   const totalGpus = shared ? 1 : formData.distributedEnabled ? formData.nodes * formData.gpusPerNode : formData.gpuCount
   const stats = statsQ.data
-  const hints = capacityHints(totalGpus, stats ? { totalGPUs: stats.totalGPUs, availableGPUs: stats.availableGPUs } : undefined, quota, formData.gpuType)
+  const hints = capacityHints(totalGpus, stats?.totalGPUs != null && stats.availableGPUs != null ? { totalGPUs: stats.totalGPUs, availableGPUs: stats.availableGPUs } : undefined, quota, formData.gpuType)
   const argv = argvPreview(formData.command)
 
   const setTeam = (team: string) => {
@@ -385,7 +385,7 @@ export default function SubmitJob() {
             <div className="span-all stack" aria-live="polite">
               {stats && (
                 <small className="faint">
-                  Cluster: {stats.availableGPUs} of {stats.totalGPUs} GPUs free.
+                  {stats.totalGPUs == null ? '' : `Cluster: ${stats.availableGPUs} of ${stats.totalGPUs} GPUs free${stats.unavailableGPUs ? `, ${stats.unavailableGPUs} unavailable` : ''}.`}
                   {quota ? ` Team ${quota.spec.team}: up to ${quota.spec.gpuQuota.maxGPUs} GPUs, ${quota.spec.gpuQuota.maxGPUsPerJob} per job.` : ''}
                 </small>
               )}

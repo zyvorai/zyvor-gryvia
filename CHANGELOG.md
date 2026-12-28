@@ -5,6 +5,14 @@ and the project aims to follow [Semantic Versioning](https://semver.org/) once i
 
 ## [Unreleased]
 
+### Fixed
+- Dashboard: GPUs on failed, initializing or unreported nodes are no longer "available" or green; no GPU telemetry reads
+  "no telemetry", not 0 %. `/api/cluster/stats` adds `readyNodes` and `unavailableGPUs`, and returns `null` for
+  `utilizationPercent` without samples and for node and GPU figures a tenant cannot see (they were 0).
+  `/api/nodes/health` no longer answers "Healthy" for failed or unmeasured nodes.
+- Costs without usage records says it is a job-based estimate (Usage shows none then); a GPU type without a rate is
+  reported as unpriced instead of costing 1 per hour. Usage, Efficiency and Jobs no longer show missing data as 0.
+
 ### Added
 - Cost before submit: rate x billed GPUs x timeout (SKU share/VRAM billing basis), budget spend and GPU quota headroom on
   the Submit job page, the new-workspace dialog, `POST /api/jobs/preflight` (`estimate`), `POST /api/estimate` and

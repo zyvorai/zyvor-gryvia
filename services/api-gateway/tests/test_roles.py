@@ -255,7 +255,7 @@ def test_job_metrics_and_cluster_stats_are_scoped(gw):
     assert gw.get("/api/metrics/jobs", alpha(gw)).json()["totalJobs"] == 1
     assert gw.get("/api/metrics/jobs", beta(gw)).json()["totalJobs"] == 1
     s = gw.get("/api/cluster/stats", alpha(gw)).json()
-    assert s["totalJobs"] == 1 and s["totalNodes"] == 0 and s["totalGPUs"] == 0
+    assert s["totalJobs"] == 1 and s["totalNodes"] is None and s["totalGPUs"] is None  # not visible, not zero
     assert gw.get("/api/cluster/stats").json()["totalNodes"] == 1
 
 
