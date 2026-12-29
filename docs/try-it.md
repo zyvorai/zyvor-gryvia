@@ -93,7 +93,8 @@ server, because it builds the images there.
 ## Submit without YAML
 
 The CLI writes Gryvia's custom resources, so everything it does is also plain YAML you can `kubectl apply` or keep in
-Git. Add `--dry-run` to `gryvia submit` to print the YAML it would create.
+Git. Add `--dry-run` to `gryvia submit` (with `--image` or `--sbatch`) to print the YAML it would create. With `--gateway URL` (or
+`GRYVIA_GATEWAY_URL`, and `GRYVIA_API_KEY`) it also prints a cost, budget and quota estimate to stderr.
 
 | Task | Command |
 |---|---|
@@ -101,6 +102,7 @@ Git. Add `--dry-run` to `gryvia submit` to print the YAML it would create.
 | Fractional GPU | `gryvia submit ... --gpu 0.5 [--gpu-memory 20480] [--isolation mps]` (needs `aiOperator.nativeQueueScheduler` or `aiOperator.kaiScheduler`) |
 | MIG slice | `gryvia submit ... --gpu 1 --mig 1g.10gb` |
 | Multi-node | `gryvia submit ... --gpu 8 --nodes 4` |
+| Time limit and cost | `gryvia submit ... --timeout 2h --dry-run --gateway https://<dashboard-host>` (`--timeout` needs `--image`) |
 | Team and queue | `-n team-a --queue team-a` |
 | Follow a job | `gryvia list jobs`, `gryvia status x`, `gryvia logs x -f`, `gryvia cancel x` |
 | Notebook | `gryvia workspace new nb --type jupyter --gpus 1`, then `gryvia workspace open nb` or the dashboard's Workspaces page (needs `workspaceProxy`) |

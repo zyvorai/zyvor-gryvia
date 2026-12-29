@@ -75,12 +75,12 @@ In the tables below **Access** means:
 
 | Method and path | Access | Purpose |
 |---|---|---|
-| `GET /api/cluster/stats` | any (scoped) | Job counts for the caller's namespaces; GPU and node capacity only for the admin (tenants get zeros) |
+| `GET /api/cluster/stats` | any (scoped) | Job counts for the caller's namespaces; GPU and node capacity (`totalGPUs`, `availableGPUs`, `unavailableGPUs`, `totalNodes`, `readyNodes`) only for the admin, `null` for tenants. Only nodes in phase `Ready` or `Degraded` count as available; `utilizationPercent` is `null` without samples |
 | `GET /api/metrics/gpu?time_range=1h` | admin | GPU utilisation, temperature and memory from Prometheus/DCGM; `time_range` is one of `1h`, `6h`, `24h`, `7d`, `30d` |
-| `GET /api/metrics/costs` | any (scoped) | Spend to date by team and GPU type. Uses `GryviaUsageRecord`s when any exist, otherwise computes from job run time priced from the SKU catalog. `hasHistoricalData` says whether Prometheus history was available |
+| `GET /api/metrics/costs` | any (scoped) | Spend to date by team and GPU type. Uses `GryviaUsageRecord`s when any exist, otherwise computes from job run time priced from the SKU catalog. `hasHistoricalData` says whether Prometheus history was available. A GPU type without a rate adds no cost; its hours are in `unpricedGpuHours` |
 | `GET /api/metrics/jobs?time_range=24h` | any (scoped) | Job counts by status and framework, average duration |
 | `GET /api/nodes` | admin | `GryviaGpuNode` objects (`?limit=500&offset=0`) |
-| `GET /api/nodes/health` | admin | Per-node GPU health summary (`?limit=100&offset=0`) |
+| `GET /api/nodes/health` | admin | Per-node GPU health summary (`?limit=100&offset=0`): `Healthy` needs a `Ready` node with GPU telemetry; otherwise `Unknown`, `Warning` or `Critical` |
 | `GET /api/nodes/{name}` | admin | One node |
 | `GET /api/quotas`, `GET /api/quotas/{name}` | any (scoped) | `GryviaQuota`s; a tenant sees quotas whose `spec.namespaces` intersect its namespaces |
 | `GET /api/quota/usage` | any (scoped) | Quota usage per team, same visibility rule |
@@ -91,7 +91,8 @@ In the tables below **Access** means:
 |---|---|---|
 | `GET /api/jobs` | any (scoped) | `GryviaAIJob`s (`?limit=500&offset=0`, limit up to 1000) |
 | `POST /api/jobs` | any (scoped) | Create a job. The body must be a `GryviaAIJob` with `apiVersion: gryvia.io/v1alpha1`, `spec.image` and `spec.gpus`; the gateway sets the namespace itself (the caller's first namespace). With `apiGateway.submissionAdmission.enforce` it first runs the same checks as `/api/jobs/preflight` and fails closed (unknown fields and `gpuCount` are rejected). 10/minute |
-| `POST /api/jobs/preflight` | any (scoped) | Preview Kubernetes admission for the same body: gateway input checks (512 KiB, DNS-label name, string labels/annotations, integer `spec.gpus`, no server metadata or `gpuCount`), then a `dryRun=All` create with strict field validation in the caller's namespace. Returns `{admitted, persisted: false, namespace, name, checks, enforcedOnCreate, limitations}`; a rejection keeps the Kubernetes status code and names failing fields and reason codes, never values. Persists nothing, reserves no GPUs. 10/minute |
+| `POST /api/jobs/preflight` | any (scoped) | Preview Kubernetes admission for the same body: gateway input checks (512 KiB, DNS-label name, string labels/annotations, integer `spec.gpus`, no server metadata or `gpuCount`), then a `dryRun=All` create with strict field validation in the caller's namespace. Returns `{admitted, persisted: false, namespace, name, checks, enforcedOnCreate, limitations}` plus `estimate` (as `/api/estimate`; left out if it cannot be computed); a rejection keeps the Kubernetes status code and names failing fields and reason codes, never values. Persists nothing, reserves no GPUs. 10/minute |
+| `POST /api/estimate` | any (scoped) | `{"kind": "job"\|"workspace", "spec": {...}, "annotations": {}, "namespace": ""}`: price, `perHour`, `total` (rate x billed GPUs x `timeout`), budget and quota headroom. A missing price is `price.status: "no-price"` and unread figures are `null`, never 0. Only an admin may name another namespace. Advice only: nothing is reserved or enforced. 60/minute |
 | `GET /api/jobs/{name}` | any (scoped) | One job |
 | `DELETE /api/jobs/{name}` | any (scoped) | Delete a job. 10/minute |
 | `GET /api/jobs/{name}/pods` | any (scoped) | Pods labelled `gryvia.io/job=<name>` |
@@ -132,6 +133,8 @@ Deployments and Services, workflows and tuners create child jobs, and registry e
 | `GET /api/tenants`, `GET /api/tenants/{name}` | tenant-filtered | The admin sees every tenant, a tenant user only its own |
 | `GET /api/audit` | admin | Recent state-changing requests (newest first; `limit`, `outcome`, `method`). Per-replica buffer lost on restart; the `gryvia.audit` log is the durable record |
 | `POST /api/tenants`, `DELETE /api/tenants/{name}` | admin | Create (`name`, `displayName`, `allowedSkus`, `maxGPUs`, `isolated`) or delete a tenant |
+| `GET /api/budgets` | tenant-filtered | `GryviaBudget`s. `reported: false` and state `unknown` until the quota operator reports usage |
+| `GET /api/budgets/{name}/burndown` | tenant-filtered | `points` (actual spend and remaining per day, from usage records) and a separate straight-line `forecast` (after one day of the period). `available: false` with a `reason` when it cannot be computed. Scopes `team`, `tenant`, `namespace` |
 | `GET /api/usage?tenant=&from=&to=&groupBy=tenant\|sku\|day` | tenant-filtered | Metered GPU hours and cost from `GryviaUsageRecord`s. A tenant user is always limited to its own namespaces, whatever `tenant` says |
 | `GET /api/usage/export?format=csv\|json&tenant=&from=&to=` | tenant-filtered | Per-record export as an attachment |
 | `GET /api/invoices?month=YYYY-MM&tenant=` | tenant-filtered | Estimate invoices, one per tenant with usage in the month (default: current UTC month) |

@@ -2,7 +2,7 @@
 
 Command-line interface for managing Gryvia GPU clusters.
 
-> **Status.** The CLI is written in Rust and talks to the Kubernetes API directly through your kubeconfig (it does not use the API gateway). It has 25 top-level commands (see the reference table at the end); `gryvia --help` and `gryvia <command> --help` are authoritative. Every `gryvia ...` command shown in the docs is checked against the built binary by `scripts/check-cli-docs.py`, which verifies that the syntax is accepted, not that the output matches. Commands were exercised against a kind cluster with demo data; behaviour on real GPU clusters is unverified. Sample output blocks below are illustrative.
+> **Status.** The CLI is written in Rust and talks to the Kubernetes API directly through your kubeconfig. A few commands, and the cost estimate of `submit --dry-run`, also call the API gateway (`--gateway` or `GRYVIA_GATEWAY_URL`). It has 25 top-level commands (see the reference table at the end); `gryvia --help` and `gryvia <command> --help` are authoritative. Every `gryvia ...` command shown in the docs is checked against the built binary by `scripts/check-cli-docs.py`, which verifies that the syntax is accepted, not that the output matches. Commands were exercised against a kind cluster with demo data; behaviour on real GPU clusters is unverified. Sample output blocks below are illustrative.
 
 ## Features
 
@@ -104,6 +104,14 @@ gryvia submit -f job.yaml --wait
 
 # Submit and follow logs
 gryvia submit -f job.yaml --logs
+
+# Without YAML, stopping the job after two hours
+gryvia submit --image pytorch/pytorch --gpu 2 --gpu-type H100 --timeout 2h -- python train.py
+
+# Print the YAML (stdout) and the cost estimate (stderr); nothing is submitted
+export GRYVIA_API_KEY=...
+gryvia submit --image pytorch/pytorch --gpu 2 --gpu-type H100 --timeout 2h --dry-run \
+  --gateway https://gryvia.example.com -- python train.py
 ```
 
 ### Capacity and Maintenance
@@ -368,7 +376,7 @@ cargo test
 
 | Command | Description |
 |---------|-------------|
-| `submit` | Submit a job from YAML file |
+| `submit` | Submit a job from a YAML file, flags or a Slurm script; `--dry-run` prints it (and a cost estimate) |
 | `list` | List resources (jobs, quotas, nodes, experiments) |
 | `get` | Get resource details (job, quota, node, storage, network, experiment) |
 | `delete` | Delete a resource (supports job, quota, storage, network) |

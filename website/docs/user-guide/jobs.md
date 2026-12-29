@@ -296,6 +296,9 @@ gryvia cost my-team --period week
 
 ### Budgets
 
+Before submitting, the Submit Job page and `gryvia submit --dry-run --gateway URL` show the estimated cost and the budget
+and quota headroom. A blocking budget refuses new and queued jobs; it does not stop running ones.
+
 Budget alert annotations (`gryvia.io/budget-alert`) are not read by anything. `GryviaBudget` objects are reconciled by the quota-operator: spend from the metered usage records sets
 `status.state`, and `gryvia budget` shows it. New jobs are blocked only with the opt-in admission gate
 (`aiOperator.admissionGate`). Cost figures from `gryvia cost` are estimates based on the GPU SKU catalog prices; there is no billing or payment integration.
@@ -343,6 +346,9 @@ gryvia quota my-team
 ```
 
 The admission webhook can also deny a job at create time (quota, GPU type, per-job GPU limit); the error is returned by `kubectl apply` or `gryvia submit`.
+
+The job page and the Queue page also say why a waiting job has not started and what would unblock it
+(`GET /api/jobs/{name}/why`). When nothing in the cluster shows the cause, it says so and suggests nothing.
 
 ### Job Failed
 

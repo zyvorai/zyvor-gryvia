@@ -150,6 +150,10 @@ Gryvia does not process payments. Take the CSV/JSON invoice into your billing sy
 - **Budgets** are computed from the metered usage records (`GryviaBudget`, `GryviaQuota.spec.budget`). With
   `aiOperator.admissionGate=true` a job whose forecast cost would push a hard budget over its limit is rejected before
   anything is created.
+  A blocking budget refuses new and queued jobs; running jobs are not stopped, so spend can pass the limit. The Budgets
+  page shows a burn-down (actual remaining per day, plus a labelled forecast).
+- **Cost before submit:** the Submit Job page, the new-workspace dialog and `gryvia submit --dry-run` show the estimated
+  rate, and budget and quota headroom. A workspace has no total and is not metered.
 - **Reservations** (`quotaOperator.reservations=true`) taint and label nodes for the owning tenant; the owner's jobs opt in with
   the annotation `gryvia.io/reservation`.
 - **Tenant RBAC** (`quotaOperator.tenantRbac=true`) gives each tenant's members Kubernetes access to their own namespace only.
