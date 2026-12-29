@@ -24,6 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	gryviav1 "github.com/zyvorai/gryvia/operators/gpu-operator/api/v1"
+	"github.com/zyvorai/gryvia/operators/gpu-operator/pkg/discovery"
 )
 
 func newGpuNodeTestScheme() *runtime.Scheme {
@@ -496,5 +497,38 @@ func TestGpuNode_Reconcile_DCGMFailureIsNotAnError(t *testing.T) {
 	g := reconcileToStatus(t, r, c)
 	if len(g.Status.GpuStatus) != 0 || g.Status.Phase != PhaseReady {
 		t.Errorf("phase %s gpuStatus %+v", g.Status.Phase, g.Status.GpuStatus)
+	}
+}
+
+func TestGpuNode_Reconcile_Simulated(t *testing.T) {
+	for name, tc := range map[string]struct {
+		annotation string
+		k8sNode    bool
+		want       string
+	}{
+		"demo node is ready":                  {annotation: "true", want: discovery.PhaseReady},
+		"unmarked missing node fails":         {want: PhaseFailed},
+		"annotation does not mask a real one": {annotation: "true", k8sNode: true, want: discovery.PhaseWaitingForDrivers},
+	} {
+		t.Run(name, func(t *testing.T) {
+			node := newTestGryviaGpuNode("sim")
+			controllerutil.AddFinalizer(node, gryviaGpuNodeFinalizer)
+			node.Status.Phase = PhaseInitializing
+			node.Annotations = map[string]string{AnnotationSimulated: tc.annotation}
+			objs := []client.Object{node}
+			if tc.k8sNode {
+				// A real node without GPU drivers yet.
+				objs = append(objs, &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: node.Spec.NodeName}})
+			}
+			r, c := newGpuNodeReconciler(objs...)
+			_, _ = r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: "sim"}})
+			got := &gryviav1.GryviaGpuNode{}
+			if err := c.Get(context.Background(), types.NamespacedName{Name: "sim"}, got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Status.Phase != tc.want {
+				t.Errorf("phase = %q, want %q", got.Status.Phase, tc.want)
+			}
+		})
 	}
 }

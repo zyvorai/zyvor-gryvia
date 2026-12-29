@@ -3,6 +3,8 @@ apiVersion: gryvia.io/v1alpha1
 kind: GryviaGpuNode
 metadata:
   name: demo-h100-1
+  annotations:
+    gryvia.io/simulated: "true" # no real machine: report it Ready
 spec:
   nodeName: demo-h100-1
   gpuType: H100
@@ -15,6 +17,8 @@ apiVersion: gryvia.io/v1alpha1
 kind: GryviaGpuNode
 metadata:
   name: demo-a100-1
+  annotations:
+    gryvia.io/simulated: "true" # no real machine: report it Ready
 spec:
   nodeName: demo-a100-1
   gpuType: A100-80G

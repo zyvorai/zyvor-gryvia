@@ -31,6 +31,9 @@ import (
 
 const (
 	gryviaGpuNodeFinalizer = "gryvia.io/finalizer"
+	// AnnotationSimulated set to "true" marks a GryviaGpuNode that stands for no real machine
+	// (demo data). It only matters while no Kubernetes node has that name.
+	AnnotationSimulated = "gryvia.io/simulated"
 
 	// Status phases
 	PhaseInitializing = "Initializing"
@@ -145,6 +148,9 @@ func (r *GryviaGpuNodeReconciler) reconcileGpuNode(ctx context.Context, gryviaNo
 	// Get the Kubernetes node this object describes (not the node the operator runs on).
 	node := &corev1.Node{}
 	err := r.Get(ctx, types.NamespacedName{Name: gryviaNode.Spec.NodeName}, node)
+	if errors.IsNotFound(err) && gryviaNode.Annotations[AnnotationSimulated] == "true" {
+		return r.reconcileSimulatedNode(ctx, gryviaNode)
+	}
 	if err != nil {
 		log.Error(err, "Failed to get Kubernetes node")
 		r.updateCondition(gryviaNode, ConditionNodeLabeled, metav1.ConditionFalse, "NodeNotFound", err.Error())
@@ -226,6 +232,16 @@ func (r *GryviaGpuNodeReconciler) reconcileGpuNode(ctx context.Context, gryviaNo
 	}
 
 	return ctrl.Result{}, nil
+}
+
+// reconcileSimulatedNode reports a demo node as Ready, and says in its conditions that it is not real.
+// No pod can be placed on it: scheduling works from Kubernetes nodes.
+func (r *GryviaGpuNodeReconciler) reconcileSimulatedNode(ctx context.Context, gryviaNode *gryviav1.GryviaGpuNode) (ctrl.Result, error) {
+	const reason = "SimulatedNode"
+	r.updateCondition(gryviaNode, ConditionNodeLabeled, metav1.ConditionFalse, reason, "simulated demo node: there is no Kubernetes node to label")
+	r.updateCondition(gryviaNode, ConditionHealthy, metav1.ConditionUnknown, reason, "simulated demo node: there are no GPUs to measure")
+	gryviaNode.Status.Phase = discovery.PhaseReady
+	return ctrl.Result{}, r.Status().Update(ctx, gryviaNode)
 }
 
 // scrapeDCGM returns per-GPU status from the DCGM exporter pod running on the
