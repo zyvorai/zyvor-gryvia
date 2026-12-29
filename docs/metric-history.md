@@ -60,4 +60,6 @@ only; `node` is administrator only. Limited to 60 requests per minute per client
 
 ## Not verified
 
-The queries were tested against fakes only: not against a live Prometheus, dcgm-exporter or real GPUs.
+The unit tests use fakes. The queries were also run once against a real Prometheus holding synthetic samples,
+but never against dcgm-exporter, the quota operator's own metrics or real GPUs. The charts have not been looked at
+in a browser.
