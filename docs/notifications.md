@@ -63,5 +63,13 @@ not covered by these checks.
 
 ## What is verified
 
-Nothing yet. Unit tests are written for event derivation, tenant scoping, deduplication, retries, the address rules
-and delivery to a local TLS receiver, but they have not been run. Not tried against a cluster or a real receiver.
+GitHub CI ran the unit tests on GitHub-hosted runners, and they passed:
+
+- ai-operator (`go test -race`): event derivation for failed jobs, idle warnings and budget alerts, sending once, the
+  retry limit, no backfill, refused URLs, the blocked address ranges, and delivery to a local TLS receiver with a
+  redirect that is not followed.
+- API gateway (`pytest`): off by default, newest first for an administrator, and tenant scoping of jobs and budgets.
+- Dashboard: lint and build only. CI does not run the web unit tests, so the Notifications page test has not run.
+
+Not verified: CI does not render the chart with `notifications.enabled` or `webhookSecretName` set, and nothing has
+been tried against a cluster or a real receiver (including Slack). The `gryvia` body format has no test.
