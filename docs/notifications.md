@@ -63,5 +63,5 @@ not covered by these checks.
 
 ## What is verified
 
-Unit tests: event derivation, tenant scoping, deduplication, retries, the address rules, and a delivery to a local TLS
-receiver. Not verified: a running cluster, Slack or any other real receiver.
+Nothing yet. Unit tests are written for event derivation, tenant scoping, deduplication, retries, the address rules
+and delivery to a local TLS receiver, but they have not been run. Not tried against a cluster or a real receiver.
