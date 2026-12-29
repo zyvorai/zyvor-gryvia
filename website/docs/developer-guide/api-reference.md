@@ -77,6 +77,7 @@ In the tables below **Access** means:
 |---|---|---|
 | `GET /api/cluster/stats` | any (scoped) | Job counts for the caller's namespaces; GPU and node capacity (`totalGPUs`, `availableGPUs`, `unavailableGPUs`, `totalNodes`, `readyNodes`) only for the admin, `null` for tenants. Only nodes in phase `Ready` or `Degraded` count as available; `utilizationPercent` is `null` without samples |
 | `GET /api/metrics/gpu?time_range=1h` | admin | GPU utilisation, temperature and memory from Prometheus/DCGM; `time_range` is one of `1h`, `6h`, `24h`, `7d`, `30d` |
+| `GET /api/metrics/history?metric=utilization&range=24h` | any (scoped); `node=` admin | Prometheus history of `utilization`, `memory`, `queue` or `spend` over `1h`, `6h`, `24h`, `7d` or `30d`, optionally for one `job` or `node`. Missing samples are `null`; without any, `available` is `false` with a `reason`. See [metric history](../../../docs/metric-history.md) |
 | `GET /api/metrics/costs` | any (scoped) | Spend to date by team and GPU type. Uses `GryviaUsageRecord`s when any exist, otherwise computes from job run time priced from the SKU catalog. `hasHistoricalData` says whether Prometheus history was available. A GPU type without a rate adds no cost; its hours are in `unpricedGpuHours` |
 | `GET /api/metrics/jobs?time_range=24h` | any (scoped) | Job counts by status and framework, average duration |
 | `GET /api/nodes` | admin | `GryviaGpuNode` objects (`?limit=500&offset=0`) |

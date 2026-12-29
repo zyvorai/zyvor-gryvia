@@ -84,6 +84,8 @@ class Deps:
     workspace_ws_connect: Optional[Callable[..., Awaitable[Any]]] = None
     # (days) -> {namespace: average GPU utilization percent}; Prometheus/DCGM in main.py, injected in tests
     gpu_util_fetch: Optional[Callable[[int], Awaitable[Dict[str, float]]]] = None
+    # (query, start, end, step) -> Prometheus range result (matrix); None without a Prometheus
+    prom_range_fetch: Optional[Callable[[str, int, int, int], Awaitable[List[Dict[str, Any]]]]] = None
 
 
 async def require_admin(request: Request) -> None:

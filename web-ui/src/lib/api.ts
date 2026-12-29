@@ -1,6 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
+import type { HistoryMetric, HistoryRange, HistoryScope, MetricHistory } from '@/lib/history'
 import type { JobWhy } from './why'
 import type { LineageGraph } from './lineage'
 import type { AuditResponse } from './audit'
@@ -712,6 +713,11 @@ export const api = {
   // GPU Metrics
   getGPUMetrics: async (): Promise<GPUMetricsResponse> => {
     const { data } = await apiClient.get('/metrics/gpu')
+    return data
+  },
+
+  getMetricHistory: async (metric: HistoryMetric, range: HistoryRange, scope?: HistoryScope): Promise<MetricHistory> => {
+    const { data } = await apiClient.get('/metrics/history', { params: { metric, range, ...scope } })
     return data
   },
 

@@ -13,6 +13,9 @@ and the project aims to follow [Semantic Versioning](https://semver.org/) once i
   again at once.
 
 ### Added
+- Metric history charts (GPU utilisation and memory, queued jobs, recorded spend; 1 h to 30 d) on the dashboard, job and
+  node pages, from `GET /api/metrics/history`. Without samples a chart says why instead of showing zeros. The chart's
+  dcgm-exporter now labels its metrics with the node name. See [docs/metric-history.md](docs/metric-history.md).
 - "Keep running" on the job page and `POST /api/jobs/{name}/keep-running`, and the job's idle history
   (`status.idleHistory`).
 - "Why is my job waiting": `GET /api/jobs/{name}/why` and a panel on the job and Queue pages, for Kueue, KAI, the
