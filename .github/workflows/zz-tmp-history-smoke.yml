@@ -1,0 +1,109 @@
+# Temporary: run the metric history tests and queries once; removed in the next commit.
+name: Temporary history smoke
+on:
+  pull_request:
+    paths: ['.github/workflows/zz-tmp-history-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  web:
+    name: tmp web unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: {node-version: '24'}
+      - run: npm ci && npm test
+        working-directory: web-ui
+  queries:
+    name: tmp queries against a real Prometheus
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with: {python-version: '3.14'}
+      - run: pip install -r services/api-gateway/requirements.txt httpx
+      - name: Backfill samples and start Prometheus
+        run: |
+          python - <<'PY'
+          import time
+          now = int(time.time())
+          times = [t for t in range(now - 7200, now, 30) if not now - 2700 <= t < now - 1800]
+          series = {
+              "DCGM_FI_DEV_GPU_UTIL": [('gpu="0",Hostname="n1",namespace="tenant-alpha",pod="train-0"', 40),
+                                       ('gpu="1",Hostname="n1",namespace="gryvia-system",exported_namespace="tenant-alpha",exported_pod="train-1"', 80),
+                                       ('gpu="0",Hostname="n2",namespace="tenant-beta",pod="other-0"', 10)],
+              "DCGM_FI_DEV_FB_USED": [('gpu="0",Hostname="n1",namespace="tenant-alpha",pod="train-0"', 250)],
+              "DCGM_FI_DEV_FB_FREE": [('gpu="0",Hostname="n1",namespace="tenant-alpha",pod="train-0"', 750)],
+              "gryvia_quota_queued_jobs": [('team="vision",instance="a"', 3), ('team="vision",instance="b"', 3),
+                                           ('team="other",instance="a"', 5)],
+              "gryvia_usage_cost_total": [('tenant="alpha",sku="x",currency="USD",instance="a"', 12),
+                                          ('tenant="beta",sku="x",currency="USD",instance="a"', 30)],
+          }
+          with open("samples.om", "w") as f:
+              for name, items in series.items():
+                  f.write(f"# TYPE {name} unknown\n")
+                  for labels, value in items:
+                      for t in times:
+                          f.write(f"{name}{{{labels}}} {value} {t}\n")
+              f.write("# EOF\n")
+          PY
+          mkdir data && chmod 777 data
+          docker run --rm --user root -v "$PWD:/w" --entrypoint promtool prom/prometheus:v3.5.0 tsdb create-blocks-from openmetrics /w/samples.om /w/data
+          echo 'scrape_configs: []' > prom.yml
+          docker run -d --user root -p 9090:9090 -v "$PWD:/w" prom/prometheus:v3.5.0 --config.file=/w/prom.yml --storage.tsdb.path=/w/data
+          curl --retry 30 --retry-delay 2 --retry-all-errors -fsS http://localhost:9090/-/ready
+      - name: Query through the gateway's own code
+        working-directory: services/api-gateway
+        env: {PROMETHEUS_URL: 'http://localhost:9090'}
+        run: |
+          cat > /tmp/smoke.py <<'PY'
+          import sys
+          sys.path[:0] = [".", "tests"]
+          import main
+          from fastapi import FastAPI
+          from fastapi.testclient import TestClient
+          from conftest import FakeCore, FakeCustomObjects, NoopLimiter, _stub_auth
+          from routers import history
+          from routers.common import Deps
+
+          k8s = FakeCustomObjects()
+          k8s.add("gryviaquotas", {"metadata": {"name": "a"}, "spec": {"team": "vision", "namespaces": ["tenant-alpha"]}})
+          k8s.add("gryviaaijobs", {"metadata": {"name": "train", "creationTimestamp": "2000-01-01T00:00:00Z"}, "spec": {}}, namespace="default")
+          core = FakeCore()
+          core.add_pod("train-0", job="train")
+
+          def client(role, tenants=()):
+              app = FastAPI()
+              app.include_router(history.build_router(Deps(verify_auth=_stub_auth(role, tenants), k8s_custom=k8s, k8s_core=core,
+                                                          limiter=NoopLimiter(), job_namespace="default", prom_range_fetch=main._prom_range)))
+              return TestClient(app)
+
+          def check(c, want, **params):
+              body = c.get("/api/metrics/history", params=params).json()
+              got = {}
+              for s in body.get("series", []):
+                  values = [p["v"] for p in s["points"]]
+                  got[s["name"]] = sorted({v for v in values if v is not None})
+                  if params["range"] == "1h":
+                      assert None in values, (params, "the hole in the samples must stay a gap", values)
+              print(params, body.get("available"), got, body.get("reason", ""))
+              assert got == want, (params, got, want)
+
+          admin, tenant = client("admin"), client("tenant", ["alpha"])
+          check(admin, {"All GPUs": [43.33]}, metric="utilization", range="1h")
+          check(admin, {"All GPUs": [25.0]}, metric="memory", range="1h")
+          check(admin, {"Queued jobs": [8.0]}, metric="queue", range="1h")
+          check(admin, {"USD": [42.0]}, metric="spend", range="1h")
+          check(tenant, {"Your GPUs": [60.0]}, metric="utilization", range="1h")
+          check(tenant, {"Queued jobs": [3.0]}, metric="queue", range="1h")
+          check(tenant, {"USD": [12.0]}, metric="spend", range="1h")
+          check(admin, {"This job": [40.0]}, metric="utilization", range="1h", job="train")
+          check(admin, {"GPU 0": [40.0], "GPU 1": [80.0]}, metric="utilization", range="1h", node="n1")
+          check(admin, {"GPU 0": [25.0]}, metric="memory", range="1h", node="n1")
+          for span in ("6h", "24h", "7d", "30d"):
+              body = admin.get("/api/metrics/history", params={"metric": "queue", "range": span}).json()
+              print(span, body["available"], body.get("reason", ""))
+              assert body["available"], (span, body)
+          PY
+          cp /tmp/smoke.py ./_smoke.py && python _smoke.py
