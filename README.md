@@ -57,6 +57,7 @@ The example requests storage from a StorageClass named `vast-fast`; edit or remo
 
 **Placement**<br>
 The ai-operator filters and scores nodes on GPU type, RDMA/SR-IOV, NVLink/NVSwitch, free GPUs and memory, and records its choice in the job status. [Scheduling](website/docs/guides/SCHEDULING.md)
+A waiting job says why, and what would unblock it where the cluster shows that. [API](website/docs/developer-guide/api-reference.md#jobs)
 
 </td>
 <td width="50%" valign="top">
@@ -85,6 +86,7 @@ JupyterLab and VS Code in the browser through the gateway, with idle pause (opt-
 
 **Multi-tenant GPU cloud**<br>
 Tenants with their own namespaces, quotas and budgets, a GPU price catalog, GPU-hour metering and estimate invoices. [GPU as a Service](website/docs/guides/GPU_AS_A_SERVICE.md)
+A cost estimate before you submit, and budget burn-down. Idle GPUs can be warned about and reclaimed (opt-in, needs DCGM telemetry; [how](docs/idle-autostop.md)).
 
 </td>
 <td width="50%" valign="top">

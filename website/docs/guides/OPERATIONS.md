@@ -84,7 +84,7 @@ compare) is part of the automated upgrade test.
 | "Too many sign-in attempts" | Sign-in is limited to 10 per minute per client address. Wait a minute. |
 | Browser certificate warning | Expected with the default self-signed certificate. See [Authentication and TLS](./AUTH_AND_TLS.md) to use your own. |
 | A page says "Gryvia was updated" | A new version was deployed while the tab was open. Reload. |
-| Nodes show phase `Failed` with "node not found" | The `GryviaGpuNode` names a Kubernetes node that does not exist (the kind demo data is fictional). Register real nodes. |
+| Nodes show phase `Failed` with "node not found" | The `GryviaGpuNode` names a Kubernetes node that does not exist. Register real nodes. The demo nodes are annotated `gryvia.io/simulated: "true"` and show `Ready`; with an older gpu-operator image they show `Failed`. |
 | GPU or network pages say no source is connected | They need the collectors and operators that feed them (DCGM exporter, network-intelligence, security operator). The page names what is missing. |
 | A job stays `Pending` | `kubectl -n <ns> describe gryviaaijob <name>` shows the scheduling reason, for example no node with the requested GPU type or a quota limit. |
 | Operators restart or lose leadership | `kubectl -n gryvia-system logs deploy/gryvia-gpu-operator` (and `-ai-`, `-quota-`). Leader election uses leases in `gryvia-system`. |

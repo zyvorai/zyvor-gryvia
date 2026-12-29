@@ -66,6 +66,9 @@ Without `nvidia.enabled`, Gryvia's own device plugin and DCGM exporter run only 
   touched. Disable with `--set gpuOperator.autoRegister=false`.
 - **Readiness:** phase `Ready` when the node's allocatable `nvidia.com/gpu` covers the GPU count; otherwise
   `WaitingForDrivers`. Driver and CUDA versions come from the node labels.
+- **Demo nodes:** a `GryviaGpuNode` annotated `gryvia.io/simulated: "true"` is reported `Ready` only while no Kubernetes
+  node has its name (conditions `NodeLabeled` and `Healthy` say `SimulatedNode`). No pod can be placed on it. The
+  annotation has no effect on a real node.
 - **Health:** temperature, power, memory and utilisation come from the DCGM exporter pod on that node and are left
   empty when it is not reachable (the operator needs to reach pod port 9400).
 

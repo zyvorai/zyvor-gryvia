@@ -8,13 +8,15 @@ additions live in `src/styles/gryvia.css`. Light or dark follows the system sett
 
 ## Features
 
-- **Dashboard** - cluster stats, GPU utilization, job pipeline, links into the pages behind each number
+- **Dashboard** - cluster stats, GPU utilization ("no telemetry" without samples), job pipeline, links into the pages behind each number
 - **Jobs** - searchable, filterable, sortable table (state lives in the URL, so views are shareable); submit, clone,
-  delete; job details show conditions, pods, logs (tail) and events
+  delete; job details show conditions, pods, logs (tail) and events,
+  why a waiting job has not started, and its idle-GPU state with "Keep running"; the Submit page shows a cost estimate
 - **Workspaces, Models, Inference, Workflows, Tuner** - list pages (CRUD on the CRs only; see Status) with the same table controls, detail panels,
   create forms and confirmations; structured editors for tuner parameter spaces and workflow steps (with DAG
   validation) and an "Advanced: edit as JSON" escape hatch
-- **Quotas, Nodes, Costs** - team quotas and budgets, GPU node health, spend to date; drill-down links to the jobs
+- **Queue** - waiting jobs and wait times, with "why is it waiting" for a chosen job
+- **Quotas, Nodes, Costs** - team quotas and budgets (with burn-down), GPU node health, spend to date; drill-down links to the jobs
   they own
 - **Network and Security** - interactive service graph, observed flows, flow policies (`?new=1` prefill), trace
   sessions, security policies, GPU communication analysis. Empty states name the operator or collector that feeds the

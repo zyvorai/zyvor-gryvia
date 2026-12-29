@@ -25,6 +25,10 @@ A successful report:
  "limitations": ["No GPU capacity is reserved", "..."]}
 ```
 
+The report also carries `estimate`, the same object `POST /api/estimate` returns: price, total for `spec.timeout`, and
+budget and quota headroom. It is advice and does not change `admitted`; if it cannot be computed it is left out. The
+Submit Job page shows the estimate as the form changes.
+
 `warnings` are the `Warning` headers of the dry run. Gryvia's job webhook uses them for its feasibility
 findings against the current nodes: more GPUs per node than the largest node, a GPU type no node carries,
 and the [preflight](workload-intelligence.md) summary when no pool fits (`Blocked`) or memory is unknown

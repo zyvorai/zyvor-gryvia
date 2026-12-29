@@ -22,12 +22,12 @@ and the project aims to follow [Semantic Versioning](https://semver.org/) once i
   `gryvia submit --dry-run` (stderr, needs `--gateway`). Without a configured price it says "no price".
 - `gryvia submit --image ... --timeout 2h`.
 - Budget burn-down on the Budgets page (`GET /api/budgets/{name}/burndown`): actual remaining per day and a separately
-  labelled straight-line forecast. A budget the operator has not reported on shows "not reported" instead of bash.
+  labelled straight-line forecast. A budget the operator has not reported on shows "not reported" instead of $0.
   Enforcement is unchanged: a blocking budget refuses new and queued jobs, running jobs are not stopped.
 
 ### Fixed
 - Demo data: the fictional GPU nodes are reported `Ready` again (annotation `gryvia.io/simulated`), so the demo
-  dashboard no longer shows 0 available GPUs.
+  dashboard no longer shows 0 available GPUs. Needs a gpu-operator image built with this change.
 - `GryviaAIJob.spec.idleTimeout` cancelled busy jobs: nothing wrote the activity annotation, so it was in effect a limit
   from the job's start. It now counts GPU idleness, read from dcgm-exporter through
   `aiOperator.gpuTelemetry.prometheusURL` (`--gpu-telemetry-prometheus-url`). **Behaviour change:** without that

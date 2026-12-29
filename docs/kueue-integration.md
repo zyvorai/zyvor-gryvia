@@ -289,6 +289,9 @@ Workload and the job's ClusterQueue (it needs read access to `clusterqueues`, gr
 | `nominal`, `inUse`, `borrowed` | that queue's quota, use and borrowed amount (first resource group, busiest flavor) |
 | `borrowers` | up to 8 cohort members currently above their own quota, largest first |
 
+The [native queue scheduler](native-scheduler.md) fills the same field. `GET /api/jobs/{name}/why`, the job page and the
+Queue page combine it with the job's pods, the nodes and any reservation, for every backend.
+
 It is cleared when Kueue admits the job. Lookup errors only reduce the detail; they never block the job.
 
 ```bash

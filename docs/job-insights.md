@@ -16,7 +16,7 @@ Jobs in `Pending`, `Queued` or `Scheduling` with no start time, in the order the
 descending, then creation time, then name. Each row has `position` (cluster-wide, from 0), `positionInQueue` (among
 jobs of the same `spec.queueName` or `gryvia.io/queue-name`, else `default`), `positionInTenant`, `gpusAhead` (GPUs
 requested by every job in front, per-pod GPUs times `distributed.nodes`), `waitingSeconds` and `reason` (Kueue's
-`queueExplanation.category`, else the status message). Positions are computed over all waiting jobs, so a tenant sees
+`queueExplanation.category`, else the status message). Rows also carry the whole `queueExplanation`. Positions are computed over all waiting jobs, so a tenant sees
 its real place in line while seeing only its own rows. Filters: `queue`, `tenant` (admin), `limit`.
 
 The order is Gryvia's reading of priority and age. Kueue and KAI order by their own rules (fair sharing, borrowing),
@@ -55,7 +55,9 @@ For `Running` and `Succeeded` jobs that started in the window and carry `status.
 `g` GPUs at `u` percent needs about `g * u / target`. A one-GPU job below the target is advised to share a GPU
 (`gryvia.io/gpu-share` 0.25, 0.5 or 0.75; above 0.75 it stays whole); a multi-GPU job is advised to ask for
 `ceil(g * u / target)` per pod. `savedGpuHours` = freed GPUs x nodes x hours run. Jobs shorter than `minHours` (default
-0.5) are skipped. Jobs without a utilization sample are counted nowhere. The sample is a job-level average, so a job
+0.5) are skipped. The value is the measured SM utilisation the training
+profiler recorded; its composite score is kept separately in `status.metrics.efficiencyScore`. Values written by older
+versions stay until the job is profiled again. Jobs without a utilization sample are counted nowhere. The sample is a job-level average, so a job
 that is idle half the time and saturated the other half looks half-used: apply the advice to the next run, not
 mid-run.
 

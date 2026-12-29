@@ -2,7 +2,8 @@
 
 The Gryvia CLI (Rust, in `cli/`) provides a command-line interface for managing GPU clusters, submitting jobs, monitoring quotas, and analyzing costs.
 
-The CLI talks to the **Kubernetes API using your kubeconfig** (or `--context`); it does not call the Gryvia API gateway.
+The CLI talks to the **Kubernetes API using your kubeconfig** (or `--context`); only some commands (for example the network ones and
+`insights`), and the cost estimate of `submit --dry-run`, call the Gryvia API gateway.
 It therefore needs the `gryvia.io/v1alpha1` CRDs installed and RBAC to read and create them. Commands only show what the
 cluster's controllers have written: kinds without a registered controller (see [reference/crds.md](../reference/crds.md))
 are never filled in, and the network, security and GPU-analysis commands depend on optional components described in
@@ -323,6 +324,17 @@ gryvia submit -f job.yaml --logs
 # Use specific namespace
 gryvia -n production submit -f job.yaml
 ```
+
+#### Time limit and cost before submitting
+
+`--timeout 2h` sets `spec.timeout` (with `--image`; not with `--sbatch`). `--dry-run` (with `--image` or `--sbatch`) prints
+the YAML on stdout. When `--gateway` or `GRYVIA_GATEWAY_URL` is set (key in `GRYVIA_API_KEY`), it also prints to stderr the
+rate, the total if the job runs for the whole timeout, and the budget and quota headroom. Without a configured price it
+says "no price", and a failed estimate does not fail the dry run. An array script is estimated per job. Only the GPU,
+timeout, type, MIG and distributed fields and the GPU-share annotations are sent, not the command or environment.
+
+`--idle-timeout 30m` cancels a running job whose GPUs stay idle that long. It needs GPU telemetry
+([idle autostop](https://github.com/zyvorai/zyvor-gryvia/blob/main/docs/idle-autostop.md)); without it nothing is cancelled.
 
 #### Import a Slurm batch script
 

@@ -100,7 +100,9 @@ spec:
    milli-GPU held by `Scheduling`/`Running` jobs and by `Pending` jobs it already admitted).
 2. **Admitted:** condition `NativeAdmitted=True`, the job proceeds to placement as usual.
 3. **Not admissible now** (queue max exceeded, gang does not fit, no safe preemption plan): phase `Queued`,
-   condition `NativeQueued=True`, message says why, event `NativeQueued`. It is re-evaluated every 15
+   condition `NativeQueued=True`, message says why, event `NativeQueued`. `status.queueExplanation` is
+   set too: the reason as `category` (for a job that does not fit, `QuotaExhausted` or `InsufficientCapacity`), and
+   the queue's guarantee, GPUs in use and borrowed when the queue has a policy. It is re-evaluated every 15
    seconds and released back to `Pending` when it fits.
 4. **Preemption:** chosen victims are set to `Preempted` (event `NativePreempted`); the existing
    `Preempted` path tears their workload down.
