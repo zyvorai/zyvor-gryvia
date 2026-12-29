@@ -686,11 +686,15 @@ async def get_cluster_stats(request: Request, _=Depends(verify_auth)):
 
         available_gpus = max(0, usable_gpus - allocated_gpus)
         # no samples is "no telemetry", not 0 % utilized
-        avg_utilization = round(gpu_utilization_sum / gpu_count, 1) if gpu_count > 0 else None
+        avg_utilization = (
+            round(gpu_utilization_sum / gpu_count, 1) if gpu_count > 0 else None
+        )
         total_nodes = len(nodes.get("items", []))
 
         def cluster(value):
-            return value if is_admin else None  # a tenant cannot see nodes: unknown, not zero
+            return (
+                value if is_admin else None
+            )  # a tenant cannot see nodes: unknown, not zero
 
         # Count jobs by status (case-insensitive; see phases.py)
         job_counts = count_phases(
@@ -1066,7 +1070,9 @@ async def preflight_job(request: Request, _=Depends(verify_auth)):
         report["estimate"] = await estimate.estimate(
             k8s_custom, target_ns, body["spec"], body["metadata"].get("annotations")
         )
-    except Exception:  # the cost estimate is advice; it must not fail the admission preview
+    except (
+        Exception
+    ):  # the cost estimate is advice; it must not fail the admission preview
         logger.exception("Could not estimate the job cost")
     return report
 

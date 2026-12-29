@@ -96,7 +96,8 @@ def burndown(budget: Dict[str, Any], records: List[Dict[str, Any]], scope: Tuple
         if begin is None:
             continue
         finish = max(parse_ts(s.get("end")) or now, begin)
-        in_period = start <= begin < end if finish == begin else (min(finish, end) - max(begin, start)).total_seconds() > 0
+        overlap = (min(finish, end) - max(begin, start)).total_seconds() if finish != begin else 0
+        in_period = start <= begin < end if finish == begin else overlap > 0
         if not in_period:
             continue
         if field == "cost" and str(s.get("currency") or "USD").upper() != "USD":

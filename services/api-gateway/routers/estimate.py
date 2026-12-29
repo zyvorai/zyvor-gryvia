@@ -312,7 +312,8 @@ async def estimate(custom: Any, ns: str, spec: Dict[str, Any], annotations: Opti
     seconds = None
     if kind == "workspace":
         notes.append("A workspace has no timeout: the rate applies for as long as it runs.")
-        notes.append("Workspaces are not written to usage records, so they do not count against budgets or the GPU quota figures today.")
+        notes.append("Workspaces are not written to usage records, so they do not count against budgets "
+                     "or the GPU quota figures today.")
     elif spec.get("type") == "inference":
         notes.append("Inference jobs run until deleted; spec.timeout does not stop them, so there is no total.")
     else:
