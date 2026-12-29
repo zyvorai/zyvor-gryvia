@@ -109,6 +109,10 @@ gryvia logs my-training-job --tail 500
 gryvia logs my-training-job > training.log
 ```
 
+The job page in the dashboard shows a timeline (submitted, queued, why it waits, scheduled, started, restarts, idle
+warnings, finished or failed) and the log of each pod and container, with follow and download. The timeline is built
+from the job's status, its pods and Kubernetes events; events expire, so older jobs show less.
+
 ### Cancelling and Deleting Jobs
 
 ```bash

@@ -1,13 +1,17 @@
 # Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
-"""Job runtime detail routes: pods, logs and events of a GryviaAIJob for the dashboard."""
+"""Job runtime detail routes: pods, logs and events of a GryviaAIJob for the dashboard.
+
+Every route resolves the job in the caller's own namespaces first (``find_one``), so a tenant gets 404 for another
+tenant's job, and only pods labelled with that job in that namespace can be read."""
 import json
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
+from fastapi.responses import PlainTextResponse
 from kubernetes.client.exceptions import ApiException
 
 from .common import Deps, http_error, patch_item, run
@@ -19,6 +23,8 @@ JOB_LABEL = "gryvia.io/job"
 MAX_EVENTS = 100
 MAX_EVENT_PODS = 20
 MAX_LINE = 4096
+MAX_DOWNLOAD_LINES = 50000
+MAX_DOWNLOAD_BYTES = 10 * 1024 * 1024
 # Read by the ai-operator (operators/ai-operator/controllers/gryviaidlereclaim_controller.go).
 KEEP_UNTIL = "gryvia.io/idle-keep-until"
 KEPT_BY = "gryvia.io/idle-kept-by"
@@ -128,6 +134,44 @@ def _event_ui(ev: Any) -> Dict[str, Any]:
     })
 
 
+def _default_pod(pods: List[Any]) -> Optional[Any]:
+    """The newest running pod, else the newest pod."""
+    def rank(p: Any) -> Tuple[int, str]:
+        running = getattr(getattr(p, "status", None), "phase", None) == "Running"
+        st = getattr(getattr(p, "status", None), "start_time", None) or _pod_meta(p)[1]
+        return (1 if running else 0, _sort_key(st))
+    return max(pods, key=rank) if pods else None
+
+
+def _containers(pod: Any) -> List[str]:
+    """Container names of a pod: main containers first, then init containers."""
+    spec, st = getattr(pod, "spec", None), getattr(pod, "status", None)
+    names: List[str] = []
+    for source in (getattr(spec, "containers", None), getattr(st, "container_statuses", None),
+                   getattr(spec, "init_containers", None), getattr(st, "init_container_statuses", None)):
+        for c in source or []:
+            if getattr(c, "name", None) and c.name not in names:
+                names.append(c.name)
+    return names
+
+
+async def job_events_of(deps: Deps, ns: str, targets: List[Tuple[str, str]]) -> List[Any]:
+    """Kubernetes events of the (kind, name) objects in ``ns``; raises HTTPException."""
+    found: List[Any] = []
+    for kind, oname in targets:
+        selector = f"involvedObject.name={oname},involvedObject.kind={kind}"
+        try:
+            res = await run(deps.k8s_core.list_namespaced_event, ns, field_selector=selector)
+        except Exception as exc:  # noqa: BLE001
+            raise http_error(exc, f"list events of {kind}/{oname}") from exc
+        for ev in (getattr(res, "items", None) or []):
+            obj = getattr(ev, "involved_object", None)
+            # Defend against a server that ignores the selector.
+            if getattr(obj, "name", oname) == oname and getattr(obj, "kind", kind) == kind:
+                found.append(ev)
+    return found
+
+
 def build_router(deps: Deps) -> APIRouter:
     router = APIRouter()
     JobName = Path(min_length=1, max_length=NAME_MAX, pattern=NAME_PATTERN)
@@ -194,73 +238,100 @@ def build_router(deps: Deps) -> APIRouter:
         await patch_item(deps, PLURAL, name, patch, ns)
         return {"name": name, "namespace": ns, "keepUntil": until, "resumed": resumed}
 
-    @router.get("/api/jobs/{name}/logs")
-    @deps.limiter.limit("60/minute")
-    async def job_logs(request: Request, name: str = JobName,
-                       pod: Optional[str] = Query(default=None, max_length=253),
-                       tail: int = Query(default=200, ge=1, le=2000),
-                       _=Depends(deps.verify_auth)):
+    async def _log_target(request: Request, name: str, pod: Optional[str],
+                          container: Optional[str]) -> Tuple[str, Optional[Any], List[str], Optional[str]]:
+        """(namespace, pod, its containers, chosen container); 404 for a pod or container that is not the job's."""
         ns, pods = await _job_pods(request, name)
-        chosen = None
-        if pod is not None:
+        if pod is None:
+            chosen = _default_pod(pods)
+        else:
             chosen = next((p for p in pods if _pod_meta(p)[0] == pod), None)
             if chosen is None:
                 raise HTTPException(status_code=404, detail=f"pod {pod}: Not Found")
-        elif pods:
-            def rank(p: Any) -> Tuple[int, str]:
-                running = getattr(getattr(p, "status", None), "phase", None) == "Running"
-                st = getattr(getattr(p, "status", None), "start_time", None) or _pod_meta(p)[1]
-                return (1 if running else 0, _sort_key(st))
-            chosen = max(pods, key=rank)
-        if chosen is None:
-            return {"pod": None, "container": None, "lines": [], "truncated": False,
-                    "message": "no pods yet"}
+        names = _containers(chosen) if chosen is not None else []
+        if container is not None and container not in names:
+            raise HTTPException(status_code=404, detail=f"container {container}: Not Found")
+        return ns, chosen, names, container or (names[0] if names else None)
 
-        pod_name = _pod_meta(chosen)[0]
-        cstatuses = getattr(getattr(chosen, "status", None), "container_statuses", None) or []
-        cspecs = getattr(getattr(chosen, "spec", None), "containers", None) or []
-        container = (getattr(cstatuses[0], "name", None) if cstatuses
-                     else getattr(cspecs[0], "name", None) if cspecs else None)
-        kwargs: Dict[str, Any] = {"tail_lines": tail + 1, "timestamps": True}
+    async def _read_log(ns: str, pod_name: str, container: Optional[str], previous: bool,
+                        **kwargs: Any) -> Tuple[List[str], Optional[str]]:
+        """(lines, message). A container with no output to read yet is a message, not an error."""
         if container:
             kwargs["container"] = container
+        if previous:
+            kwargs["previous"] = True
         try:
-            raw = await run(deps.k8s_core.read_namespaced_pod_log, pod_name, ns, **kwargs)
+            raw = await run(deps.k8s_core.read_namespaced_pod_log, pod_name, ns, timestamps=True, **kwargs)
         except ApiException as exc:
             if exc.status == 400:
-                return {"pod": pod_name, "container": container, "lines": [], "truncated": False,
-                        "message": "container is not running yet"}
+                return [], ("there is no earlier instance of this container" if previous
+                            else "container is not running yet")
             raise http_error(exc, f"read logs of pod {pod_name}") from exc
         except Exception as exc:  # noqa: BLE001
             raise http_error(exc, f"read logs of pod {pod_name}") from exc
-
         # Split on \n only (str.splitlines also splits on \r, \x0b, \x1c... which would gryviaate lines).
         lines = raw.split("\n") if isinstance(raw, str) else []
         if lines and lines[-1] == "":
             lines.pop()
+        return lines, None
+
+    PodName = Query(default=None, max_length=253)
+    ContainerName = Query(default=None, max_length=NAME_MAX)
+
+    @router.get("/api/jobs/{name}/logs")
+    @deps.limiter.limit("60/minute")
+    async def job_logs(request: Request, name: str = JobName,
+                       pod: Optional[str] = PodName,
+                       container: Optional[str] = ContainerName,
+                       previous: bool = Query(default=False),
+                       tail: int = Query(default=200, ge=1, le=2000),
+                       _=Depends(deps.verify_auth)):
+        ns, chosen, containers, container = await _log_target(request, name, pod, container)
+        if chosen is None:
+            return {"pod": None, "container": None, "containers": [], "lines": [], "truncated": False,
+                    "message": "no pods yet"}
+        pod_name = _pod_meta(chosen)[0]
+        lines, message = await _read_log(ns, pod_name, container, previous, tail_lines=tail + 1)
         truncated = len(lines) > tail
         if truncated:
             lines = lines[-tail:]
-        return {"pod": pod_name, "container": container,
-                "lines": [_clean_line(ln) for ln in lines], "truncated": truncated}
+        out: Dict[str, Any] = {"pod": pod_name, "container": container, "containers": containers,
+                               "lines": [_clean_line(ln) for ln in lines], "truncated": truncated}
+        if message:
+            out["message"] = message
+        return out
+
+    @router.get("/api/jobs/{name}/logs/download")
+    @deps.limiter.limit("10/minute")
+    async def download_job_logs(request: Request, name: str = JobName,
+                                pod: Optional[str] = PodName,
+                                container: Optional[str] = ContainerName,
+                                previous: bool = Query(default=False),
+                                tail: int = Query(default=10000, ge=1, le=MAX_DOWNLOAD_LINES),
+                                _=Depends(deps.verify_auth)):
+        """The log as a text file: the last ``tail`` lines, at most MAX_DOWNLOAD_BYTES."""
+        ns, chosen, _names, container = await _log_target(request, name, pod, container)
+        if chosen is None:
+            raise HTTPException(status_code=404, detail="no pods yet")
+        pod_name = _pod_meta(chosen)[0]
+        lines, message = await _read_log(ns, pod_name, container, previous, tail_lines=tail,
+                                         limit_bytes=MAX_DOWNLOAD_BYTES)
+        if message:
+            raise HTTPException(status_code=409, detail=message)
+        text = "".join(_CTRL_RE.sub("", ln) + "\n" for ln in lines)
+        if len(text.encode("utf-8", "replace")) >= MAX_DOWNLOAD_BYTES - 1:
+            # The kubelet cuts at the byte limit from the end, so say that the newest lines are missing.
+            text += "[gryvia] cut at 10 MiB; download fewer lines to get the newest ones\n"
+        filename = "-".join(x for x in (pod_name, container) if x) + ".log"
+        return PlainTextResponse(text, headers={"Content-Disposition": f'attachment; filename="{filename}"',
+                                                "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
     @router.get("/api/jobs/{name}/events")
     @deps.limiter.limit("60/minute")
     async def job_events(request: Request, name: str = JobName, _=Depends(deps.verify_auth)):
         ns, pods = await _job_pods(request, name)
         targets = [(KIND, name)] + [("Pod", _pod_meta(p)[0]) for p in pods[:MAX_EVENT_PODS]]
-        events: List[Dict[str, Any]] = []
-        for kind, oname in targets:
-            selector = f"involvedObject.name={oname},involvedObject.kind={kind}"
-            try:
-                res = await run(deps.k8s_core.list_namespaced_event, ns, field_selector=selector)
-            except Exception as exc:  # noqa: BLE001
-                raise http_error(exc, f"list events of {kind}/{oname}") from exc
-            for ev in (getattr(res, "items", None) or []):
-                obj = getattr(ev, "involved_object", None)
-                # Defend against a server that ignores the selector.
-                if getattr(obj, "name", oname) == oname and getattr(obj, "kind", kind) == kind:
-                    events.append(_event_ui(ev))
+        events = [_event_ui(ev) for ev in await job_events_of(deps, ns, targets)]
         events.sort(key=lambda e: e.get("lastSeen") or "", reverse=True)
         return {"items": events[:MAX_EVENTS]}
 

@@ -13,6 +13,8 @@ and the project aims to follow [Semantic Versioning](https://semver.org/) once i
   again at once.
 
 ### Added
+- Job timeline on the job page and `GET /api/jobs/{name}/timeline`; the log viewer picks a container, shows the log
+  from before a restart and downloads up to 50000 lines (`GET /api/jobs/{name}/logs/download`). No new RBAC.
 - "Keep running" on the job page and `POST /api/jobs/{name}/keep-running`, and the job's idle history
   (`status.idleHistory`).
 - "Why is my job waiting": `GET /api/jobs/{name}/why` and a panel on the job and Queue pages, for Kueue, KAI, the
