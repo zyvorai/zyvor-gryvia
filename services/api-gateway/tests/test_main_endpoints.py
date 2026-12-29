@@ -54,7 +54,8 @@ def test_cluster_stats_phases_case_insensitive(gw):
     assert (s["runningJobs"], s["completedJobs"], s["pendingJobs"], s["failedJobs"]) == (2, 2, 3, 1)
     assert s["totalJobs"] == 9
     assert set(s) == {"totalGPUs", "availableGPUs", "allocatedGPUs", "utilizationPercent", "totalJobs",
-                      "runningJobs", "pendingJobs", "completedJobs", "failedJobs", "totalNodes", "timestamp"}
+                      "runningJobs", "pendingJobs", "completedJobs", "failedJobs", "totalNodes", "timestamp",
+                      "unavailableGPUs", "readyNodes"}
 
 
 def test_costs_scope_and_team_grouping(gw):
@@ -101,3 +102,28 @@ def test_node_health_is_not_shadowed_by_the_node_name_route(gw):
     assert r.status_code == 200, r.text
     assert c.get("/api/nodes/n1").status_code == 200
     assert c.get("/api/nodes/missing").status_code == 404
+
+
+def test_failed_nodes_are_not_available_and_no_telemetry_is_not_zero(gw):
+    c, k, _ = gw
+    for name in ("n1", "n2"):
+        k.add("gryviagpunodes", {"metadata": {"name": name}, "spec": {"gpuCount": 6}, "status": {"phase": "Failed"}})
+    s = c.get("/api/cluster/stats").json()
+    assert (s["totalGPUs"], s["availableGPUs"], s["unavailableGPUs"], s["readyNodes"]) == (12, 0, 12, 0)
+    assert s["utilizationPercent"] is None
+    assert [n["health"] for n in c.get("/api/nodes/health").json()["nodes"]] == ["Critical", "Critical"]
+
+
+def test_ready_node_without_telemetry_is_unknown_not_healthy(gw):
+    c, k, _ = gw
+    k.add("gryviagpunodes", {"metadata": {"name": "n1"}, "spec": {"gpuCount": 2}, "status": {"phase": "Ready"}})
+    assert c.get("/api/cluster/stats").json()["availableGPUs"] == 2
+    assert c.get("/api/nodes/health").json()["nodes"][0]["health"] == "Unknown"
+
+
+def test_job_based_costs_do_not_invent_a_rate(gw):
+    c, k, _ = gw
+    k.add("gryviagpuskus", {"metadata": {"name": "a"}, "spec": {"gpuType": "H100", "hourlyRate": 3}})
+    k.add("gryviaaijobs", job("a", "Succeeded"), "default")  # T4: no SKU
+    r = c.get("/api/metrics/costs").json()
+    assert (r["source"], r["totalCost"]) == ("jobs", 0) and r["unpricedGpuHours"] > 0

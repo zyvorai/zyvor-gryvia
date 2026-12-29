@@ -14,6 +14,8 @@ import { getStoredToken, clearToken } from '@/lib/auth'
 import type { Reservation, ReservationBody } from '@/lib/reservations'
 import type { GpuPool } from '@/pages/Pools'
 import type { Budget } from '@/lib/budgets'
+import type { Burndown } from '@/lib/burndown'
+import type { CostEstimate, EstimateRequest } from '@/lib/estimate'
 import type { Experiment } from '@/lib/experiments'
 import type { WasteReport, RightsizingReport, QueueReport, QueueStats } from '@/lib/efficiency'
 import type { Sku, SkuBody, TenantResource, TenantCommitment, CreateTenantBody, UsageReport, FairshareReport } from '@/lib/cloud'
@@ -27,16 +29,21 @@ import type { Agent, AgentReply, ChatMessage } from '@/lib/agents'
 import type { SovereignStatus } from '@/lib/sovereign'
 
 export interface ClusterStats {
-  totalGPUs: number
-  availableGPUs: number
+  /** null: nodes are not visible to this user (a tenant) */
+  totalGPUs: number | null
+  availableGPUs: number | null
+  /** GPUs on nodes that are failed, initializing or unreported */
+  unavailableGPUs?: number | null
   allocatedGPUs: number
-  utilizationPercent: number
+  /** null: no GPU telemetry */
+  utilizationPercent: number | null
   totalJobs: number
   runningJobs: number
   pendingJobs: number
   completedJobs: number
   failedJobs: number
-  totalNodes: number
+  totalNodes: number | null
+  readyNodes?: number | null
   avgGPUUtilization?: number
 }
 
@@ -63,6 +70,10 @@ export interface CostData {
   byTeam: Array<{ team: string; cost: number }>
   byGPUType: Array<{ type: string; cost: number; hours: number }>
   totalCost: number
+  /** 'usage-records' (metered) or 'jobs' (estimated from job wall-clock time when there are no records) */
+  source?: string
+  /** GPU hours that have no configured price and are not in totalCost */
+  unpricedGpuHours?: number
 }
 
 // Network intelligence types
@@ -636,6 +647,12 @@ export const api = {
     return data
   },
 
+  /** Cost, budget and quota headroom before submitting; reads only. */
+  estimate: async (req: EstimateRequest): Promise<CostEstimate> => {
+    const { data } = await apiClient.post('/estimate', req)
+    return data
+  },
+
   createJob: async (job: Partial<GryviaAIJob>): Promise<GryviaAIJob> => {
     const { data } = await apiClient.post('/jobs', job)
     return data
@@ -910,6 +927,11 @@ export const api = {
 
   getQueueStats: async (days: number): Promise<QueueStats> => {
     const { data } = await apiClient.get('/queue/stats', { params: { days } })
+    return data
+  },
+
+  getBurndown: async (name: string): Promise<Burndown> => {
+    const { data } = await apiClient.get(`/budgets/${encodeURIComponent(name)}/burndown`)
     return data
   },
 

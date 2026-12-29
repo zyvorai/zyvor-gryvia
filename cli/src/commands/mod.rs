@@ -12,6 +12,7 @@ pub mod crd;
 pub mod create;
 pub mod datasets;
 pub mod delete;
+pub mod estimate;
 pub mod experiment;
 pub mod export_skypilot;
 pub mod fairshare;

@@ -15,6 +15,7 @@ import type { FilterDef, SortAccessor } from '@/lib/tableState'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { useTableState } from '@/hooks/useTableState'
 import PageHero from '@/components/PageHero'
+import CostEstimate from '@/components/CostEstimate'
 import PagePulse from '@/components/kit/PagePulse'
 import Modal from '@/components/Modal'
 import ConfirmDialog from '@/components/ConfirmDialog'
@@ -600,6 +601,8 @@ function CreateWorkspaceModal({ onClose }: { onClose: () => void }) {
             {msg('idle', idleErr, 'The workspace goes idle after this long without activity.')}
           </div>
         </div>
+
+        <CostEstimate request={{ kind: 'workspace', spec: { gpus: parseIntStrict(form.gpuCount) ?? 0, gpuType: form.gpuType } }} />
 
         {createMutation.isError && (
           <p className="warning" role="alert">

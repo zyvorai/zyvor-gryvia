@@ -91,19 +91,19 @@ export default function Efficiency() {
             <div className="apple-metric-band">
               <div>
                 <span>GPU hours allocated</span>
-                <b><CountUp value={t.gpuHours} format={formatNumber} /></b>
+                <b>{waste.data?.items.length ? <CountUp value={t.gpuHours} format={formatNumber} /> : 'No usage records'}</b>
               </div>
               <div>
                 <span>Measured utilization</span>
-                <b>{t.utilizationPct === null ? '—' : formatPercent(t.utilizationPct)}</b>
+                <b>{t.utilizationPct === null ? 'No telemetry' : formatPercent(t.utilizationPct)}</b>
               </div>
               <div>
                 <span>Idle cost</span>
-                <b>{t.wastedCost === null ? '—' : formatMoney(t.wastedCost)}</b>
+                <b>{t.wastedCost === null ? 'No telemetry' : formatMoney(t.wastedCost)}</b>
               </div>
               <div>
                 <span>Hours a right-size would free</span>
-                <b><CountUp value={sizing.data?.savedGpuHours ?? 0} format={formatNumber} /></b>
+                <b>{!sizing.data ? 'Unavailable' : sizing.data.jobsWithTelemetry === 0 ? 'No telemetry' : <CountUp value={sizing.data.savedGpuHours} format={formatNumber} />}</b>
               </div>
             </div>
           </section>
@@ -128,7 +128,13 @@ export default function Efficiency() {
           ) : (
             <>
               {sizing.data && <p className="faint">{sizing.data.jobsWithTelemetry} job(s) had utilization samples; target {formatPercent(sizing.data.targetUtilPct)}.</p>}
-              <DataTable caption="Oversized jobs" columns={sizeCols} state={sizeTable} rowKey={(r) => `${r.namespace}/${r.name}`} searchLabel="Search jobs" empty={<EmptyState title="Nothing oversized.">Jobs in this window used about what they asked for, or have no utilization samples.</EmptyState>} />
+              <DataTable caption="Oversized jobs" columns={sizeCols} state={sizeTable} rowKey={(r) => `${r.namespace}/${r.name}`} searchLabel="Search jobs" empty={
+                sizing.data?.jobsWithTelemetry === 0 ? (
+                  <EmptyState title="No telemetry.">No job in this window has utilization samples, so none can be judged.</EmptyState>
+                ) : (
+                  <EmptyState title="Nothing oversized.">Jobs with utilization samples used about what they asked for.</EmptyState>
+                )
+              } />
             </>
           )}
         </section>
