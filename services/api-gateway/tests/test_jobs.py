@@ -66,7 +66,8 @@ def test_logs_default_pod_prefers_running_then_newest(client, core):
     core.add_pod("c", job="train", phase="Running", start_time="2026-01-02T00:00:00Z")
     core.set_log("c", "l1\nl2")
     body = client.get("/api/jobs/train/logs").json()
-    assert body == {"pod": "c", "container": "main", "lines": ["l1", "l2"], "truncated": False}
+    assert body == {"pod": "c", "container": "main", "containers": ["main"], "lines": ["l1", "l2"],
+                    "truncated": False}
     call = core.log_calls[-1]
     assert call["tail_lines"] == 201 and call["timestamps"] is True and call["namespace"] == "default"
 

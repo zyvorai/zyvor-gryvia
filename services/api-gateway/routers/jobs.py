@@ -319,7 +319,8 @@ def build_router(deps: Deps) -> APIRouter:
         if message:
             raise HTTPException(status_code=409, detail=message)
         text = "".join(_CTRL_RE.sub("", ln) + "\n" for ln in lines)
-        if len(text.encode("utf-8", "replace")) >= MAX_DOWNLOAD_BYTES - 1:
+        # Measured before control characters are removed, so it compares with what the kubelet counted.
+        if sum(len(ln.encode("utf-8", "replace")) + 1 for ln in lines) >= MAX_DOWNLOAD_BYTES - 1:
             # The kubelet cuts at the byte limit from the end, so say that the newest lines are missing.
             text += "[gryvia] cut at 10 MiB; download fewer lines to get the newest ones\n"
         filename = "-".join(x for x in (pod_name, container) if x) + ".log"

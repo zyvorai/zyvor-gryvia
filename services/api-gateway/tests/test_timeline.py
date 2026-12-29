@@ -148,6 +148,15 @@ def test_download(mounted):
     assert c.get("/api/jobs/train/logs/download?container=missing").status_code == 404
 
 
+def test_download_says_when_the_byte_limit_cut_a_coloured_log(mounted):
+    c, core = mounted()
+    add_pod(core)
+    line = "\x1b[31m" + "x" * 1018 + "\n"  # 1024 bytes, one of them a control character that is removed
+    core.set_log("train-0", line * (10 * 1024))  # what the kubelet returns at the 10 MiB limit
+    r = c.get("/api/jobs/train/logs/download?tail=50000")
+    assert r.status_code == 200 and r.text.endswith("download fewer lines to get the newest ones\n")
+
+
 def test_download_without_pods(mounted):
     c, _ = mounted()
     assert c.get("/api/jobs/train/logs/download").status_code == 404
