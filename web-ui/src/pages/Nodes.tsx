@@ -1,6 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { api } from '@/lib/api'
@@ -12,6 +13,7 @@ import PageHero from '@/components/PageHero'
 import PagePulse from '@/components/kit/PagePulse'
 import { countTone } from '@/components/kit/tone'
 import Progress from '@/components/Progress'
+import HistoryCharts from '@/components/MetricHistory'
 import { EmptyState, ErrorState, Skeleton } from '@/components/StateViews'
 import { formatBytes, formatPercent } from '@/lib/format'
 import { phaseTone } from '@/lib/phase'
@@ -213,11 +215,27 @@ export default function Nodes() {
                   })}
                 </div>
               )}
+              <NodeHistory node={nodeName(node) ?? ''} />
             </section>
           )
         })}
       </div>
     </>
+  )
+}
+
+/** Charts load only when asked for: a page lists many nodes. */
+function NodeHistory({ node }: { node: string }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="stack">
+      <div className="row">
+        <button type="button" className="btn-secondary" aria-expanded={open} aria-label={`${open ? 'Hide' : 'Show'} history of ${node}`} onClick={() => setOpen(!open)}>
+          {open ? 'Hide history' : 'Show history'}
+        </button>
+      </div>
+      {open && <HistoryCharts metrics={['utilization', 'memory']} scope={{ node }} />}
+    </div>
   )
 }
 
