@@ -60,6 +60,8 @@ jobs:
           cat > /tmp/smoke.py <<'PY'
           import sys
           sys.path[:0] = [".", "tests"]
+          from kubernetes import config
+          config.load_incluster_config = lambda: None
           import main
           from fastapi import FastAPI
           from fastapi.testclient import TestClient
