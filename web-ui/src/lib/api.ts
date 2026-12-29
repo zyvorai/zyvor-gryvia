@@ -1,6 +1,7 @@
 // Copyright 2026 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
+import type { JobWhy } from './why'
 import type { LineageGraph } from './lineage'
 import type { AuditResponse } from './audit'
 import type { CopilotReply } from './copilot'
@@ -899,6 +900,11 @@ export const api = {
 
   getQueue: async (): Promise<QueueReport> => {
     const { data } = await apiClient.get('/queue')
+    return data
+  },
+
+  getJobWhy: async (name: string, namespace?: string): Promise<JobWhy> => {
+    const { data } = await apiClient.get(`/jobs/${encodeURIComponent(name)}/why`, { params: { namespace } })
     return data
   },
 

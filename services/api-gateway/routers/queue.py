@@ -43,6 +43,7 @@ def waiting_order(jobs: List[Dict[str, Any]], now: datetime) -> List[Dict[str, A
             "priority": int(num(spec_of(j).get("priority"))), "gpus": total_gpus(j),
             "position": pos, "positionInQueue": per_queue.get(q, 0), "positionInTenant": per_tenant.get(t, 0),
             "gpusAhead": ahead_gpus, "reason": _reason(j),
+            "queueExplanation": status_of(j).get("queueExplanation"),
             "waitingSeconds": max(0, int((now - created).total_seconds())) if created else None,
         })
         per_queue[q] = per_queue.get(q, 0) + 1

@@ -3777,9 +3777,9 @@ spec:
                 type: array
               queueExplanation:
                 description: |-
-                  QueueExplanation says why a job managed by Kueue is waiting: the category, the Kueue
-                  message, the ClusterQueue's quota use and which cohort members hold borrowed capacity.
-                  Set only while the job is queued; cleared once Kueue admits it.
+                  QueueExplanation says why a queued job is waiting: the category, the scheduler's message, the queue's
+                  quota use and (Kueue) which cohort members hold borrowed capacity.
+                  Set only while the job is queued; cleared once it is admitted.
                 properties:
                   borrowed:
                     format: int64
@@ -3804,8 +3804,9 @@ spec:
                     maxItems: 8
                     type: array
                   category:
-                    description: Category is WaitingForWorkload, QuotaExhausted, AdmissionChecksPending,
-                      Evicted or Pending
+                    description: |-
+                      Category is WaitingForWorkload, QuotaExhausted, AdmissionChecksPending, Evicted or Pending (Kueue), or
+                      QuotaExhausted, InsufficientCapacity, WaitingForQueueOrder or a Native* policy error (native scheduler)
                     type: string
                   clusterQueue:
                     description: ClusterQueue is the queue the job is waiting in

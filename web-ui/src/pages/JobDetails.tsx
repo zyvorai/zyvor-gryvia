@@ -15,6 +15,7 @@ import PagePulse from '@/components/kit/PagePulse'
 import ConfirmDialog from '@/components/ConfirmDialog'
 import ElasticResize from '@/components/ElasticResize'
 import IdleGpu from '@/components/IdleGpu'
+import WhyWaiting from '@/components/WhyWaiting'
 import CopyButton from '@/components/CopyButton'
 import { TableCaption } from '@/components/TableCaption'
 import { ErrorState, Skeleton } from '@/components/StateViews'
@@ -165,6 +166,7 @@ export default function JobDetails() {
           </div>
         )}
 
+        <WhyWaiting name={job.metadata.name} namespace={job.metadata.namespace} />
         {job.metadata.namespace && <InferencePanel namespace={job.metadata.namespace} job={job.metadata.name} />}
         {job.metadata.namespace && <FlightRecorder namespace={job.metadata.namespace} job={job.metadata.name} />}
         {job.metadata.namespace && <FlightDiagnosis namespace={job.metadata.namespace} job={job.metadata.name} />}

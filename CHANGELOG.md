@@ -15,6 +15,9 @@ and the project aims to follow [Semantic Versioning](https://semver.org/) once i
 ### Added
 - "Keep running" on the job page and `POST /api/jobs/{name}/keep-running`, and the job's idle history
   (`status.idleHistory`).
+- "Why is my job waiting": `GET /api/jobs/{name}/why` and a panel on the job and Queue pages, for Kueue, KAI, the
+  native queue and built-in placement. The native queue scheduler now writes `status.queueExplanation` too.
+
 
 ### Fixed
 - `GryviaAIJob.spec.idleTimeout` cancelled busy jobs: nothing wrote the activity annotation, so it was in effect a limit

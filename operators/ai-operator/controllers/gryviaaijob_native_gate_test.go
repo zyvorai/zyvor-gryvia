@@ -168,3 +168,41 @@ func TestNativeGateDoesNotLaunchFullElasticShapeFromPartialPlan(t *testing.T) {
 		t.Fatalf("partial reservation could launch full shape: %+v", current.Status)
 	}
 }
+
+func TestNativeGateExplainsTheWait(t *testing.T) {
+	running := gateJob("running", 1)
+	running.Spec.GPUs = 4
+	running.Status.Phase = PhaseRunning
+	waiting := gateJob("waiting", 1)
+	r, c := newAIJobReconciler(running, waiting, gateNode(), gatePolicy("queues:\n- name: default\n  guaranteeGPU: 2000\n  maxGPU: 4000\n  borrow: true\n"))
+	r.NativeQueueScheduler = true
+	done, current := callGate(t, r, c, "waiting")
+	got := current.Status.QueueExplanation
+	if !done || got == nil {
+		t.Fatalf("no explanation: %+v", current.Status)
+	}
+	if got.Category != categoryQuotaExhausted || got.ClusterQueue != "default" || got.Nominal != 2 || got.InUse != 4 || got.Borrowed != 2 {
+		t.Fatalf("explanation = %+v", got)
+	}
+
+	// The queue frees up: the job is admitted and the explanation goes away.
+	finished := &gryviav1.GryviaAIJob{}
+	if err := c.Get(context.Background(), types.NamespacedName{Name: "running", Namespace: "default"}, finished); err != nil {
+		t.Fatal(err)
+	}
+	finished.Status.Phase = PhaseSucceeded
+	if err := c.Status().Update(context.Background(), finished); err != nil {
+		t.Fatal(err)
+	}
+	_, current = callGate(t, r, c, "waiting")
+	if current.Status.QueueExplanation != nil {
+		t.Fatalf("explanation kept after admission: %+v", current.Status.QueueExplanation)
+	}
+}
+
+func TestNativeExplanationWithoutPolicyHasNoFigures(t *testing.T) {
+	got := nativeQueueExplanation("NativePolicyUnavailable", "blocked", "", nil, nil)
+	if got.Category != "NativePolicyUnavailable" || got.ClusterQueue != "" || got.Nominal != 0 {
+		t.Fatalf("explanation = %+v", got)
+	}
+}

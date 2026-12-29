@@ -97,6 +97,7 @@ In the tables below **Access** means:
 | `GET /api/jobs/{name}/pods` | any (scoped) | Pods labelled `gryvia.io/job=<name>` |
 | `GET /api/jobs/{name}/logs?pod=&tail=200` | any (scoped) | JSON `{pod, container, lines, truncated}`; `tail` 1 to 2000. It is a snapshot, not a stream |
 | `GET /api/jobs/{name}/events` | any (scoped) | Kubernetes events for the job and its pods |
+| `GET /api/jobs/{name}/why?namespace=` | any (scoped) | Why a waiting job has not started and what would unblock it (quota, GPU type, budget, reservation, image pull); `Unknown` with no action when nothing shows it |
 | `POST /api/jobs/{name}/resize` | any (scoped) | `{"nodes": N}`: set `spec.distributed.elastic.desiredNodes` of a running elastic job (between `minNodes` and `distributed.nodes`); 409 for non-elastic, finished or Kueue-managed jobs |
 | `POST /api/jobs/{name}/keep-running` | any (scoped) | `{"hours": N}` (1 to 168, default 4): no idle reclaim or `idleTimeout` action until then, and resumes a job idle reclaim suspended; 409 for finished jobs |
 
