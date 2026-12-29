@@ -1,4 +1,4 @@
-fastapi==0.168.3
+fastapi==0.168.5
 uvicorn[standard]==0.58.0
 kubernetes==37.0.3
 prometheus-api-client==0.7.2
