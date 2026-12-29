@@ -71,14 +71,14 @@ jobs:
 
           k8s = FakeCustomObjects()
           k8s.add("gryviaquotas", {"metadata": {"name": "a"}, "spec": {"team": "vision", "namespaces": ["tenant-alpha"]}})
-          k8s.add("gryviaaijobs", {"metadata": {"name": "train", "creationTimestamp": "2000-01-01T00:00:00Z"}, "spec": {}}, namespace="default")
+          k8s.add("gryviaaijobs", {"metadata": {"name": "train", "creationTimestamp": "2000-01-01T00:00:00Z"}, "spec": {}}, namespace="tenant-alpha")
           core = FakeCore()
-          core.add_pod("train-0", job="train")
+          core.add_pod("train-0", job="train", namespace="tenant-alpha")
 
           def client(role, tenants=()):
               app = FastAPI()
               app.include_router(history.build_router(Deps(verify_auth=_stub_auth(role, tenants), k8s_custom=k8s, k8s_core=core,
-                                                          limiter=NoopLimiter(), job_namespace="default", prom_range_fetch=main._prom_range)))
+                                                          limiter=NoopLimiter(), job_namespace="tenant-alpha", prom_range_fetch=main._prom_range)))
               return TestClient(app)
 
           def check(c, want, **params):
