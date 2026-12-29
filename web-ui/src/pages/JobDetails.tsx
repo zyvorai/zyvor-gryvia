@@ -18,6 +18,7 @@ import IdleGpu from '@/components/IdleGpu'
 import HistoryCharts from '@/components/MetricHistory'
 import WhyWaiting from '@/components/WhyWaiting'
 import CopyButton from '@/components/CopyButton'
+import JobConnect from '@/components/ConnectPanel'
 import { TableCaption } from '@/components/TableCaption'
 import { ErrorState, Skeleton } from '@/components/StateViews'
 import { useNow } from '@/lib/useNow'
@@ -292,6 +293,7 @@ export default function JobDetails() {
           </section>
         )}
 
+        {phase === 'Running' && <JobConnect name={job.metadata.name} namespace={job.metadata.namespace} type={spec?.type} pods={podsQ.data ?? []} />}
         <section className="card span3">
           <p className="eyebrow">HISTORY</p>
           <h2 className="card-title">GPU use over time</h2>

@@ -77,7 +77,7 @@ Built-in placement by default, or opt in to [KAI Scheduler](docs/kai-scheduler.m
 <td width="50%" valign="top">
 
 **Workspaces**<br>
-JupyterLab and VS Code in the browser through the gateway, with idle pause (opt-in). [Workspaces](docs/workspaces.md)
+JupyterLab and VS Code in the browser through the gateway, with idle pause (opt-in). [Workspaces](docs/workspaces.md) · [Launch gallery](docs/launch-gallery.md)
 
 </td>
 </tr>

@@ -13,6 +13,8 @@ and the project aims to follow [Semantic Versioning](https://semver.org/) once i
   again at once.
 
 ### Added
+- Launch gallery page (`/gallery`) with prefilled job and workspace templates, and a Connect panel with CLI and kubectl
+  commands for running jobs and workspaces ([docs/launch-gallery.md](docs/launch-gallery.md)).
 - Metric history charts (GPU utilisation and memory, queued jobs, recorded spend; 1 h to 30 d) on the dashboard, job and
   node pages, from `GET /api/metrics/history`. Without samples a chart says why instead of showing zeros. The chart's
   dcgm-exporter now labels its metrics with the node name. See [docs/metric-history.md](docs/metric-history.md).
