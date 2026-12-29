@@ -32,17 +32,17 @@ func TestShare(t *testing.T) {
 
 func fixture() ([]Queue, []Workload) {
 	return []Queue{
-			{Name: "a", Nominal: 8, Usage: 4},
-			{Name: "b", Nominal: 4, Usage: 10},
-			{Name: "c", Nominal: 4, Usage: 6},
-		}, []Workload{
-			{ID: "b1", Queue: "b", GPUs: 4, Priority: 5, Preemptible: true},
-			{ID: "b2", Queue: "b", GPUs: 2, Priority: 1, Preemptible: true},
-			{ID: "b3", Queue: "b", GPUs: 4, Priority: 9, Preemptible: false},
-			{ID: "c1", Queue: "c", GPUs: 2, Priority: 0, Preemptible: true},
-			{ID: "c2", Queue: "c", GPUs: 4, Priority: 3, Preemptible: true},
-			{ID: "a1", Queue: "a", GPUs: 4, Priority: 0, Preemptible: true},
-		}
+		{Name: "a", Nominal: 8, Usage: 4},
+		{Name: "b", Nominal: 4, Usage: 10},
+		{Name: "c", Nominal: 4, Usage: 6},
+	}, []Workload{
+		{ID: "b1", Queue: "b", GPUs: 4, Priority: 5, Preemptible: true},
+		{ID: "b2", Queue: "b", GPUs: 2, Priority: 1, Preemptible: true},
+		{ID: "b3", Queue: "b", GPUs: 4, Priority: 9, Preemptible: false},
+		{ID: "c1", Queue: "c", GPUs: 2, Priority: 0, Preemptible: true},
+		{ID: "c2", Queue: "c", GPUs: 4, Priority: 3, Preemptible: true},
+		{ID: "a1", Queue: "a", GPUs: 4, Priority: 0, Preemptible: true},
+	}
 }
 
 func TestSelectVictims(t *testing.T) {
