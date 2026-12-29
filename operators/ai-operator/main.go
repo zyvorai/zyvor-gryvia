@@ -90,6 +90,7 @@ func main() {
 	var enableJobHooks bool
 	var jobHookAllowedCIDRs string
 	var jobHookWorkers int
+	var notifySecret, notifyNamespace string
 
 	flag.StringVar(&federationServers, "federation-allowed-servers", "", "Comma-separated administrator-allowed HTTPS Kubernetes API servers; empty disables federation probes.")
 	flag.BoolVar(&federationFailover, "federation-failover", false, "Let GryviaFederation spec.failover.automatic fence failed members and evict their Kueue MultiKueue Workloads for redispatch (needs Kueue).")
@@ -98,6 +99,8 @@ func main() {
 	flag.BoolVar(&enableJobHooks, "enable-job-hooks", false, "Run the GryviaJobHook controller: webhooks when GryviaAIJobs and GryviaWorkflows change phase.")
 	flag.IntVar(&jobHookWorkers, "job-hook-workers", 8, "Goroutines that POST job hook deliveries; reconciles only queue them.")
 	flag.StringVar(&jobHookAllowedCIDRs, "job-hook-allowed-cidrs", "", "Comma-separated CIDRs job hooks may reach although private (and over plain http), e.g. the cluster's service CIDR; empty allows public https receivers only.")
+	flag.StringVar(&notifySecret, "notifications-webhook-secret", "", "Secret (keys url, format, signingKey) with the platform notification webhook; empty sends nothing.")
+	flag.StringVar(&notifyNamespace, "notifications-namespace", "gryvia-system", "Namespace of --notifications-webhook-secret.")
 	flag.StringVar(&metricsAddr, "metrics-bind-address", ":8080", "The address the metric endpoint binds to.")
 	flag.StringVar(&probeAddr, "health-probe-bind-address", ":8081", "The address the probe endpoint binds to.")
 	flag.BoolVar(&enableLeaderElection, "leader-elect", true,
@@ -479,6 +482,16 @@ func main() {
 			Workers: jobHookWorkers,
 		}).SetupWithManager(mgr); err != nil {
 			setupLog.Error(err, "unable to create controller", "controller", "GryviaJobHook")
+			os.Exit(1)
+		}
+	}
+
+	if notifySecret != "" {
+		if err = (&controllers.NotificationReconciler{
+			Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), SecretNamespace: notifyNamespace, SecretName: notifySecret,
+			Log: ctrl.Log.WithName("controllers").WithName("Notifications"),
+		}).SetupWithManager(mgr); err != nil {
+			setupLog.Error(err, "unable to create controller", "controller", "Notifications")
 			os.Exit(1)
 		}
 	}

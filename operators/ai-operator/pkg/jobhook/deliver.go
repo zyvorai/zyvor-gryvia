@@ -17,6 +17,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -38,6 +39,8 @@ type Guard struct {
 	Lookup func(ctx context.Context, host string) ([]net.IPAddr, error)
 	// Now is the clock (tests); nil = time.Now.
 	Now func() time.Time
+	// TLS overrides the client TLS settings (tests); nil = the system roots.
+	TLS *tls.Config
 }
 
 // ParseCIDRs parses a comma-separated list; single addresses become /32 or /128.
@@ -88,11 +91,20 @@ func (g Guard) Blocked(ip net.IP) bool {
 		ip.IsInterfaceLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() || cgnat.Contains(ip) {
 		return true
 	}
+	for _, n := range specialRanges {
+		if n.Contains(ip) {
+			return true
+		}
+	}
 	if v4 := ip.To4(); v4 != nil && (v4[0] == 0 || v4[0] >= 240) {
 		return true
 	}
 	return false
 }
+
+// specialRanges are further non-public ranges: a cloud metadata address outside link-local space, protocol
+// assignments, benchmarking, and the IPv6 prefixes that carry an IPv4 address (NAT64, 6to4, Teredo).
+var specialRanges, _ = ParseCIDRs("168.63.129.16,192.0.0.0/24,198.18.0.0/15,64:ff9b::/96,64:ff9b:1::/48,2002::/16,2001::/32")
 
 var headerName = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 
@@ -222,11 +234,16 @@ func (g Guard) Post(ctx context.Context, r Request) (int, error) {
 	client := &http.Client{
 		Timeout: timeout,
 		Transport: &http.Transport{DialContext: g.dialer(u.Scheme == "http", timeout), Proxy: nil,
-			DisableKeepAlives: true, TLSHandshakeTimeout: timeout},
+			DisableKeepAlives: true, TLSHandshakeTimeout: timeout, TLSClientConfig: g.TLS},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	resp, err := client.Do(req)
 	if err != nil {
+		// *url.Error repeats the URL, which may embed a token (Slack webhooks do).
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err
+		}
 		return 0, err
 	}
 	defer resp.Body.Close()

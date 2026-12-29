@@ -15,6 +15,7 @@ import type { Reservation, ReservationBody } from '@/lib/reservations'
 import type { GpuPool } from '@/pages/Pools'
 import type { Budget } from '@/lib/budgets'
 import type { Burndown } from '@/lib/burndown'
+import type { NotificationList } from '@/lib/notifications'
 import type { CostEstimate, EstimateRequest } from '@/lib/estimate'
 import type { Experiment } from '@/lib/experiments'
 import type { WasteReport, RightsizingReport, QueueReport, QueueStats } from '@/lib/efficiency'
@@ -932,6 +933,11 @@ export const api = {
 
   getBurndown: async (name: string): Promise<Burndown> => {
     const { data } = await apiClient.get(`/budgets/${encodeURIComponent(name)}/burndown`)
+    return data
+  },
+
+  getNotifications: async (): Promise<NotificationList> => {
+    const { data } = await apiClient.get('/notifications')
     return data
   },
 

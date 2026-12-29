@@ -210,6 +210,10 @@ spec:
         - name: GRYVIA_REQUIRE_PROD_APPROVAL
           value: "1"
         {{- end }}
+        {{- if (dig "notifications" "enabled" false .Values.AsMap) }}
+        - name: GRYVIA_NOTIFICATIONS
+          value: "1"
+        {{- end }}
         - name: LOG_LEVEL
           value: "INFO"
         - name: GRYVIA_TLS_CERT

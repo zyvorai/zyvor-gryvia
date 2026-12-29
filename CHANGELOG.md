@@ -13,6 +13,9 @@ and the project aims to follow [Semantic Versioning](https://semver.org/) once i
   again at once.
 
 ### Added
+- Notifications (off by default, [docs](docs/notifications.md)): jobs started, finished, failed or about to be reclaimed
+  as idle, and budget alerts, as a dashboard list (`GET /api/notifications`) and an optional administrator webhook
+  (https, Slack-compatible, URL kept in a Secret). Job hook errors no longer include the receiver URL.
 - "Keep running" on the job page and `POST /api/jobs/{name}/keep-running`, and the job's idle history
   (`status.idleHistory`).
 - "Why is my job waiting": `GET /api/jobs/{name}/why` and a panel on the job and Queue pages, for Kueue, KAI, the

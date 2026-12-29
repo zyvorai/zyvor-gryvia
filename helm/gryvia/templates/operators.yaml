@@ -134,6 +134,10 @@ spec:
             - --enable-agents=true
             - {{ printf "--agent-image=%s" (dig "aiOperator" "agents" "image" "ghcr.io/zyvorai/gryvia-agent-runtime:latest" $.Values.AsMap) | quote }}
             {{- end }}
+            {{- if and (eq $name "ai-operator") (dig "notifications" "enabled" false $.Values.AsMap) (dig "notifications" "webhookSecretName" "" $.Values.AsMap) }}
+            - {{ printf "--notifications-webhook-secret=%s" $.Values.notifications.webhookSecretName | quote }}
+            - {{ printf "--notifications-namespace=%s" (include "gryvia.namespace" $) | quote }}
+            {{- end }}
             {{- if and (eq $name "ai-operator") (dig "aiOperator" "jobHooks" "enabled" nil $.Values.AsMap) }}
             - --enable-job-hooks=true
             - {{ printf "--job-hook-workers=%v" (dig "aiOperator" "jobHooks" "workers" 8 $.Values.AsMap) | quote }}

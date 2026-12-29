@@ -52,6 +52,12 @@ gpuOperator:
   nodeSelector: {}
   tolerations: []
 
+# Job and budget notifications (docs/notifications.md). enabled adds the dashboard list. A webhook is sent only if
+# webhookSecretName also names a Secret in the release namespace with the key url (https, Slack-compatible).
+notifications:
+  enabled: false
+  webhookSecretName: ""
+
 aiOperator:
   enabled: true
   image: {name: gryvia-ai-operator, tag: ""}
