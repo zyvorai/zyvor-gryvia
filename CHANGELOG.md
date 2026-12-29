@@ -13,6 +13,8 @@ and the project aims to follow [Semantic Versioning](https://semver.org/) once i
   again at once.
 
 ### Added
+- Launch gallery page (`/gallery`) with prefilled job and workspace templates, and a Connect panel with CLI and kubectl
+  commands for running jobs and workspaces ([docs/launch-gallery.md](docs/launch-gallery.md)).
 - "Keep running" on the job page and `POST /api/jobs/{name}/keep-running`, and the job's idle history
   (`status.idleHistory`).
 - "Why is my job waiting": `GET /api/jobs/{name}/why` and a panel on the job and Queue pages, for Kueue, KAI, the

@@ -63,6 +63,7 @@ const Experiments = lazy(() => import('./pages/Experiments'))
 const Invoices = lazy(() => import('./pages/Invoices'))
 const Tenants = lazy(() => import('./pages/Tenants'))
 const Pools = lazy(() => import('./pages/Pools'))
+const Gallery = lazy(() => import('./pages/Gallery'))
 
 const queryClient = new QueryClient({
   queryCache: new QueryCache({
@@ -171,6 +172,7 @@ function App() {
               <Route path="/intelligence" element={<Intelligence />} />
               <Route path="/jobs" element={<Jobs />} />
               <Route path="/jobs/new" element={<SubmitJob />} />
+              <Route path="/gallery" element={<Gallery />} />
               <Route path="/jobs/:name" element={<JobDetails />} />
               <Route element={<AdminOnly />}>
                 <Route path="/gpu-operations" element={<GpuOperations />} />

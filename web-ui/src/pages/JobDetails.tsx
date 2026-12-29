@@ -17,6 +17,7 @@ import ElasticResize from '@/components/ElasticResize'
 import IdleGpu from '@/components/IdleGpu'
 import WhyWaiting from '@/components/WhyWaiting'
 import CopyButton from '@/components/CopyButton'
+import JobConnect from '@/components/ConnectPanel'
 import { TableCaption } from '@/components/TableCaption'
 import { ErrorState, Skeleton } from '@/components/StateViews'
 import { useNow } from '@/lib/useNow'
@@ -291,6 +292,7 @@ export default function JobDetails() {
           </section>
         )}
 
+        {phase === 'Running' && <JobConnect name={job.metadata.name} namespace={job.metadata.namespace} type={spec?.type} pods={podsQ.data ?? []} />}
         <PodsCard pods={podsQ} />
         <LogsCard name={job.metadata.name} pods={podsQ} />
         <EventsCard name={job.metadata.name} />
