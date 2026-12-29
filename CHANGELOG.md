@@ -13,6 +13,9 @@ and the project aims to follow [Semantic Versioning](https://semver.org/) once i
   again at once.
 
 ### Added
+- Notifications (off by default, [docs](docs/notifications.md)): jobs started, finished, failed or about to be reclaimed
+  as idle, and budget alerts, as a dashboard list (`GET /api/notifications`) and an optional administrator webhook
+  (https, Slack-compatible, URL kept in a Secret). Job hook errors no longer include the receiver URL.
 - Job timeline on the job page and `GET /api/jobs/{name}/timeline`; the log viewer picks a container, shows the log
   from before a restart and downloads up to 50000 lines (`GET /api/jobs/{name}/logs/download`). No new RBAC.
 - Launch gallery page (`/gallery`) with prefilled job and workspace templates, and a Connect panel with CLI and kubectl

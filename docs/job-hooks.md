@@ -8,7 +8,7 @@ the cluster.
 The ai-operator delivers the POST. Bodies can be signed, failed POSTs are retried with backoff, and receivers on
 private addresses are refused unless the operator allows them.
 
-The feature is opt-in.
+The feature is opt-in. For one platform-wide webhook and a dashboard list, see [notifications](notifications.md).
 
 ## What is verified and what is not
 
