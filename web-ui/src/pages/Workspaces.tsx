@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import { useId, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import type { Workspace } from '@/lib/api'
@@ -21,6 +22,9 @@ import Modal from '@/components/Modal'
 import ConfirmDialog from '@/components/ConfirmDialog'
 import { EmptyState, ErrorState, Skeleton } from '@/components/StateViews'
 import CopyButton from '@/components/CopyButton'
+import { CommandList } from '@/components/ConnectPanel'
+import { workspaceCommands } from '@/lib/connect'
+import { workspaceTemplate } from '@/lib/gallery'
 import { SrOnly } from '@/components/TableCaption'
 
 /** The gateway also returns status.message; it is not in the shared type yet. */
@@ -54,7 +58,23 @@ const PAGE_SIZE = 12
 export default function Workspaces() {
   useDocumentTitle('Workspaces')
   const queryClient = useQueryClient()
-  const [showCreateForm, setShowCreateForm] = useState(false)
+  // /workspaces?template=<id> (from the launch gallery) opens the create dialog prefilled.
+  const [params, setParams] = useSearchParams()
+  const [template] = useState(() => workspaceTemplate(params.get('template')))
+  const [showCreateForm, setShowCreateForm] = useState(!!template)
+  const closeCreate = () => {
+    setShowCreateForm(false)
+    if (params.has('template')) {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          next.delete('template')
+          return next
+        },
+        { replace: true },
+      )
+    }
+  }
   const [deleting, setDeleting] = useState<string | null>(null)
   const [logsFor, setLogsFor] = useState<string | null>(null)
   const now = useNow(30000)
@@ -270,7 +290,7 @@ export default function Workspaces() {
 
       {logsFor && <WorkspaceLogsModal name={logsFor} onClose={() => setLogsFor(null)} />}
 
-      {showCreateForm && <CreateWorkspaceModal onClose={() => setShowCreateForm(false)} />}
+      {showCreateForm && <CreateWorkspaceModal onClose={closeCreate} initialType={template?.workspaceType} />}
     </>
   )
 }
@@ -366,6 +386,7 @@ function WorkspaceCard({ workspace, now, onPause, onResume, onDelete, onLogs, pa
   resuming: boolean
 }) {
   const name = workspace.metadata?.name || 'unknown'
+  const [connecting, setConnecting] = useState(false)
   // A workspace has no phase until the operator reconciles it: that is provisioning, not unknown.
   const rawPhase = workspace.status?.phase
   const phase = rawPhase || 'Pending'
@@ -455,6 +476,11 @@ function WorkspaceCard({ workspace, now, onPause, onResume, onDelete, onLogs, pa
             {resuming ? 'Resuming…' : 'Resume'}
           </button>
         ) : null}
+        {(phase === 'Running' || phase === 'Idle') && (
+          <button type="button" className="btn-secondary" onClick={() => setConnecting(true)} aria-label={`Connect to ${name}`}>
+            Connect
+          </button>
+        )}
         {phase !== 'Paused' && (
           <button type="button" className="btn-secondary" onClick={onLogs}>
             Logs
@@ -464,6 +490,15 @@ function WorkspaceCard({ workspace, now, onPause, onResume, onDelete, onLogs, pa
           Delete
         </button>
       </div>
+
+      {connecting && (
+        <Modal title={`Connect to ${name}`} onClose={() => setConnecting(false)}>
+          <CommandList
+            namespace={workspace.metadata?.namespace}
+            commands={workspaceCommands({ name, namespace: workspace.metadata?.namespace, type: wsType, proxied, ports: workspace.status?.ports ?? workspace.spec?.ports })}
+          />
+        </Modal>
+      )}
     </section>
   )
 }
@@ -479,13 +514,14 @@ const INITIAL = {
   idleUnit: 'm',
 }
 
-function CreateWorkspaceModal({ onClose }: { onClose: () => void }) {
+function CreateWorkspaceModal({ onClose, initialType = INITIAL.type }: { onClose: () => void; initialType?: string }) {
   const queryClient = useQueryClient()
-  const [form, setForm] = useState(INITIAL)
+  const [initial] = useState(() => ({ ...INITIAL, type: initialType }))
+  const [form, setForm] = useState(initial)
   const uid = useId()
   const [touched, setTouched] = useState(false)
   const set = (patch: Partial<typeof INITIAL>) => setForm((f) => ({ ...f, ...patch }))
-  const dirty = JSON.stringify(form) !== JSON.stringify(INITIAL)
+  const dirty = JSON.stringify(form) !== JSON.stringify(initial)
 
   const createMutation = useMutation({
     mutationFn: (data: Parameters<typeof api.createWorkspace>[0]) => api.createWorkspace(data),

@@ -35,6 +35,12 @@ spec:
         - name: dcgm-exporter
           image: "{{ .Values.dcgmExporter.image.repository }}:{{ .Values.dcgmExporter.image.tag }}"
           imagePullPolicy: {{ .Values.dcgmExporter.image.pullPolicy }}
+          env:
+            # The Hostname label of the metrics; without it they carry the pod's name instead of the node's.
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
           ports:
             - name: metrics
               containerPort: 9400

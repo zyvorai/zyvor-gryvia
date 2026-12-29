@@ -15,9 +15,11 @@ import PagePulse from '@/components/kit/PagePulse'
 import ConfirmDialog from '@/components/ConfirmDialog'
 import ElasticResize from '@/components/ElasticResize'
 import IdleGpu from '@/components/IdleGpu'
+import HistoryCharts from '@/components/MetricHistory'
 import WhyWaiting from '@/components/WhyWaiting'
 import JobLogsCard from '@/components/JobLogs'
 import JobTimelineCard from '@/components/JobTimeline'
+import JobConnect from '@/components/ConnectPanel'
 import { TableCaption } from '@/components/TableCaption'
 import { ErrorState, Skeleton } from '@/components/StateViews'
 import { useNow } from '@/lib/useNow'
@@ -292,6 +294,13 @@ export default function JobDetails() {
             })}
           </section>
         )}
+
+        {phase === 'Running' && <JobConnect name={job.metadata.name} namespace={job.metadata.namespace} type={spec?.type} pods={podsQ.data ?? []} />}
+        <section className="card span3">
+          <p className="eyebrow">HISTORY</p>
+          <h2 className="card-title">GPU use over time</h2>
+          <HistoryCharts key={job.metadata.name} metrics={['utilization', 'memory']} scope={{ job: job.metadata.name }} />
+        </section>
 
         <PodsCard pods={podsQ} />
         <JobLogsCard name={job.metadata.name} pods={podsQ} />
