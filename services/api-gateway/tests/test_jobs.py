@@ -214,3 +214,35 @@ def test_resize_refuses_non_elastic_finished_and_kueue(client, fake_k8s):
     assert r.status_code == 409 and "Kueue" in r.json()["detail"]
     assert client.post("/api/jobs/nope/resize", json={"nodes": 2}).status_code == 404
     assert client.post("/api/jobs/Bad_Name/resize", json={"nodes": 2}).status_code == 422
+
+
+def stored(fake_k8s, name="train"):
+    return fake_k8s.store[("gryviaaijobs", "default", name)]
+
+
+def test_keep_running(client, fake_k8s):
+    r = client.post("/api/jobs/train/keep-running", json={"hours": 2})
+    assert r.status_code == 200 and r.json()["resumed"] is False
+    ann = stored(fake_k8s)["metadata"]["annotations"]
+    assert ann["gryvia.io/idle-keep-until"] == r.json()["keepUntil"] and ann["gryvia.io/idle-kept-by"]
+    assert "suspend" not in stored(fake_k8s)["spec"]
+    assert client.post("/api/jobs/train/keep-running").status_code == 200  # default duration
+
+
+def test_keep_running_resumes_only_idle_suspensions(client, fake_k8s):
+    fake_k8s.add("gryviaaijobs", {"metadata": {"name": "mine"}, "spec": {"suspend": True}}, namespace="default")
+    fake_k8s.add("gryviaaijobs", {"metadata": {"name": "idle", "annotations": {
+        "gryvia.io/idle-suspended-at": "2026-01-01T00:00:00Z"}}, "spec": {"suspend": True}}, namespace="default")
+    assert client.post("/api/jobs/mine/keep-running").json()["resumed"] is False
+    assert stored(fake_k8s, "mine")["spec"]["suspend"] is True
+    assert client.post("/api/jobs/idle/keep-running").json()["resumed"] is True
+    assert stored(fake_k8s, "idle")["spec"]["suspend"] is False
+
+
+def test_keep_running_rejects_bad_requests(client, fake_k8s):
+    for hours in (0, 169, "4", True, 1.5):
+        assert client.post("/api/jobs/train/keep-running", json={"hours": hours}).status_code == 400
+    assert client.post("/api/jobs/nope/keep-running").status_code == 404
+    fake_k8s.add("gryviaaijobs", {"metadata": {"name": "done"}, "spec": {}, "status": {"phase": "Cancelled"}},
+                 namespace="default")
+    assert client.post("/api/jobs/done/keep-running").status_code == 409

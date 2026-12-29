@@ -51,6 +51,13 @@ const (
 
 // GryviaAIJobReconciler reconciles a GryviaAIJob object
 type GryviaAIJobReconciler struct {
+	// Activity measures GPU use for spec.idleTimeout; nil reads status.metrics.
+	Activity GPUActivitySource
+	// IdleThreshold is the utilization percentage below which GPUs count as idle (0: 10).
+	IdleThreshold float64
+	// Now is overridable for tests.
+	Now func() time.Time
+
 	client.Client
 	Scheme *runtime.Scheme
 	Log    logr.Logger

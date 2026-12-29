@@ -215,7 +215,7 @@ enum Commands {
         )]
         env: Vec<String>,
 
-        /// Cancel a Running job after this idle duration (e.g. 30m); uses gryvia.io/last-activity or startTime
+        /// Cancel a Running job whose GPUs stay idle this long (e.g. 30m); needs GPU telemetry, otherwise nothing is cancelled
         #[arg(
             long,
             value_name = "DURATION",

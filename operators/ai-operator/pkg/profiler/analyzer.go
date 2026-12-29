@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -44,6 +46,10 @@ type GpuMetrics struct {
 
 	// SMUtilization is the streaming multiprocessor utilization (0-100%)
 	SMUtilization float64
+
+	// MeasuredUtilization is the SM utilization of the pods that actually reported one; nil when
+	// none did. SMUtilization reads 0 in that case, which is not a measurement.
+	MeasuredUtilization *float64
 
 	// TensorCoreUtilization is the tensor core utilization (0-100%)
 	TensorCoreUtilization float64
@@ -669,6 +675,16 @@ func defaultRecommendationConfig() *gryviav1.RecommendationConfig {
 	}
 }
 
+// MeasuredSMUtilization returns a pod's reported SM utilization; ok is false when the annotation is
+// missing or not a percentage.
+func MeasuredSMUtilization(annotations map[string]string) (float64, bool) {
+	v, err := strconv.ParseFloat(strings.TrimSpace(annotations["gryvia.io/gpu-sm-utilization"]), 64)
+	if err != nil || math.IsNaN(v) || v < 0 || v > 100 {
+		return 0, false
+	}
+	return v, true
+}
+
 // ExtractGpuMetricsFromAnnotations extracts GPU metrics from pod annotations.
 // These annotations are expected to be set by a monitoring sidecar or the
 // gryvia GPU operator.
@@ -718,8 +734,8 @@ func parseFloatAnnotation(annotations map[string]string, key string) float64 {
 	}
 	var f float64
 	_, err := fmt.Sscanf(v, "%f", &f)
-	if err != nil {
-		return 0
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+		return 0 // a NaN would make the whole job status unserialisable
 	}
 	return f
 }

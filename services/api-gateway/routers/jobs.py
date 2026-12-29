@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 """Job runtime detail routes: pods, logs and events of a GryviaAIJob for the dashboard."""
+import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
@@ -18,6 +19,11 @@ JOB_LABEL = "gryvia.io/job"
 MAX_EVENTS = 100
 MAX_EVENT_PODS = 20
 MAX_LINE = 4096
+# Read by the ai-operator (operators/ai-operator/controllers/gryviaidlereclaim_controller.go).
+KEEP_UNTIL = "gryvia.io/idle-keep-until"
+KEPT_BY = "gryvia.io/idle-kept-by"
+IDLE_SUSPENDED = "gryvia.io/idle-suspended-at"
+MAX_KEEP_HOURS = 168
 _CTRL_RE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")  # all control chars except \t
 TERMINAL_PHASES = {"Succeeded", "Failed", "Cancelled", "Rejected"}
 KUEUE_QUEUE_LABEL = "kueue.x-k8s.io/queue-name"
@@ -35,6 +41,12 @@ def resize_bounds(job: Dict[str, Any]) -> Tuple[int, int]:
     if ((job.get("metadata") or {}).get("labels") or {}).get(KUEUE_QUEUE_LABEL):
         raise HTTPException(status_code=409, detail="Kueue picks the size of a Kueue-managed job")
     return int(elastic.get("minNodes") or 1), int(dist.get("nodes") or 0)
+
+
+def _caller(request: Request) -> str:
+    claims = getattr(request.state, "user_claims", None) or {}
+    who = claims.get("preferred_username") or claims.get("email") or claims.get("sub")
+    return str(who or getattr(request.state, "role", None) or "api")[:128]
 
 
 def _ts(value: Any) -> Optional[str]:
@@ -155,6 +167,32 @@ def build_router(deps: Deps) -> APIRouter:
         current = ((updated.get("status") or {}).get("elastic") or {}).get("currentNodes")
         return {"name": name, "namespace": ns, "desiredNodes": nodes, "minNodes": low, "maxNodes": high,
                 "currentNodes": current}
+
+    @router.post("/api/jobs/{name}/keep-running")
+    @deps.limiter.limit("10/minute")
+    async def keep_running(request: Request, name: str = JobName, _=Depends(deps.verify_auth)):
+        """Hold off idle reclaim and idleTimeout for some hours; resume a job that idle reclaim suspended."""
+        try:
+            raw = await request.body()
+            body = json.loads(raw) if raw else {}
+        except ValueError:
+            raise HTTPException(status_code=400, detail="request body must be JSON")
+        hours = body.get("hours", 4) if isinstance(body, dict) else None
+        if not isinstance(hours, int) or isinstance(hours, bool) or not 1 <= hours <= MAX_KEEP_HOURS:
+            raise HTTPException(status_code=400, detail=f"hours must be an integer from 1 to {MAX_KEEP_HOURS}")
+        job, ns = await find_one(request, deps, PLURAL, name)
+        phase = (job.get("status") or {}).get("phase")
+        if phase in TERMINAL_PHASES:
+            raise HTTPException(status_code=409, detail=f"job is {phase}")
+        until = _ts(datetime.now(timezone.utc) + timedelta(hours=hours))
+        patch: Dict[str, Any] = {"metadata": {"annotations": {KEEP_UNTIL: until, KEPT_BY: _caller(request)}}}
+        # Only undo a suspension idle reclaim made, never one a user set.
+        annotations = (job.get("metadata") or {}).get("annotations") or {}
+        resumed = bool(annotations.get(IDLE_SUSPENDED) and (job.get("spec") or {}).get("suspend"))
+        if resumed:
+            patch["spec"] = {"suspend": False}
+        await patch_item(deps, PLURAL, name, patch, ns)
+        return {"name": name, "namespace": ns, "keepUntil": until, "resumed": resumed}
 
     @router.get("/api/jobs/{name}/logs")
     @deps.limiter.limit("60/minute")

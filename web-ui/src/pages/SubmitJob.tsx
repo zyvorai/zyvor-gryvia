@@ -530,7 +530,7 @@ export default function SubmitJob() {
                 placeholder="e.g. 30m"
               />
               <small id="idle-timeout-help" className="faint">
-                Cancel a Running job after this much idle time (last activity or start). Empty means no idle reclaim.
+                Cancel a Running job whose GPUs stay idle this long. Needs GPU telemetry; without it nothing is cancelled. Empty means no limit.
               </small>
             </label>
             <label className="field">
