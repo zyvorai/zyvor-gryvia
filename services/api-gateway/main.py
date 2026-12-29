@@ -527,6 +527,22 @@ async def _gpu_util_by_namespace(days: int) -> Dict[str, float]:
     return out
 
 
+async def _prom_range(
+    query: str, start: int, end: int, step: int
+) -> List[Dict[str, Any]]:
+    """A Prometheus range query for the history charts (routers/history.py)."""
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(
+        None,
+        lambda: prom.custom_query_range(
+            query=query,
+            start_time=datetime.fromtimestamp(start, timezone.utc),
+            end_time=datetime.fromtimestamp(end, timezone.utc),
+            step=str(step),
+        ),
+    )
+
+
 deps = Deps(
     verify_auth=verify_auth,
     k8s_custom=k8s_custom,
@@ -568,6 +584,7 @@ deps = Deps(
     require_prod_approval=os.environ.get("GRYVIA_REQUIRE_PROD_APPROVAL", "") == "1",
     intelligence_actions=os.environ.get("GRYVIA_INTELLIGENCE_ACTIONS", "") == "1",
     gpu_util_fetch=_gpu_util_by_namespace,
+    prom_range_fetch=_prom_range if prom is not None else None,
     submission_admission=os.environ.get("GRYVIA_SUBMISSION_ADMISSION_ENFORCE", "")
     == "1",
     intelligence_retention_days=max(

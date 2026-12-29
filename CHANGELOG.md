@@ -16,6 +16,13 @@ and the project aims to follow [Semantic Versioning](https://semver.org/) once i
 - Notifications (off by default, [docs](docs/notifications.md)): jobs started, finished, failed or about to be reclaimed
   as idle, and budget alerts, as a dashboard list (`GET /api/notifications`) and an optional administrator webhook
   (https, Slack-compatible, URL kept in a Secret). Job hook errors no longer include the receiver URL.
+- Job timeline on the job page and `GET /api/jobs/{name}/timeline`; the log viewer picks a container, shows the log
+  from before a restart and downloads up to 50000 lines (`GET /api/jobs/{name}/logs/download`). No new RBAC.
+- Launch gallery page (`/gallery`) with prefilled job and workspace templates, and a Connect panel with CLI and kubectl
+  commands for running jobs and workspaces ([docs/launch-gallery.md](docs/launch-gallery.md)).
+- Metric history charts (GPU utilisation and memory, queued jobs, recorded spend; 1 h to 30 d) on the dashboard, job and
+  node pages, from `GET /api/metrics/history`. Without samples a chart says why instead of showing zeros. The chart's
+  dcgm-exporter now labels its metrics with the node name. See [docs/metric-history.md](docs/metric-history.md).
 - "Keep running" on the job page and `POST /api/jobs/{name}/keep-running`, and the job's idle history
   (`status.idleHistory`).
 - "Why is my job waiting": `GET /api/jobs/{name}/why` and a panel on the job and Queue pages, for Kueue, KAI, the

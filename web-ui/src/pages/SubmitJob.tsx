@@ -9,6 +9,7 @@ import {
   gpuShareError, gpuTypeOptions, jobToForm, nameTaken, priorityError, retryLimitError, splitCommand, timeoutError, type JobFormValues,
 } from '@/lib/jobs'
 import { api } from '@/lib/api'
+import { jobTemplate } from '@/lib/gallery'
 import { errorMessage } from '@/lib/errors'
 import type { GryviaAIJob } from '@/types'
 import { Trash2 } from 'lucide-react'
@@ -38,8 +39,12 @@ export default function SubmitJob() {
   const [searchParams] = useSearchParams()
   const cloneName = searchParams.get('clone') || undefined
   const [nameTouched, setNameTouched] = useState(false)
-  const [formData, setFormData] = useState<JobFormValues>(EMPTY_FORM)
-  const [initial, setInitial] = useState<JobFormValues>(EMPTY_FORM)
+  // A launch-gallery template (?template=) fills the blank form; cloning a job takes precedence.
+  const template = cloneName ? undefined : jobTemplate(searchParams.get('template'))
+  const [start] = useState<JobFormValues>(() => ({ ...EMPTY_FORM, ...template?.job }))
+  const [formData, setFormData] = useState<JobFormValues>(start)
+  const [initial, setInitial] = useState<JobFormValues>(start)
+  const [typePicked, setTypePicked] = useState(false)
   const [appliedClone, setAppliedClone] = useState<string | undefined>()
   const [skippedEnv, setSkippedEnv] = useState(0)
   const [shown, setShown] = useState<Set<number>>(new Set())
@@ -58,6 +63,16 @@ export default function SubmitJob() {
     setFormData(values)
     setInitial(values)
     setSkippedEnv(skipped)
+  }
+
+  // A template names no GPU type: if the cluster has none of the default one, take one it does have.
+  if (template && !typePicked && nodesQ.data) {
+    setTypePicked(true)
+    const present = nodesQ.data.map((n) => n.spec?.gpuType).filter((t): t is string => Boolean(t)).sort((a, b) => a.localeCompare(b))
+    if (present.length > 0 && !present.includes(formData.gpuType) && formData.gpuType === EMPTY_FORM.gpuType) {
+      setFormData({ ...formData, gpuType: present[0] })
+      setInitial({ ...initial, gpuType: present[0] })
+    }
   }
 
   const quota = formData.team ? quotasQ.data?.find((q) => q.spec.team === formData.team) : undefined
@@ -221,6 +236,11 @@ export default function SubmitJob() {
     <>
       <PageHero eyebrow="Submit job" title="Launch a job in seconds." lede="Configure an AI training or inference job and submit it to the cluster." />
 
+      {template && (
+        <p className="muted" role="status">
+          Filled in from the {template.title} template. You provide: {template.youProvide}
+        </p>
+      )}
       {cloneName && cloneQ.isLoading && <Skeleton rows={1} />}
       {cloneName && (
         <p className="muted" role="status">

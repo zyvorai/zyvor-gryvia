@@ -77,6 +77,7 @@ In the tables below **Access** means:
 |---|---|---|
 | `GET /api/cluster/stats` | any (scoped) | Job counts for the caller's namespaces; GPU and node capacity (`totalGPUs`, `availableGPUs`, `unavailableGPUs`, `totalNodes`, `readyNodes`) only for the admin, `null` for tenants. Only nodes in phase `Ready` or `Degraded` count as available; `utilizationPercent` is `null` without samples |
 | `GET /api/metrics/gpu?time_range=1h` | admin | GPU utilisation, temperature and memory from Prometheus/DCGM; `time_range` is one of `1h`, `6h`, `24h`, `7d`, `30d` |
+| `GET /api/metrics/history?metric=utilization&range=24h` | any (scoped); `node=` admin | Prometheus history of `utilization`, `memory`, `queue` or `spend` over `1h`, `6h`, `24h`, `7d` or `30d`, optionally for one `job` or `node`. Missing samples are `null`; without any, `available` is `false` with a `reason`. See [metric history](../../../docs/metric-history.md) |
 | `GET /api/metrics/costs` | any (scoped) | Spend to date by team and GPU type. Uses `GryviaUsageRecord`s when any exist, otherwise computes from job run time priced from the SKU catalog. `hasHistoricalData` says whether Prometheus history was available. A GPU type without a rate adds no cost; its hours are in `unpricedGpuHours` |
 | `GET /api/metrics/jobs?time_range=24h` | any (scoped) | Job counts by status and framework, average duration |
 | `GET /api/nodes` | admin | `GryviaGpuNode` objects (`?limit=500&offset=0`) |
@@ -96,7 +97,9 @@ In the tables below **Access** means:
 | `GET /api/jobs/{name}` | any (scoped) | One job |
 | `DELETE /api/jobs/{name}` | any (scoped) | Delete a job. 10/minute |
 | `GET /api/jobs/{name}/pods` | any (scoped) | Pods labelled `gryvia.io/job=<name>` |
-| `GET /api/jobs/{name}/logs?pod=&tail=200` | any (scoped) | JSON `{pod, container, lines, truncated}`; `tail` 1 to 2000. It is a snapshot, not a stream |
+| `GET /api/jobs/{name}/logs?pod=&container=&previous=&tail=200` | any (scoped) | JSON `{pod, container, containers, lines, truncated}`; `tail` 1 to 2000. It is a snapshot, not a stream |
+| `GET /api/jobs/{name}/logs/download?pod=&container=&previous=&tail=10000` | any (scoped) | The log as a text file; `tail` 1 to 50000, at most 10 MiB. 10/minute |
+| `GET /api/jobs/{name}/timeline` | any (scoped) | What happened to the job, from its status, pods and events |
 | `GET /api/jobs/{name}/events` | any (scoped) | Kubernetes events for the job and its pods |
 | `GET /api/jobs/{name}/why?namespace=` | any (scoped) | Why a waiting job has not started and what would unblock it (quota, GPU type, budget, reservation, image pull); `Unknown` with no action when nothing shows it |
 | `POST /api/jobs/{name}/resize` | any (scoped) | `{"nodes": N}`: set `spec.distributed.elastic.desiredNodes` of a running elastic job (between `minNodes` and `distributed.nodes`); 409 for non-elastic, finished or Kueue-managed jobs |
