@@ -49,6 +49,7 @@ fn inline_job(cmd: &Commands) -> Option<commands::submit::InlineJob> {
         env,
         command,
         idle_timeout,
+        timeout,
         ..
     } = cmd
     else {
@@ -71,6 +72,7 @@ fn inline_job(cmd: &Commands) -> Option<commands::submit::InlineJob> {
         env: env.clone(),
         command: command.clone(),
         idle_timeout: idle_timeout.clone(),
+        timeout: timeout.clone(),
     })
 }
 
@@ -147,7 +149,7 @@ enum Commands {
         #[arg(long)]
         image: Option<String>,
 
-        /// Print the GryviaAIJob YAML without submitting (one-line or --sbatch)
+        /// Print the GryviaAIJob YAML without submitting (one-line or --sbatch); the cost estimate goes to stderr
         #[arg(long, conflicts_with = "file")]
         dry_run: bool,
 
@@ -215,7 +217,7 @@ enum Commands {
         )]
         env: Vec<String>,
 
-        /// Cancel a Running job after this idle duration (e.g. 30m); uses gryvia.io/last-activity or startTime
+        /// Cancel a Running job whose GPUs stay idle this long (e.g. 30m); needs GPU telemetry, otherwise nothing is cancelled
         #[arg(
             long,
             value_name = "DURATION",
@@ -223,6 +225,15 @@ enum Commands {
             conflicts_with = "sbatch"
         )]
         idle_timeout: Option<String>,
+
+        /// Stop the job after this long (e.g. 2h); also bounds the --dry-run cost estimate
+        #[arg(
+            long,
+            value_name = "DURATION",
+            requires = "image",
+            conflicts_with = "sbatch"
+        )]
+        timeout: Option<String>,
 
         /// Command and arguments after `--`
         #[arg(last = true, value_name = "COMMAND")]
@@ -1886,7 +1897,15 @@ async fn run() -> Result<()> {
         ..
     } = &cli.command
     {
-        commands::submit::print_sbatch(script, image.clone(), cli.namespace.clone())?;
+        let jobs = commands::submit::print_sbatch(script, image.clone(), cli.namespace.clone())?;
+        if let Some(first) = jobs.first() {
+            if jobs.len() > 1 {
+                eprintln!("cost: per job, for each of the {} array jobs:", jobs.len());
+            }
+            let gw = gateway::GatewayConfig::resolve(cli.gateway.as_deref(), cli.insecure)
+                .map(gateway::GatewayClient::new);
+            commands::estimate::print(gw.as_ref(), first, cli.namespace.as_deref()).await;
+        }
         return Ok(());
     }
     if let Commands::Submit {
@@ -1901,7 +1920,10 @@ async fn run() -> Result<()> {
             .namespace
             .clone()
             .unwrap_or_else(|| "default".to_string());
-        commands::submit::print_inline(&job, &ns)?;
+        let built = commands::submit::print_inline(&job, &ns)?;
+        let gw = gateway::GatewayConfig::resolve(cli.gateway.as_deref(), cli.insecure)
+            .map(gateway::GatewayClient::new);
+        commands::estimate::print(gw.as_ref(), &built, cli.namespace.as_deref()).await;
         return Ok(());
     }
 

@@ -14,6 +14,7 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -349,39 +350,115 @@ func (r *GryviaAIJobReconciler) cancelJob(ctx context.Context, job *gryviav1.Gry
 	return ctrl.Result{}, r.teardown(ctx, job, false)
 }
 
-const annotationJobLastActivity = "gryvia.io/last-activity"
+const (
+	annotationJobLastActivity = "gryvia.io/last-activity"
+	// Idle clock of spec.idleTimeout, kept on the job so it survives an operator restart.
+	annotationJobIdleSince = "gryvia.io/idle-timeout-since"
+	annotationJobIdleSeen  = "gryvia.io/idle-timeout-seen"
 
-// checkIdleTimeout cancels a Running job whose last activity is older than spec.idleTimeout.
+	// ConditionIdleTimeoutActive says whether spec.idleTimeout can act: False means the job is not
+	// being judged (no GPU telemetry) and will not be cancelled.
+	ConditionIdleTimeoutActive = "IdleTimeoutActive"
+)
+
+// checkIdleTimeout cancels a Running job whose GPUs have been idle for spec.idleTimeout, as measured
+// by the GPU activity source. Without a measurement it never cancels and says why in the
+// IdleTimeoutActive condition. The gryvia.io/last-activity annotation restarts the clock.
 // Returns done=true when the job was cancelled (caller should stop reconciling further).
 func (r *GryviaAIJobReconciler) checkIdleTimeout(ctx context.Context, job *gryviav1.GryviaAIJob) (bool, ctrl.Result, error) {
 	secs, err := job.Spec.IdleTimeoutSeconds()
-	if err != nil || secs == nil || job.Status.Phase != PhaseRunning {
+	if err != nil {
 		return false, ctrl.Result{}, nil
 	}
-	last := time.Time{}
-	if raw := job.Annotations[annotationJobLastActivity]; raw != "" {
-		if t, err := time.Parse(time.RFC3339, raw); err == nil {
-			last = t
+	reset := map[string]string{annotationJobIdleSince: "", annotationJobIdleSeen: ""}
+	if secs == nil || job.Status.Phase != PhaseRunning || job.Spec.Suspend {
+		return false, ctrl.Result{}, patchAnnotations(ctx, r.Client, job, reset)
+	}
+	if job.Spec.GPUs == 0 && r.getGPUsPerPod(job) == 0 {
+		return false, ctrl.Result{}, r.setIdleTimeoutState(ctx, job, metav1.ConditionFalse, "NoGPUs",
+			"idleTimeout is measured on GPU activity and this job has no GPUs; it will not be cancelled")
+	}
+
+	now := r.now()
+	if until, ok := keepUntil(job, now); ok {
+		if err := patchAnnotations(ctx, r.Client, job, reset); err != nil {
+			return false, ctrl.Result{}, err
 		}
+		if recordKept(job, until, now) {
+			if err := r.Status().Update(ctx, job); err != nil {
+				return false, ctrl.Result{}, err
+			}
+		}
+		return false, ctrl.Result{}, r.setIdleTimeoutState(ctx, job, metav1.ConditionTrue, "KeptRunning",
+			"Kept running until "+until.UTC().Format(time.RFC3339))
 	}
-	if last.IsZero() && job.Status.StartTime != nil {
-		last = job.Status.StartTime.Time
+	source := r.Activity
+	if source == nil {
+		source = StatusActivity{}
 	}
-	if last.IsZero() {
-		// StartTime not set yet; the active-job requeue (30s) will try again.
-		return false, ctrl.Result{}, nil
+	threshold := r.IdleThreshold
+	if threshold <= 0 {
+		threshold = defaultIdleThreshold
 	}
-	deadline := last.Add(time.Duration(*secs) * time.Second)
-	now := time.Now()
-	if now.Before(deadline) {
+	percent, ok, why := source.JobActivity(ctx, job, now)
+	if !ok {
+		if err := patchAnnotations(ctx, r.Client, job, reset); err != nil {
+			return false, ctrl.Result{}, err
+		}
+		return false, ctrl.Result{}, r.setIdleTimeoutState(ctx, job, metav1.ConditionFalse, "NoGPUTelemetry",
+			"Not cancelling: "+why)
+	}
+	if percent >= threshold {
+		if err := patchAnnotations(ctx, r.Client, job, reset); err != nil {
+			return false, ctrl.Result{}, err
+		}
+		return false, ctrl.Result{}, r.setIdleTimeoutState(ctx, job, metav1.ConditionTrue, "GPUActive", "The job is using its GPUs")
+	}
+
+	since, set := idleClock(job.Annotations, annotationJobIdleSince, annotationJobIdleSeen, now)
+	if err := patchAnnotations(ctx, r.Client, job, set); err != nil {
+		return false, ctrl.Result{}, err
+	}
+	if t, err := time.Parse(time.RFC3339, job.Annotations[annotationJobLastActivity]); err == nil && t.After(since) {
+		since = t
+	}
+	if now.Sub(since) < time.Duration(*secs)*time.Second {
 		// Caller continues reconcile; active jobs already requeue every 30s.
-		return false, ctrl.Result{}, nil
+		return false, ctrl.Result{}, r.setIdleTimeoutState(ctx, job, metav1.ConditionTrue, "GPUIdle",
+			fmt.Sprintf("GPUs are idle; the job is cancelled at %s if they stay idle. Use \"keep running\" to prevent this",
+				since.Add(time.Duration(*secs)*time.Second).UTC().Format(time.RFC3339)))
 	}
-	msg := fmt.Sprintf("Cancelled after idleTimeout %s (last activity %s)", job.Spec.IdleTimeout, last.UTC().Format(time.RFC3339))
+	msg := fmt.Sprintf("Cancelled after idleTimeout %s (GPUs below %.0f%% since %s)", job.Spec.IdleTimeout, threshold, since.UTC().Format(time.RFC3339))
+	addIdleEvent(job, IdleActionCancelled, msg, "", now)
 	if err := r.finishJob(ctx, job, PhaseCancelled, "IdleTimeout", msg); err != nil {
 		return true, ctrl.Result{}, err
 	}
 	return true, ctrl.Result{}, r.teardown(ctx, job, false)
+}
+
+// setIdleTimeoutState writes the IdleTimeoutActive condition when its status or reason changes, and
+// emits an event when the job stops being judged.
+func (r *GryviaAIJobReconciler) setIdleTimeoutState(ctx context.Context, job *gryviav1.GryviaAIJob, status metav1.ConditionStatus, reason, msg string) error {
+	c := apimeta.FindStatusCondition(job.Status.Conditions, ConditionIdleTimeoutActive)
+	if c != nil && c.Status == status && c.Reason == reason && c.Message == msg {
+		return nil
+	}
+	newReason := c == nil || c.Reason != reason
+	r.updateCondition(job, ConditionIdleTimeoutActive, status, reason, msg)
+	if err := r.Status().Update(ctx, job); err != nil {
+		return err
+	}
+	if newReason && status == metav1.ConditionFalse && r.Recorder != nil {
+		r.Recorder.Event(job, corev1.EventTypeWarning, reason, msg)
+	}
+	return nil
+}
+
+func (r *GryviaAIJobReconciler) now() time.Time {
+	if r.Now != nil {
+		return r.Now()
+	}
+	return time.Now()
 }
 
 // failJob marks the job Failed for a reason that is not a workload failure (invalid spec).

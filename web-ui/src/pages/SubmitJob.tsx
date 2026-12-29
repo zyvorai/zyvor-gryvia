@@ -13,6 +13,7 @@ import { errorMessage } from '@/lib/errors'
 import type { GryviaAIJob } from '@/types'
 import { Trash2 } from 'lucide-react'
 import PageHero from '@/components/PageHero'
+import CostEstimate from '@/components/CostEstimate'
 import ConfirmDialog from '@/components/ConfirmDialog'
 import { ErrorState, Skeleton } from '@/components/StateViews'
 import { notify } from '@/lib/notify'
@@ -110,7 +111,7 @@ export default function SubmitJob() {
   const shared = formData.gpuShare !== ''
   const totalGpus = shared ? 1 : formData.distributedEnabled ? formData.nodes * formData.gpusPerNode : formData.gpuCount
   const stats = statsQ.data
-  const hints = capacityHints(totalGpus, stats ? { totalGPUs: stats.totalGPUs, availableGPUs: stats.availableGPUs } : undefined, quota, formData.gpuType)
+  const hints = capacityHints(totalGpus, stats?.totalGPUs != null && stats.availableGPUs != null ? { totalGPUs: stats.totalGPUs, availableGPUs: stats.availableGPUs } : undefined, quota, formData.gpuType)
   const argv = argvPreview(formData.command)
 
   const setTeam = (team: string) => {
@@ -384,7 +385,7 @@ export default function SubmitJob() {
             <div className="span-all stack" aria-live="polite">
               {stats && (
                 <small className="faint">
-                  Cluster: {stats.availableGPUs} of {stats.totalGPUs} GPUs free.
+                  {stats.totalGPUs == null ? '' : `Cluster: ${stats.availableGPUs} of ${stats.totalGPUs} GPUs free${stats.unavailableGPUs ? `, ${stats.unavailableGPUs} unavailable` : ''}.`}
                   {quota ? ` Team ${quota.spec.team}: up to ${quota.spec.gpuQuota.maxGPUs} GPUs, ${quota.spec.gpuQuota.maxGPUsPerJob} per job.` : ''}
                 </small>
               )}
@@ -530,7 +531,7 @@ export default function SubmitJob() {
                 placeholder="e.g. 30m"
               />
               <small id="idle-timeout-help" className="faint">
-                Cancel a Running job after this much idle time (last activity or start). Empty means no idle reclaim.
+                Cancel a Running job whose GPUs stay idle this long. Needs GPU telemetry; without it nothing is cancelled. Empty means no limit.
               </small>
             </label>
             <label className="field">
@@ -639,6 +640,26 @@ export default function SubmitJob() {
               </div>
             ))}
           </div>
+        </section>
+
+        <section className="card span3">
+          <p className="eyebrow">COST</p>
+          <h2 className="card-title">Before you submit</h2>
+          <CostEstimate
+            request={{
+              kind: 'job',
+              spec: {
+                gpus: totalGpus,
+                gpuType: formData.gpuType,
+                type: formData.type,
+                timeout: formData.timeout.trim(),
+                ...(formData.distributedEnabled && !shared
+                  ? { distributed: { enabled: true, nodes: formData.nodes, gpusPerNode: formData.gpusPerNode } }
+                  : {}),
+              },
+              annotations: gpuShareAnnotations(formData),
+            }}
+          />
         </section>
 
         {error && <p className="warning span3" role="alert">{error}</p>}

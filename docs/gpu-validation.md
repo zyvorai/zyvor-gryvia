@@ -140,7 +140,7 @@ A passing report is the only thing that makes the corresponding claim legitimate
 | Preemption | a higher-priority job in a full tenant | the lower-priority job is requeued and `nvidia.com/gpu` is released |
 | MIG slices | node with MIG enabled and the mixed strategy; `quotaOperator.kueueQuotaResources="nvidia.com/gpu,nvidia.com/mig-1g.10gb"`; a job with `spec.migProfile: 1g.10gb`, `gpus: 1` | the pod requests `nvidia.com/mig-1g.10gb: 1`, lands on the MIG node, and `nvidia-smi -L` shows a MIG device |
 | Fabric ranking | `--fabric-aware-scheduling`, a `GryviaNodeFabric` penalty on one node, a Kueue-managed GPU job | `status.preferredNodes` excludes the penalised node and the pod prefers the other one |
-| Idle reclaim | `aiOperator.idleReclaim.enabled=true`, a `GryviaTrainingProfiler` for a GPU job that sleeps | the job gets `IdleGPU=True` after the window; with `suspend: true` its GPUs are released |
+| Idle reclaim | `aiOperator.gpuTelemetry.prometheusURL` and `aiOperator.idleReclaim.enabled=true`, a GPU job that sleeps | the job gets `IdleGPU=True` after the window; with `suspend: true` its GPUs are released |
 | Reset agent | `gpu-reset-agent.md` with dry-run off on a disposable node | the escalation ladder reaches the expected rung and the node returns Ready |
 
 The manual workflow `.github/workflows/gpu-validation.yml` runs `scripts/validate-gpu.sh` on a self-hosted runner

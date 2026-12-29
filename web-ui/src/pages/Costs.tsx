@@ -63,6 +63,7 @@ export default function Costs() {
   const scope = (costData as (typeof costData & { scope?: string }) | undefined)?.scope ?? 'all-time'
   const totalLabel = scope === 'all-time' ? 'Total spend to date' : 'Total spend'
   const total = costData?.totalCost ?? 0
+  const unpriced = total === 0 && (costData?.unpricedGpuHours ?? 0) > 0
   const gpuTotal = gpuTypeData.reduce((sum, g) => sum + g.cost, 0)
 
   if (!hasData) {
@@ -98,12 +99,19 @@ export default function Costs() {
           </div>
         )}
 
+        <p className="muted span3" role="note">
+          {costData?.source === 'jobs'
+            ? 'No usage records exist, so these figures are estimated from job wall-clock time. The Usage page, which reads only usage records, shows none.'
+            : 'From usage records, all time. The Usage page covers only its selected dates (30 days by default).'}
+          {costData?.unpricedGpuHours ? ` ${formatNumber(costData.unpricedGpuHours)} GPU hours have no price and are not in the totals.` : ''}
+        </p>
+
         <PagePulse
           updatedAt={dataUpdatedAt}
           error={isError ? errorMessage(error) : undefined}
-          headline={`${formatMoney(total)} spent to date.`}
+          headline={unpriced ? 'No price for the recorded GPU time.' : `${formatMoney(total)} spent to date.`}
           figures={[
-            { label: totalLabel, value: formatMoney(total) },
+            { label: totalLabel, value: unpriced ? 'No price' : formatMoney(total) },
             { label: 'Teams', value: teamData.length },
             { label: 'GPU time', value: hoursLabel(gpuTypeData.reduce((sum, g) => sum + g.hours, 0)) },
           ]}

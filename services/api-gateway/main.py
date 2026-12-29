@@ -29,7 +29,7 @@ from slowapi.errors import RateLimitExceeded
 import logging
 from collections import defaultdict
 
-from routers import submission
+from routers import estimate, submission
 from routers import tenancy
 from routers.phases import count_phases, is_billable, normalize as normalize_phase
 from routers.pricing import load_rates
@@ -627,6 +627,10 @@ async def health():
     return {"status": "ok"}
 
 
+# GryviaGpuNode phases whose GPUs can take work.
+USABLE_NODE_PHASES = ("Ready", "Degraded")
+
+
 @app.get("/api/cluster/stats")
 @limiter.limit("30/minute")
 async def get_cluster_stats(request: Request, _=Depends(verify_auth)):
@@ -651,7 +655,8 @@ async def get_cluster_stats(request: Request, _=Depends(verify_auth)):
         nodes, jobs = await asyncio.gather(_nodes(), _list_jobs(request))
 
         total_gpus = 0
-        available_gpus = 0
+        usable_gpus = 0
+        ready_nodes = 0
         allocated_gpus = 0
         gpu_utilization_sum = 0
         gpu_count = 0
@@ -662,9 +667,14 @@ async def get_cluster_stats(request: Request, _=Depends(verify_auth)):
 
             # Get GPU metrics from status
             status = node.get("status", {})
+            # A failed, initializing or unreported node has no GPUs to give out.
+            if status.get("phase") in USABLE_NODE_PHASES:
+                usable_gpus += node_gpus
+                ready_nodes += 1
             for gpu in _node_gpu_status(status):
-                gpu_utilization_sum += gpu.get("utilization", 0)
-                gpu_count += 1
+                if isinstance(gpu.get("utilization"), (int, float)):
+                    gpu_utilization_sum += gpu["utilization"]
+                    gpu_count += 1
 
         # Count allocated GPUs from running jobs
         for job in jobs.get("items", []):
@@ -674,8 +684,17 @@ async def get_cluster_stats(request: Request, _=Depends(verify_auth)):
                     "gpus", job.get("spec", {}).get("resources", {}).get("gpuCount", 0)
                 )
 
-        available_gpus = max(0, total_gpus - allocated_gpus)
-        avg_utilization = gpu_utilization_sum / gpu_count if gpu_count > 0 else 0
+        available_gpus = max(0, usable_gpus - allocated_gpus)
+        # no samples is "no telemetry", not 0 % utilized
+        avg_utilization = (
+            round(gpu_utilization_sum / gpu_count, 1) if gpu_count > 0 else None
+        )
+        total_nodes = len(nodes.get("items", []))
+
+        def cluster(value):
+            return (
+                value if is_admin else None
+            )  # a tenant cannot see nodes: unknown, not zero
 
         # Count jobs by status (case-insensitive; see phases.py)
         job_counts = count_phases(
@@ -683,16 +702,18 @@ async def get_cluster_stats(request: Request, _=Depends(verify_auth)):
         )
 
         return {
-            "totalGPUs": total_gpus,
-            "availableGPUs": available_gpus,
+            "totalGPUs": cluster(total_gpus),
+            "availableGPUs": cluster(available_gpus),
+            "unavailableGPUs": cluster(total_gpus - usable_gpus),
             "allocatedGPUs": allocated_gpus,
-            "utilizationPercent": round(avg_utilization, 1),
+            "utilizationPercent": avg_utilization,
             "totalJobs": len(jobs.get("items", [])),
             "runningJobs": job_counts["running"],
             "pendingJobs": job_counts["pending"],
             "completedJobs": job_counts["completed"],
             "failedJobs": job_counts["failed"],
-            "totalNodes": len(nodes.get("items", [])),
+            "totalNodes": cluster(total_nodes),
+            "readyNodes": cluster(ready_nodes),
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
     except Exception as e:
@@ -783,6 +804,7 @@ async def get_cost_metrics(request: Request, _=Depends(verify_auth)):
         team_costs = defaultdict(float)
         gpu_type_costs = defaultdict(lambda: {"cost": 0.0, "hours": 0.0})
         source = "jobs"
+        unpriced_hours = 0.0
 
         try:
             records = await fetch_records(
@@ -802,6 +824,8 @@ async def get_cost_metrics(request: Request, _=Depends(verify_auth)):
                 cost = float(rspec.get("cost") or 0)
                 hours = float(rspec.get("gpuHours") or 0)
                 team_costs[team] += cost
+                if hours > 0 and not cost:
+                    unpriced_hours += hours
                 gtype = rspec.get("gpuType") or rspec.get("sku") or "unknown"
                 gpu_type_costs[gtype]["cost"] += cost
                 gpu_type_costs[gtype]["hours"] += hours
@@ -839,7 +863,10 @@ async def get_cost_metrics(request: Request, _=Depends(verify_auth)):
                             continue
                         hours = (end - start).total_seconds() / 3600
 
-                        cost = hours * gpu_count * rates.get(gpu_type, 1.0)
+                        rate = rates.get(gpu_type)
+                        if not rate:
+                            unpriced_hours += hours * gpu_count
+                        cost = hours * gpu_count * (rate or 0.0)
 
                         # Add to team costs (use namespace or label as team identifier)
                         jmeta = job.get("metadata") or {}
@@ -883,6 +910,7 @@ async def get_cost_metrics(request: Request, _=Depends(verify_auth)):
             "totalCost": round(current_month_cost, 2),
             "scope": "all-time",
             "source": source,
+            "unpricedGpuHours": round(unpriced_hours, 2),
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
     except Exception as e:
@@ -1035,9 +1063,18 @@ async def preflight_job(request: Request, _=Depends(verify_auth)):
     """Preview real Kubernetes admission without persisting a job."""
     target_ns = _query_namespaces(request)[0]
     body = await submission.read_job(request, target_ns)
-    return await submission.admit_job(
+    report = await submission.admit_job(
         k8s_custom, body, target_ns, enforced=deps.submission_admission
     )
+    try:
+        report["estimate"] = await estimate.estimate(
+            k8s_custom, target_ns, body["spec"], body["metadata"].get("annotations")
+        )
+    except (
+        Exception
+    ):  # the cost estimate is advice; it must not fail the admission preview
+        logger.exception("Could not estimate the job cost")
+    return report
 
 
 @app.post("/api/jobs")
@@ -1284,11 +1321,21 @@ async def get_node_health(
             spec = node.get("spec", {})
             status = node.get("status", {})
 
-            # Calculate node health based on GPU metrics
-            gpu_health = "Healthy"
+            # Health from the node phase and the GPU metrics; without either it is unknown, not healthy
+            phase = status.get("phase")
+            gpus = _node_gpu_status(status)
+            gpu_health = "Healthy" if phase == "Ready" and gpus else "Unknown"
             issues = []
+            if phase == "Failed":
+                gpu_health = "Critical"
+                issues.append("node phase is Failed")
+            elif phase == "Degraded":
+                gpu_health = "Warning"
+                issues.append("node phase is Degraded")
+            elif phase == "Ready" and not gpus:
+                issues.append("no GPU telemetry")
 
-            for gpu in _node_gpu_status(status):
+            for gpu in gpus:
                 temp = gpu.get("temperature", 0)
                 if temp > 90:
                     gpu_health = "Critical"
@@ -1296,7 +1343,7 @@ async def get_node_health(
                         f"GPU {gpu.get('index', '?')} critical temperature: {temp}C"
                     )
                 elif temp > 85:
-                    gpu_health = "Warning"
+                    gpu_health = gpu_health if gpu_health == "Critical" else "Warning"
                     issues.append(
                         f"GPU {gpu.get('index', '?')} high temperature: {temp}C"
                     )

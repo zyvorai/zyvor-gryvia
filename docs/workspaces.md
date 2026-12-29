@@ -158,8 +158,8 @@ the chart's gateway ClusterRole already has) returns `{pod, container, lines, tr
 
 ## Job idle autostop
 
-`GryviaAIJob.spec.idleTimeout` (for example `30m`) cancels a **Running** job when
-`gryvia.io/last-activity` (or `status.startTime`) is older than that duration. Distinct from
+`GryviaAIJob.spec.idleTimeout` (for example `30m`) cancels a **Running** job whose GPUs stay idle that long; without
+GPU telemetry it cancels nothing ([idle autostop](idle-autostop.md)). Distinct from
 `spec.timeout` (batch Job `activeDeadlineSeconds`). Inference services already support
 `spec.scaleToZero` — see [inference serving](inference-serving.md#scale-to-zero).
 

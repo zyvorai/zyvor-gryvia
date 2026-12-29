@@ -42,6 +42,8 @@ export interface GryviaAIJob {
     startTime?: string
     completionTime?: string
     elastic?: { currentNodes?: number; desiredNodes?: number; resizes?: number; lastResizeTime?: string }
+    conditions?: Array<{ type: string; status: string; reason?: string; message?: string; lastTransitionTime?: string }>
+    idleHistory?: Array<{ time: string; action: string; message?: string; by?: string }>
   }
 }
 

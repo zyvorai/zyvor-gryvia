@@ -5,6 +5,44 @@ and the project aims to follow [Semantic Versioning](https://semver.org/) once i
 
 ## [Unreleased]
 
+### Changed
+- Idle-GPU reclaim (opt-in) warns before it acts: `spec.suspend` is set only if the job stays idle for
+  `aiOperator.idleReclaim.grace` (`--idle-reclaim-grace`, 15m) after the warning. It reads DCGM utilisation through
+  `aiOperator.gpuTelemetry.prometheusURL`; profiler samples alone are too infrequent to trigger it. Jobs that
+  `spec.suspend` cannot stop (Kueue-managed, StatefulSet) are only reported, and a resumed job is no longer suspended
+  again at once.
+
+### Added
+- "Keep running" on the job page and `POST /api/jobs/{name}/keep-running`, and the job's idle history
+  (`status.idleHistory`).
+- "Why is my job waiting": `GET /api/jobs/{name}/why` and a panel on the job and Queue pages, for Kueue, KAI, the
+  native queue and built-in placement. The native queue scheduler now writes `status.queueExplanation` too.
+- Cost before submit: rate x billed GPUs x timeout (SKU share/VRAM billing basis), budget spend and GPU quota headroom on
+  the Submit job page, the new-workspace dialog, `POST /api/jobs/preflight` (`estimate`), `POST /api/estimate` and
+  `gryvia submit --dry-run` (stderr, needs `--gateway`). Without a configured price it says "no price".
+- `gryvia submit --image ... --timeout 2h`.
+- Budget burn-down on the Budgets page (`GET /api/budgets/{name}/burndown`): actual remaining per day and a separately
+  labelled straight-line forecast. A budget the operator has not reported on shows "not reported" instead of bash.
+  Enforcement is unchanged: a blocking budget refuses new and queued jobs, running jobs are not stopped.
+
+### Fixed
+- `GryviaAIJob.spec.idleTimeout` cancelled busy jobs: nothing wrote the activity annotation, so it was in effect a limit
+  from the job's start. It now counts GPU idleness, read from dcgm-exporter through
+  `aiOperator.gpuTelemetry.prometheusURL` (`--gpu-telemetry-prometheus-url`). **Behaviour change:** without that
+  telemetry, and for jobs without GPUs, nothing is cancelled; condition `IdleTimeoutActive` says why. Use
+  `spec.timeout` for a hard time limit.
+- The training profiler wrote its composite efficiency score into a job's `status.metrics.gpuUtilization`, so idle reclaim
+  (including suspend) and `/api/rightsizing` treated the score as GPU utilisation. It now reports the measured SM
+  utilisation there (with `gpuUtilizationTime`) and the score in `status.metrics.efficiencyScore`. A job without a
+  measurement has no `gpuUtilization` and is never judged idle. Apply the new CRDs when upgrading (Helm does not upgrade
+  CRDs). Values written by older versions stay on jobs until they are profiled again.
+- Dashboard: GPUs on failed, initializing or unreported nodes are no longer "available" or green; no GPU telemetry reads
+  "no telemetry", not 0 %. `/api/cluster/stats` adds `readyNodes` and `unavailableGPUs`, and returns `null` for
+  `utilizationPercent` without samples and for node and GPU figures a tenant cannot see (they were 0).
+  `/api/nodes/health` no longer answers "Healthy" for failed or unmeasured nodes.
+- Costs without usage records says it is a job-based estimate (Usage shows none then); a GPU type without a rate is
+  reported as unpriced instead of costing 1 per hour. Usage, Efficiency and Jobs no longer show missing data as 0.
+
 ## [0.2.0] - 2026-12-07
 
 ### Changed

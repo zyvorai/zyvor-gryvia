@@ -81,9 +81,10 @@ type GryviaAIJobSpec struct {
 	// StatefulSet workload.
 	Timeout string `json:"timeout,omitempty"`
 
-	// IdleTimeout cancels a Running job after this long with no activity (e.g. "30m").
-	// Activity is gryvia.io/last-activity when set, otherwise status.startTime. Distinct from
-	// timeout (absolute activeDeadline). Useful for long-lived StatefulSet / interactive jobs.
+	// IdleTimeout cancels a Running job whose GPUs stay idle this long (e.g. "30m"), as measured by
+	// GPU utilization telemetry. Without telemetry, or for a job without GPUs, nothing is cancelled
+	// (condition IdleTimeoutActive says why). The gryvia.io/last-activity annotation restarts the
+	// clock. Distinct from timeout (absolute activeDeadline).
 	IdleTimeout string `json:"idleTimeout,omitempty"`
 
 	// Node selector
@@ -198,6 +199,10 @@ func (d *DistributedConfig) DesiredWorkers() (n int32, ok bool) {
 
 // GryviaAIJobStatus defines the observed state of GryviaAIJob
 type GryviaAIJobStatus struct {
+	// IdleHistory records what idle reclaim and idleTimeout did, newest last (at most 20)
+	// +optional
+	IdleHistory []IdleEvent `json:"idleHistory,omitempty"`
+
 	// Current phase (Pending, Queued, Scheduling, Running, Succeeded, Failed, Rejected, Preempted, Cancelled, Unknown).
 	// See docs/aijob-lifecycle.md for the state machine.
 	Phase string `json:"phase,omitempty"`
@@ -234,9 +239,9 @@ type GryviaAIJobStatus struct {
 	// +kubebuilder:validation:MaxItems=64
 	PreferredNodes []string `json:"preferredNodes,omitempty"`
 
-	// QueueExplanation says why a job managed by Kueue is waiting: the category, the Kueue
-	// message, the ClusterQueue's quota use and which cohort members hold borrowed capacity.
-	// Set only while the job is queued; cleared once Kueue admits it.
+	// QueueExplanation says why a queued job is waiting: the category, the scheduler's message, the queue's
+	// quota use and (Kueue) which cohort members hold borrowed capacity.
+	// Set only while the job is queued; cleared once it is admitted.
 	// +optional
 	QueueExplanation *QueueExplanation `json:"queueExplanation,omitempty"`
 
@@ -281,9 +286,11 @@ type AIJobDataset struct {
 	Message string `json:"message,omitempty"`
 }
 
-// QueueExplanation is the reason a Kueue-managed job has not started.
+// QueueExplanation is the reason a job held by Kueue or the native queue scheduler has not started. The native
+// scheduler fills Category, Message and, for a configured queue, ClusterQueue (the queue name) and the figures.
 type QueueExplanation struct {
-	// Category is WaitingForWorkload, QuotaExhausted, AdmissionChecksPending, Evicted or Pending
+	// Category is WaitingForWorkload, QuotaExhausted, AdmissionChecksPending, Evicted or Pending (Kueue), or
+	// QuotaExhausted, InsufficientCapacity, WaitingForQueueOrder or a Native* policy error (native scheduler)
 	Category string `json:"category"`
 
 	// Message is Kueue's own explanation, unmodified
@@ -335,10 +342,27 @@ type PlacementExplanation struct {
 	SignalAgeSeconds int64 `json:"signalAgeSeconds,omitempty"`
 }
 
+// IdleEvent is one entry of a job's idle-reclaim history.
+type IdleEvent struct {
+	Time metav1.Time `json:"time"`
+	// Action is Warned, Suspended, Resumed, Kept, Recovered or Cancelled
+	Action  string `json:"action"`
+	Message string `json:"message,omitempty"`
+	// By is who asked, for Kept
+	By string `json:"by,omitempty"`
+}
+
 // JobMetrics represents job performance metrics
 type JobMetrics struct {
-	// Average GPU utilization %
-	GpuUtilization float64 `json:"gpuUtilization,omitempty"`
+	// Measured GPU (SM) utilization in percent, averaged over the job's running pods. Absent when
+	// nothing measured it: absent means unknown, never idle.
+	GpuUtilization *float64 `json:"gpuUtilization,omitempty"`
+
+	// GpuUtilizationTime is when gpuUtilization was measured.
+	GpuUtilizationTime *metav1.Time `json:"gpuUtilizationTime,omitempty"`
+
+	// EfficiencyScore is the training profiler's composite 0-100 score. It is not a utilization.
+	EfficiencyScore *float64 `json:"efficiencyScore,omitempty"`
 
 	// Training throughput
 	Throughput string `json:"throughput,omitempty"`

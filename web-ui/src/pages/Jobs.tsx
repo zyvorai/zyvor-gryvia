@@ -33,6 +33,17 @@ const DEFAULT_SORT = { key: 'age', dir: 'desc' as const }
 
 const STATUS_BUTTONS = ['Running', 'Pending', 'Completed', 'Failed'] as const
 
+/** "none failed" only when every job has reported a status and none was rejected. */
+function jobsHeadline(jobs: GryviaAIJob[], failed: number): string {
+  const n = (count: number) => `${count} job${count === 1 ? '' : 's'}`
+  if (failed > 0) return `${n(failed)} failed.`
+  const silent = jobs.filter((j) => !j.status?.phase).length
+  if (silent > 0) return `${n(jobs.length)}; ${silent} with no status reported yet.`
+  const rejected = jobs.filter((j) => (j.status?.phase as string) === 'Rejected').length
+  if (rejected > 0) return `${n(jobs.length)}; ${rejected} rejected.`
+  return `${n(jobs.length)}, none failed.`
+}
+
 export default function Jobs() {
   useDocumentTitle('Jobs')
   const navigate = useNavigate()
@@ -46,6 +57,7 @@ export default function Jobs() {
 
   const counts = countByGroup(jobs, (j) => j.status?.phase)
   const failed = counts.failed
+  const headline = jobs ? jobsHeadline(jobs, failed) : undefined
   const loadFailed = isError && !jobs
   const activeStatus = (table.filterValues.status ?? '').toLowerCase()
   const truncated = (jobs?.length ?? 0) >= JOB_LIST_LIMIT
@@ -63,7 +75,7 @@ export default function Jobs() {
     },
     { key: 'framework', header: 'Framework', render: jobFramework },
     { key: 'team', header: 'Team', render: (job) => jobTeam(job) ?? <span className="faint">—</span> },
-    { key: 'gpus', header: 'GPUs', sortable: true, numeric: true, render: (job) => `${job.spec?.gpus ?? 0} × ${job.spec?.gpuType || 'GPU'}` },
+    { key: 'gpus', header: 'GPUs', sortable: true, numeric: true, render: (job) => (job.spec?.gpus === undefined ? <span className="faint">—</span> : `${job.spec.gpus} × ${job.spec.gpuType || 'GPU'}`) },
     {
       key: 'status',
       header: 'Status',
@@ -90,13 +102,7 @@ export default function Jobs() {
         <PagePulse
           updatedAt={dataUpdatedAt}
           error={isError ? errorMessage(error) : undefined}
-          headline={
-            jobs
-              ? failed > 0
-                ? `${failed} job${failed === 1 ? '' : 's'} failed.`
-                : `${jobs.length} job${jobs.length === 1 ? '' : 's'}, none failed.`
-              : undefined
-          }
+          headline={headline}
           tone={jobs && failed > 0 ? 'warn' : undefined}
           figures={[
             { label: 'Running', value: jobs ? counts.running : undefined },

@@ -10,6 +10,8 @@ export interface Budget {
   period?: { type?: string; startDate?: string; endDate?: string }
   limits?: { costUSD?: number; gpuHours?: number }
   enforcement?: { enabled?: boolean; action?: string } | null
+  /** false: the operator has not reported usage, so spend is unknown (not zero). */
+  reported?: boolean
   state?: BudgetState | string
   usage?: { costUSD?: number; gpuHours?: number }
   utilization?: { costPercent?: number }
@@ -17,7 +19,8 @@ export interface Budget {
   currentPeriod?: { startDate?: string; endDate?: string; daysRemaining?: number }
 }
 
-export function budgetTone(state?: string): 'ok' | 'warn' | 'bad' {
+export function budgetTone(state?: string): 'ok' | 'warn' | 'bad' | '' {
+  if (state === 'unknown') return ''
   if (state === 'exceeded' || state === 'blocked') return 'bad'
   if (state === 'warning') return 'warn'
   return 'ok'

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -144,10 +145,15 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 	if scheduler.GPUsPerPlacedNode(job) == 0 && job.Annotations[AnnotationGPUShare] == "" {
 		return false, ctrl.Result{}, nil
 	}
+	// What is known about the job's queue, filled in as the gate reads it; used to explain a wait.
+	var engine *scheduler.NativeQueueEngine
+	var allocs []scheduler.NativeAllocation
+	queueName := ""
 	queue := func(reason, message string) (bool, ctrl.Result, error) {
 		base := job.DeepCopy()
 		job.Status.Phase = PhaseQueued
 		job.Status.Message = message
+		job.Status.QueueExplanation = nativeQueueExplanation(reason, message, queueName, engine, allocs)
 		meta.RemoveStatusCondition(&job.Status.Conditions, ConditionNativeAdmitted)
 		meta.RemoveStatusCondition(&job.Status.Conditions, ConditionAdmissionUnchecked)
 		meta.SetStatusCondition(&job.Status.Conditions, metav1.Condition{Type: ConditionNativeQueued,
@@ -160,7 +166,8 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 	fail := func(reason string, err error) (bool, ctrl.Result, error) {
 		return queue(reason, "native queue admission blocked: "+err.Error())
 	}
-	engine, err := r.nativeEngine(ctx)
+	var err error
+	engine, err = r.nativeEngine(ctx)
 	if err != nil {
 		return fail("NativePolicyUnavailable", err)
 	}
@@ -168,6 +175,7 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 	if err != nil {
 		return fail("NativeWorkloadInvalid", err)
 	}
+	queueName = w.Queue
 	if _, ok := engine.Policies[w.Queue]; !ok {
 		return fail("NativeQueueUnknown", fmt.Errorf("queue %q is not configured", w.Queue))
 	}
@@ -175,7 +183,6 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 	if err := r.List(ctx, &jobs); err != nil {
 		return fail("NativeListFailed", err)
 	}
-	var allocs []scheduler.NativeAllocation
 	for i := range jobs.Items {
 		j := &jobs.Items[i]
 		if j.Namespace == job.Namespace && j.Name == job.Name {
@@ -276,6 +283,7 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 			base := job.DeepCopy()
 			job.Status.Phase = PhasePending
 			job.Status.Message = ""
+			job.Status.QueueExplanation = nil
 			meta.RemoveStatusCondition(&job.Status.Conditions, ConditionNativeQueued)
 			meta.SetStatusCondition(&job.Status.Conditions, metav1.Condition{Type: ConditionNativeAdmitted,
 				Status: metav1.ConditionTrue, Reason: "Admitted", Message: plan.Reason, LastTransitionTime: metav1.Now()})
@@ -289,10 +297,16 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 		return false, ctrl.Result{}, nil
 	case errors.Is(err, scheduler.ErrQuotaExceeded), errors.Is(err, scheduler.ErrGangUnsatisfied), errors.Is(err, scheduler.ErrNoPreemptionPlan):
 		msg := fmt.Sprintf("queued by native scheduler: %s (%v)", plan.Reason, err)
-		if !isNativeQueued(job) || job.Status.Message != msg {
+		category := categoryInsufficientCapacity
+		if errors.Is(err, scheduler.ErrQuotaExceeded) || plan.Reason == "borrowing disabled and guarantee exhausted" {
+			category = categoryQuotaExhausted
+		}
+		explanation := nativeQueueExplanation(category, msg, queueName, engine, allocs)
+		if !isNativeQueued(job) || job.Status.Message != msg || !equality.Semantic.DeepEqual(job.Status.QueueExplanation, explanation) {
 			base := job.DeepCopy()
 			job.Status.Phase = PhaseQueued
 			job.Status.Message = msg
+			job.Status.QueueExplanation = explanation
 			meta.RemoveStatusCondition(&job.Status.Conditions, ConditionNativeAdmitted)
 			meta.SetStatusCondition(&job.Status.Conditions, metav1.Condition{Type: ConditionNativeQueued,
 				Status: metav1.ConditionTrue, Reason: "WaitingForCapacity", Message: msg, LastTransitionTime: metav1.Now()})

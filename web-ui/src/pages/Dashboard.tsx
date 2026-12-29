@@ -3,7 +3,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { api } from '@/lib/api'
+import { api, type ClusterStats } from '@/lib/api'
 import type { GryviaAIJob } from '@/types'
 import GPUChart from '@/components/GPUChart'
 import PageHero from '@/components/PageHero'
@@ -39,10 +39,7 @@ export default function Dashboard() {
   const counts = countByGroup(jobs, (j) => j.status?.phase)
   const finished = counts.completed + counts.failed
   const successRate = finished > 0 ? Math.round((counts.completed / finished) * 100) : undefined
-  const utilization = clusterStats ? Math.round(clusterStats.utilizationPercent || 0) : undefined
-  const totalGPUs = clusterStats?.totalGPUs ?? 0
-  const availableGPUs = clusterStats?.availableGPUs ?? 0
-  const allocatedGPUs = clusterStats?.allocatedGPUs ?? Math.max(0, totalGPUs - availableGPUs)
+  const utilization = clusterStats?.utilizationPercent == null ? undefined : Math.round(clusterStats.utilizationPercent)
 
   return (
     <>
@@ -57,8 +54,8 @@ export default function Dashboard() {
 
         <div className="apple-metric-band span3">
           <div>
-            <span>GPUs{clusterStats ? ` · ${availableGPUs} available` : ''}</span>
-            <b><CountUp value={clusterStats?.totalGPUs} /></b>
+            <span>{gpusLabel(clusterStats)}</span>
+            <b><CountUp value={clusterStats?.totalGPUs ?? undefined} /></b>
           </div>
           <div>
             <span>
@@ -87,7 +84,7 @@ export default function Dashboard() {
           </div>
           <div>
             <span>GPU utilization now</span>
-            <b><CountUp value={utilization} suffix="%" /></b>
+            <b>{clusterStats && utilization === undefined ? 'No telemetry' : <CountUp value={utilization} suffix="%" />}</b>
           </div>
         </div>
 
@@ -117,14 +114,14 @@ export default function Dashboard() {
             <Skeleton rows={5} />
           ) : (
             <>
-              <HealthCheck label="GPU nodes" tone={clusterStats.totalNodes > 0 ? 'ok' : 'warn'} detail={`${clusterStats.totalNodes} nodes`} />
-              <HealthCheck label="GPU utilization" tone={(utilization ?? 0) >= 95 ? 'bad' : (utilization ?? 0) > 80 ? 'warn' : 'ok'} detail={formatPercent(utilization)} />
-              <HealthCheck label="Failed jobs" tone={!jobs ? undefined : counts.failed === 0 ? 'ok' : 'warn'} detail={jobs ? `${counts.failed}` : '—'} to="/jobs?f_status=Failed" />
+              <HealthCheck label="GPU nodes" {...nodeHealth(clusterStats)} />
               <HealthCheck
-                label="GPUs allocated"
-                tone={totalGPUs > 0 && availableGPUs === 0 ? 'warn' : 'ok'}
-                detail={`${allocatedGPUs}/${totalGPUs} GPUs`}
+                label="GPU utilization"
+                tone={utilization === undefined ? undefined : utilization >= 95 ? 'bad' : utilization > 80 ? 'warn' : 'ok'}
+                detail={utilization === undefined ? 'no telemetry' : formatPercent(utilization)}
               />
+              <HealthCheck label="Failed jobs" tone={!jobs ? undefined : counts.failed === 0 ? 'ok' : 'warn'} detail={jobs ? `${counts.failed}` : '—'} to="/jobs?f_status=Failed" />
+              <HealthCheck label="GPUs allocated" {...gpuHealth(clusterStats)} />
               <HealthCheck
                 label="Job queue"
                 tone={!jobs ? undefined : counts.pending >= 10 ? 'bad' : counts.pending > 5 ? 'warn' : 'ok'}
@@ -215,6 +212,30 @@ export default function Dashboard() {
       </div>
     </>
   )
+}
+
+function gpusLabel(s?: ClusterStats): string {
+  if (!s) return 'GPUs'
+  if (s.totalGPUs === null) return 'GPUs · not visible to you'
+  return `GPUs · ${s.availableGPUs} available${s.unavailableGPUs ? ` · ${s.unavailableGPUs} unavailable` : ''}`
+}
+
+type Health = { tone?: 'ok' | 'warn' | 'bad'; detail: string }
+
+/** Green only when every registered node reports a usable phase. */
+function nodeHealth(s: ClusterStats): Health {
+  if (s.totalNodes === null) return { detail: 'unavailable' }
+  if (s.totalNodes === 0) return { tone: 'warn', detail: '0 nodes' }
+  const ready = s.readyNodes
+  if (ready == null) return { detail: `${s.totalNodes} nodes, status unavailable` }
+  return { tone: ready === 0 ? 'bad' : ready < s.totalNodes ? 'warn' : 'ok', detail: `${ready} of ${s.totalNodes} ready` }
+}
+
+function gpuHealth(s: ClusterStats): Health {
+  const { totalGPUs: total, allocatedGPUs: used, availableGPUs: free } = s
+  if (total === null) return { detail: `${used} allocated to your jobs` }
+  if (s.unavailableGPUs) return { tone: s.unavailableGPUs >= total ? 'bad' : 'warn', detail: `${used}/${total} GPUs, ${s.unavailableGPUs} unavailable` }
+  return { tone: total === 0 ? undefined : free === 0 ? 'warn' : 'ok', detail: `${used}/${total} GPUs` }
 }
 
 function JobRow({ job }: { job: GryviaAIJob }) {
