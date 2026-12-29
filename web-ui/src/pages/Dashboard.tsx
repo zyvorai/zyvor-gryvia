@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom'
 import { api, type ClusterStats } from '@/lib/api'
 import type { GryviaAIJob } from '@/types'
 import GPUChart from '@/components/GPUChart'
+import HistoryCharts from '@/components/MetricHistory'
 import PageHero from '@/components/PageHero'
 import CountUp from '@/components/CountUp'
 import { EmptyState, ErrorState, Skeleton } from '@/components/StateViews'
@@ -130,6 +131,12 @@ export default function Dashboard() {
               />
             </>
           )}
+        </section>
+
+        <section className="card span3">
+          <p className="eyebrow">HISTORY</p>
+          <h2 className="card-title">Over time</h2>
+          <HistoryCharts metrics={['utilization', 'memory', 'queue', 'spend']} />
         </section>
 
         <section className="card span2">

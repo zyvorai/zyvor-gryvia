@@ -15,6 +15,7 @@ import PagePulse from '@/components/kit/PagePulse'
 import ConfirmDialog from '@/components/ConfirmDialog'
 import ElasticResize from '@/components/ElasticResize'
 import IdleGpu from '@/components/IdleGpu'
+import HistoryCharts from '@/components/MetricHistory'
 import WhyWaiting from '@/components/WhyWaiting'
 import CopyButton from '@/components/CopyButton'
 import JobConnect from '@/components/ConnectPanel'
@@ -293,6 +294,12 @@ export default function JobDetails() {
         )}
 
         {phase === 'Running' && <JobConnect name={job.metadata.name} namespace={job.metadata.namespace} type={spec?.type} pods={podsQ.data ?? []} />}
+        <section className="card span3">
+          <p className="eyebrow">HISTORY</p>
+          <h2 className="card-title">GPU use over time</h2>
+          <HistoryCharts key={job.metadata.name} metrics={['utilization', 'memory']} scope={{ job: job.metadata.name }} />
+        </section>
+
         <PodsCard pods={podsQ} />
         <LogsCard name={job.metadata.name} pods={podsQ} />
         <EventsCard name={job.metadata.name} />
