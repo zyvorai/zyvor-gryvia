@@ -13,6 +13,8 @@ and the project aims to follow [Semantic Versioning](https://semver.org/) once i
   again at once.
 
 ### Added
+- Job timeline on the job page and `GET /api/jobs/{name}/timeline`; the log viewer picks a container, shows the log
+  from before a restart and downloads up to 50000 lines (`GET /api/jobs/{name}/logs/download`). No new RBAC.
 - Launch gallery page (`/gallery`) with prefilled job and workspace templates, and a Connect panel with CLI and kubectl
   commands for running jobs and workspaces ([docs/launch-gallery.md](docs/launch-gallery.md)).
 - Metric history charts (GPU utilisation and memory, queued jobs, recorded spend; 1 h to 30 d) on the dashboard, job and

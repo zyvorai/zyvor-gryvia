@@ -461,6 +461,35 @@ export interface JobLogs {
   container?: string
   lines: string[]
   truncated: boolean
+  containers?: string[]
+  message?: string
+}
+
+export interface JobTimelineEntry {
+  stage: string
+  title: string
+  time: string | null
+  detail?: string
+  tone: 'ok' | 'warn' | 'bad' | 'info'
+  source: 'job' | 'status' | 'pod' | 'event'
+  object?: string
+}
+
+export interface JobTimeline {
+  name: string
+  namespace: string
+  phase: string
+  waiting: boolean
+  observedAt: string
+  items: JobTimelineEntry[]
+  notes: string[]
+}
+
+export interface JobLogOptions {
+  pod?: string
+  container?: string
+  previous?: boolean
+  tail?: number
 }
 
 export interface JobEvent {
@@ -664,8 +693,18 @@ export const api = {
     return data.items || []
   },
 
-  getJobLogs: async (name: string, opts: { pod?: string; tail?: number } = {}): Promise<JobLogs> => {
-    const { data } = await apiClient.get(`/jobs/${encodeURIComponent(name)}/logs`, { params: { pod: opts.pod, tail: opts.tail } })
+  getJobLogs: async (name: string, opts: JobLogOptions = {}): Promise<JobLogs> => {
+    const { data } = await apiClient.get(`/jobs/${encodeURIComponent(name)}/logs`, { params: opts })
+    return data
+  },
+
+  downloadJobLogs: async (name: string, opts: JobLogOptions = {}): Promise<Blob> => {
+    const { data } = await apiClient.get(`/jobs/${encodeURIComponent(name)}/logs/download`, { params: opts, responseType: 'blob', timeout: 120000 })
+    return data as Blob
+  },
+
+  getJobTimeline: async (name: string): Promise<JobTimeline> => {
+    const { data } = await apiClient.get(`/jobs/${encodeURIComponent(name)}/timeline`)
     return data
   },
 

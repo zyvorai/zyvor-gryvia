@@ -97,7 +97,9 @@ In the tables below **Access** means:
 | `GET /api/jobs/{name}` | any (scoped) | One job |
 | `DELETE /api/jobs/{name}` | any (scoped) | Delete a job. 10/minute |
 | `GET /api/jobs/{name}/pods` | any (scoped) | Pods labelled `gryvia.io/job=<name>` |
-| `GET /api/jobs/{name}/logs?pod=&tail=200` | any (scoped) | JSON `{pod, container, lines, truncated}`; `tail` 1 to 2000. It is a snapshot, not a stream |
+| `GET /api/jobs/{name}/logs?pod=&container=&previous=&tail=200` | any (scoped) | JSON `{pod, container, containers, lines, truncated}`; `tail` 1 to 2000. It is a snapshot, not a stream |
+| `GET /api/jobs/{name}/logs/download?pod=&container=&previous=&tail=10000` | any (scoped) | The log as a text file; `tail` 1 to 50000, at most 10 MiB. 10/minute |
+| `GET /api/jobs/{name}/timeline` | any (scoped) | What happened to the job, from its status, pods and events |
 | `GET /api/jobs/{name}/events` | any (scoped) | Kubernetes events for the job and its pods |
 | `GET /api/jobs/{name}/why?namespace=` | any (scoped) | Why a waiting job has not started and what would unblock it (quota, GPU type, budget, reservation, image pull); `Unknown` with no action when nothing shows it |
 | `POST /api/jobs/{name}/resize` | any (scoped) | `{"nodes": N}`: set `spec.distributed.elastic.desiredNodes` of a running elastic job (between `minNodes` and `distributed.nodes`); 409 for non-elastic, finished or Kueue-managed jobs |
