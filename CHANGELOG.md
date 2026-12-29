@@ -26,6 +26,8 @@ and the project aims to follow [Semantic Versioning](https://semver.org/) once i
   Enforcement is unchanged: a blocking budget refuses new and queued jobs, running jobs are not stopped.
 
 ### Fixed
+- Demo data: the fictional GPU nodes are reported `Ready` again (annotation `gryvia.io/simulated`), so the demo
+  dashboard no longer shows 0 available GPUs.
 - `GryviaAIJob.spec.idleTimeout` cancelled busy jobs: nothing wrote the activity annotation, so it was in effect a limit
   from the job's start. It now counts GPU idleness, read from dcgm-exporter through
   `aiOperator.gpuTelemetry.prometheusURL` (`--gpu-telemetry-prometheus-url`). **Behaviour change:** without that
