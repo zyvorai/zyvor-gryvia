@@ -88,8 +88,10 @@ kubectl create namespace gryvia-system --dry-run=client -o yaml | kubectl apply 
 # Kueue is an oci:// dependency: it needs no `helm repo add`.
 helm repo add nvidia https://helm.ngc.nvidia.com/nvidia --force-update >/dev/null
 helm dependency build ./helm/gryvia >/dev/null
+# A fixed key is acceptable here only: a throwaway local kind cluster reached over a localhost port-forward.
 helm upgrade --install gryvia ./helm/gryvia --namespace gryvia-system --set namespace.create=false \
   --set nvidiaDevicePlugin.enabled=false --set dcgmExporter.enabled=false --set monitoring.enabled=false \
+  --set auth.apiKey=Admin@321 \
   "${extra[@]}" --wait --timeout 300s
 
 echo "Loading demo data ..."

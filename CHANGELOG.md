@@ -6,6 +6,9 @@ and the project aims to follow [Semantic Versioning](https://semver.org/) once i
 ## [Unreleased]
 
 ### Changed
+- `auth.apiKey` now defaults to empty: a random key is generated on the first install and the installed key is kept
+  on upgrades, by the chart and by `install.sh`, `install-k3s-gpu.sh` and `deploy-remote.sh`. Existing installs keep
+  their current key; if that is `Admin@321`, replace it.
 - Idle-GPU reclaim (opt-in) warns before it acts: `spec.suspend` is set only if the job stays idle for
   `aiOperator.idleReclaim.grace` (`--idle-reclaim-grace`, 15m) after the warning. It reads DCGM utilisation through
   `aiOperator.gpuTelemetry.prometheusURL`; profiler samples alone are too infrequent to trigger it. Jobs that

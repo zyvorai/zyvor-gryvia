@@ -20,7 +20,7 @@
 #   --k3s-version VERSION  k3s release to install (default: $K3S_VERSION_DEFAULT)
 #   --chart REF            Gryvia chart: oci reference or local directory (default: the published chart)
 #   --chart-version V      chart version (published chart only)
-#   --api-key KEY          dashboard/API key (default: the well-known lab key Admin@321; change it)
+#   --api-key KEY          dashboard/API key (default: keep the installed key, or generate one)
 #   --nodeport PORT        expose the dashboard on this NodePort (default 32443)
 #   --set key=value        extra `helm --set` (repeatable)
 #   --skip-os-check        do not require Ubuntu 22.04/24.04
@@ -40,7 +40,7 @@ HOST_DRIVER_MODE="auto"    # auto | yes | no
 K3S_VERSION="${K3S_VERSION:-$K3S_VERSION_DEFAULT}"
 CHART="${GRYVIA_CHART:-$CHART_DEFAULT}"
 CHART_VERSION=""
-API_KEY="${GRYVIA_API_KEY:-Admin@321}"
+API_KEY="${GRYVIA_API_KEY:-}"
 NODEPORT="32443"
 SERVER_URL=""
 TOKEN=""
@@ -130,12 +130,28 @@ resolve_gpu() {
   fi
 }
 
+# Keep the installed key when none was given; generate one on a first install. A failed lookup aborts
+# rather than replacing the key.
+resolve_api_key() {
+  [[ -z "$API_KEY" ]] || return 0
+  if $DRY_RUN; then API_KEY="<installed-or-generated>"; return 0; fi
+  local stored
+  stored="$(KUBECONFIG="$KUBECONFIG_K3S" k3s kubectl -n "$NAMESPACE" get secret gryvia-api-key --ignore-not-found -o jsonpath='{.data.GRYVIA_API_KEY}')" \
+    || die "cannot read the installed API key; not replacing it"
+  if [[ -n "$stored" ]]; then
+    API_KEY="$(printf '%s' "$stored" | base64 -d)"
+  else
+    API_KEY="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+  fi
+}
+
 # The `helm upgrade --install` arguments for the current settings, one per line (so tests can read them).
 helm_args() {
   local ip="${1:-127.0.0.1}"
   printf '%s\n' upgrade --install gryvia "$CHART" --namespace "$NAMESPACE" --create-namespace --set namespace.create=false
   [[ -n "$CHART_VERSION" && ! -d "$CHART" ]] && printf '%s\n' --version "$CHART_VERSION"
-  printf '%s\n' --set "auth.apiKey=$API_KEY"
+  # helm --set treats backslashes, commas and braces as syntax.
+  printf '%s\n' --set-string "auth.apiKey=$(printf '%s' "$API_KEY" | sed 's/[\\,{}]/\\&/g')"
   printf '%s\n' --set ui.service.type=NodePort --set "ui.service.nodePort=$NODEPORT"
   printf '%s\n' --set "tls.extraSANs={$ip}"
   if $HAS_GPU; then
@@ -246,6 +262,7 @@ install_gryvia() {
     run_sh "KUBECONFIG=$KUBECONFIG_K3S k3s kubectl create namespace $NAMESPACE --dry-run=client -o yaml | KUBECONFIG=$KUBECONFIG_K3S k3s kubectl apply -f -"
     run env KUBECONFIG="$KUBECONFIG_K3S" k3s kubectl label namespace "$NAMESPACE" pod-security.kubernetes.io/enforce=privileged --overwrite
   fi
+  resolve_api_key
   local ip; ip="$(host_ip)"; ip="${ip:-127.0.0.1}"
   if [[ -d "$CHART" ]]; then
     # A chart from a checkout needs its NVIDIA GPU Operator and Kueue (oci://, no repo add) dependencies downloaded first.
@@ -270,7 +287,7 @@ print_summary() {
   say "  Dashboard:  https://$ip:$NODEPORT   (self-signed certificate: accept the browser warning once)"
   say "  Sign in:    admin / $API_KEY"
   if [[ "$API_KEY" == "Admin@321" ]]; then
-    warn "This is the well-known lab key. Re-run with --api-key <secret> before exposing the server."
+    warn "This is the published lab key. Re-run with --api-key <secret> before exposing the server."
   fi
   if $HAS_GPU; then
     say ""

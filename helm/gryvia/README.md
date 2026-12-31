@@ -23,8 +23,8 @@ Open the dashboard:
 kubectl -n gryvia-system port-forward svc/gryvia-ui 8443:443   # https://localhost:8443
 ```
 
-Sign in as `admin` with the API key. **The default key is the well-known lab value `Admin@321`.**
-Set your own for anything reachable from an untrusted network:
+Sign in as `admin` with the API key. The chart generates a random key on the first install and keeps it
+on upgrades. To choose your own:
 
 ```bash
 helm upgrade --install gryvia oci://ghcr.io/zyvorai/charts/gryvia -n gryvia-system \
