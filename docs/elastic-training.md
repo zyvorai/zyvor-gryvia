@@ -156,9 +156,58 @@ Approved operations (`apiGateway.intelligenceActions`) have a typed `aijob-resiz
 
 Tested: ai-operator unit tests (initial size, grow, shrink, no-op, Kueue, finished and out-of-bounds jobs, through `reconcileBatchJob`); gateway tests for the endpoint and the operation (status churn does not invalidate a proposal, a spec edit does, rollback); a vitest for the dashboard card. The kind job `resize` in `e2e-elastic.yml` runs a real torchrun job with `nodes: 3, minNodes: 1, desiredNodes: 2`, grows it to 3 after a world-2 commit, shrinks it to 2 after a world-3 commit, and checks that index 2 is the one removed, that each group re-forms from a committed step, and that the job finishes with world 2 after resuming from the world-3 checkpoint. It runs in CI; it has not been run locally. Not run on GPUs or with NCCL.
 
+## Capacity-driven resizing (opt-in)
+
+For a new built-in, unpinned elastic GPU Indexed Job, set:
+
+```yaml
+metadata:
+  annotations:
+    gryvia.io/elastic-autoscale: "true"
+spec:
+  distributed:
+    enabled: true
+    nodes: 4
+    elastic:
+      minNodes: 2
+```
+
+Leave `desiredNodes` unset (zero). With the automatic mode enabled the initial
+Job uses the number of nodes selected by placement, if between the bounds.
+On subsequent reconciles, the operator estimates eligible distinct GPU nodes
+from the current inventory and immutable trainer template. It subtracts other
+bound workloads and placement holds, credits back only pods owned by this exact
+batch Job UID, and filters cordoned and untolerated tainted nodes. Growth waits
+for all current workers to be Ready; shrink only when some workers are not Ready
+and the estimated capacity still meets the minimum. There is a five-minute
+cooldown after a resize. Explicit `desiredNodes` overrides automatic selection.
+
+Automatic mode requires an injected checkpoint guard and a trainer implementing
+its request/report protocol. Before updating parallelism and completions, the
+operator requests a new checkpoint in the owned ConfigMap and waits for both a
+later commit time and an advanced committed step. It never times out into an
+uncheckpointed resize. The reference elastic trainer already supports the
+request protocol. Manual resizes can opt into the same barrier with
+`gryvia.io/resize-checkpoint: "required"`; explicit overrides while automatic
+mode is enabled still require the barrier. Missing or stale reports block the
+resize; the operator does not independently verify stored checkpoint files.
+
+`ElasticAutoscale` and `ResizeBlocked` conditions explain decisions. The upper
+bound remains reserved for quota/native queue accounting; this does not change
+admission to partial reservations or grow beyond the declared maximum.
+The estimate is advisory, not a placement guarantee: CPU/RAM usage, dynamic
+affinity, fabric topology, and storage scheduling remain Kubernetes decisions.
+Kueue, KAI, Volcano, pinned jobs, fractional GPU annotations, hard node affinity
+and GPU-consuming additional containers are unsupported for automatic sizing.
+Disabling automatic mode without an explicit `desiredNodes` restores the
+historical default of the upper bound; set a desired size before opting out.
+
+Not yet run on a GPU cluster. Regression tests cover capacity accounting,
+initial size/manual override, checkpoint freshness, missing guard and cooldown.
+
 ## What it does not do
 
-- **It does not grow a job past `distributed.nodes`, and resizes only by request.** There is no autoscaler that picks `desiredNodes` from free capacity. Workers lost to a node failure are replaced by the Job controller (same index, same DNS name) when capacity exists; if it does not, the others carry on only if the launcher's rendezvous accepts a smaller group.
+- **It does not grow a job past `distributed.nodes`.** Automatic resizing is experimental and requires the explicit opt-in above; otherwise resizes are by request. Workers lost to a node failure are replaced by the Job controller (same index, same DNS name) when capacity exists; if it does not, the others carry on only if the launcher's rendezvous accepts a smaller group.
 - **Losing index 0 needs a standalone rendezvous store.** With the default `MASTER_ADDR` endpoint the store is in pod 0 and losing it ends the job. See [Losing index 0](#losing-index-0).
 - **The Job can finish early.** Once `minNodes` indexes succeed the remaining pods are removed. In a healthy elastic run all workers finish together; if some finish a moment later they may be stopped mid-exit.
 - No resharding of data-loader state (optimizer and model state reshard through [DCP](#dcp-checkpoints-and-resharding)), no resize of a Kueue-admitted job after admission (Kueue's partial admission picks the size once, at admission).

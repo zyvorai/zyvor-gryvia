@@ -293,6 +293,13 @@ func (r *GryviaAIJobReconciler) reconcileAIJob(ctx context.Context, job *gryviav
 		if requiredTopology != "" && (queueManaged || r.VolcanoScheduler) {
 			return ctrl.Result{}, r.failJob(ctx, job, "UnsupportedRequiredTopology", "required topology must use built-in placement, not Kueue, KAI or Volcano")
 		}
+		_, _, elastic := job.Spec.Distributed.ElasticBounds()
+		if job.Annotations[AnnotationElasticAutoscale] == "true" && (!elastic || queueManaged || r.VolcanoScheduler ||
+			gpusPerPod <= 0 || kind != gryviav1.WorkloadKindJob || job.Annotations[scheduler.AnnotationPinPlacement] == "true" ||
+			job.Annotations[scheduler.AnnotationGPUShare] != "") {
+			return ctrl.Result{}, r.failJob(ctx, job, "UnsupportedElasticAutoscale", "automatic resizing requires built-in, unpinned GPU Indexed Job placement")
+		}
+
 		log.Info("Scheduling AI job")
 		job.Status.Phase = PhaseScheduling
 		dsBind, dsLocal, dsNamespace := r.datasetLocality(ctx, job)
