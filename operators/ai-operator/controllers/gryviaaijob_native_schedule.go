@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -175,6 +176,9 @@ const (
 )
 
 type nativePolicyFile struct {
+	DeadlineOrdering      bool   `json:"deadlineOrdering"`
+	PredictiveBackfill    bool   `json:"predictiveBackfill"`
+	BackfillSafetyMargin  string `json:"backfillSafetyMargin"`
 	CheckpointPreemption bool                      `json:"checkpointPreemption"`
 	DominantCapacity     scheduler.NativeResources `json:"dominantCapacity"`
 	BackfillHoldAfter    string                    `json:"backfillHoldAfter"`
@@ -220,6 +224,16 @@ func (r *GryviaAIJobReconciler) nativeEngine(ctx context.Context) (*scheduler.Na
 	}
 	if err := engine.ConfigureFairShare(f.DominantCapacity, hold); err != nil {
 		return nil, false, err
+	}
+	engine.DeadlineOrdering = f.DeadlineOrdering
+	engine.PredictiveBackfill = f.PredictiveBackfill
+	engine.BackfillSafetyMargin = 5 * time.Minute
+	if f.BackfillSafetyMargin != "" {
+		margin, err := time.ParseDuration(f.BackfillSafetyMargin)
+		if err != nil || margin < 0 {
+			return nil, false, fmt.Errorf("backfillSafetyMargin must be a non-negative duration")
+		}
+		engine.BackfillSafetyMargin = margin
 	}
 	if f.CheckpointPreemption && !r.CheckpointGuard {
 		return nil, false, fmt.Errorf("checkpointPreemption requires the checkpoint guard")
@@ -270,6 +284,11 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 		return fail("NativeWorkloadInvalid", err)
 	}
 	queueName = w.Queue
+	if !meta.IsStatusConditionTrue(job.Status.Conditions, ConditionNativeAdmitted) {
+		if err := r.enrichNativePending(ctx, job, &w, engine); err != nil {
+			return fail("NativeWorkloadInvalid", err)
+		}
+	}
 	if err := engine.ValidateQueue(w.Queue); err != nil {
 		return fail("NativeQueueUnknown", err)
 	}
@@ -277,6 +296,7 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 	if err := r.List(ctx, &jobs); err != nil {
 		return fail("NativeListFailed", err)
 	}
+	now := time.Now()
 	draining := false
 	for i := range jobs.Items {
 		j := &jobs.Items[i]
@@ -296,6 +316,12 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 			}
 			if checkpointPreemption && !guardedPreemptionEligible(j) {
 				a.Preemptible = false
+			}
+			if engine.PredictiveBackfill && j.Status.Phase == PhaseRunning {
+				var batch batchv1.Job
+				if err := r.Get(ctx, types.NamespacedName{Namespace: j.Namespace, Name: j.Name}, &batch); err == nil {
+					a.ExpectedRelease = nativeExpectedRelease(j, &batch, now)
+				}
 			}
 			allocs = append(allocs, a)
 		}
@@ -341,6 +367,9 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 			if err != nil || other.GPUPerPod <= 0 {
 				continue
 			}
+			if err := r.enrichNativePending(ctx, j, &other, engine); err != nil {
+				continue // malformed deadline does not poison other workloads
+			}
 			if _, known := engine.Policies[other.Queue]; known {
 				if _, err := engine.Order([]scheduler.NativeWorkload{other}, allocs); err == nil {
 					pending = append(pending, other)
@@ -351,15 +380,32 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 		if err != nil {
 			return fail("NativeOrderInvalid", err)
 		}
-		now := time.Now()
+		now = time.Now()
+		var protectedStart time.Time
+		var protectedID string
 		for _, candidate := range ordered {
 			candidatePlan, candidateErr := engine.PlanAdmission(candidate, allocs, free)
 			if candidateErr != nil || !candidatePlan.Allow || candidatePlan.NeedGPU < int64(candidate.Replicas)*candidate.GPUPerPod || (len(candidatePlan.Victims) > 0 && (draining || (r.CheckpointGuard && !checkpointPreemption))) {
+				if protectedStart.IsZero() {
+					if at, ok := engine.PredictStart(candidate, allocs, total, now); ok {
+						if candidate.ID == w.ID {
+							break
+						}
+						protectedStart, protectedID = at, candidate.ID
+						continue
+					}
+				}
 				if engine.HoldForBackfill(candidate, allocs, free, total, now) {
 					if candidate.ID != w.ID {
 						return queue("BackfillCapacityHeld", "holding GPU capacity for aged workload "+candidate.ID)
 					}
 					break
+				}
+				continue
+			}
+			if !protectedStart.IsZero() && !engine.CanPredictivelyBackfill(candidate, candidatePlan, now, protectedStart) {
+				if candidate.ID == w.ID {
+					return queue("PredictiveBackfillHeld", fmt.Sprintf("holding capacity for %s (estimated start %s); workload cannot fit the backfill window", protectedID, protectedStart.UTC().Format(time.RFC3339)))
 				}
 				continue
 			}

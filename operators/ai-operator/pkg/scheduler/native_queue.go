@@ -35,6 +35,8 @@ type NativeWorkload struct {
 	Queue           string
 	Priority        int32
 	CreatedAt       time.Time
+	Deadline        time.Time // desired start; zero means unspecified
+	RuntimeLimit    time.Duration // bounded batch execution; zero means unknown
 	Replicas        int
 	MinAvailable    int
 	GPUPerPod       int64 // milli-GPU
@@ -44,6 +46,7 @@ type NativeWorkload struct {
 
 type NativeAllocation struct {
 	WorkloadID  string
+	ExpectedRelease time.Time // estimated release, never an actual reservation release
 	Queue       string
 	Priority    int32
 	GPU         int64
@@ -81,6 +84,9 @@ type NativeQueueEngine struct {
 	parents           map[string]bool
 	FairShareCapacity NativeResources
 	BackfillHoldAfter time.Duration
+	DeadlineOrdering bool
+	PredictiveBackfill bool
+	BackfillSafetyMargin time.Duration
 }
 
 func NewNativeQueueEngine(policies []NativeQueuePolicy) (*NativeQueueEngine, error) {
@@ -279,6 +285,15 @@ func (e *NativeQueueEngine) Order(pending []NativeWorkload, allocs []NativeAlloc
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].Priority != out[j].Priority {
 			return out[i].Priority > out[j].Priority
+		}
+		if e.DeadlineOrdering && !out[i].Deadline.Equal(out[j].Deadline) {
+			if out[i].Deadline.IsZero() {
+				return false
+			}
+			if out[j].Deadline.IsZero() {
+				return true
+			}
+			return out[i].Deadline.Before(out[j].Deadline)
 		}
 		if cmp := e.compareShare(out[i].Queue, out[j].Queue, used, resources); cmp != 0 {
 			return cmp < 0

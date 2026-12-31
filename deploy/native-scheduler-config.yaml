@@ -5,6 +5,10 @@ metadata:
   namespace: gryvia-system
 data:
   policy.yaml: |
+    # Opt in to deadline ordering and advisory predictive backfill if desired.
+    deadlineOrdering: false
+    predictiveBackfill: false
+    backfillSafetyMargin: 5m
     queues:
       - name: research
         guaranteeGPU: 8000
