@@ -33,7 +33,7 @@ func (r *GryviaAIJobReconciler) placementHeld(job *gryviav1.GryviaAIJob) map[str
 
 // holdPlacement holds the GPUs of the nodes a job was just placed on.
 func (r *GryviaAIJobReconciler) holdPlacement(job *gryviav1.GryviaAIJob, nodes []string) {
-	if !r.PlacementHolds {
+	if !r.PlacementHolds || job.Spec.MigProfile != "" {
 		return
 	}
 	r.holds().Hold(placementKey(job), nodes, int64(scheduler.GPUsPerPlacedNode(job)), placementHoldTTL, time.Now())

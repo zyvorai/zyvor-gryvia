@@ -244,6 +244,10 @@ func (r *GryviaAIJobReconciler) reconcileAIJob(ctx context.Context, job *gryviav
 		return res, err
 	}
 
+	if _, err := scheduler.RequiredTopologyKey(job); err != nil && (job.Status.Phase == PhasePending || job.Status.Phase == PhaseQueued || (job.Status.Phase == PhaseScheduling && !conditionTrue(job, ConditionScheduled))) {
+		return ctrl.Result{}, r.failJob(ctx, job, "InvalidRequiredTopology", err.Error())
+	}
+
 	if done, res, err := r.nativeQueueGate(ctx, job); done || err != nil { // opt-in native DRF/gang/preemption gate
 		return res, err
 	}
@@ -282,6 +286,13 @@ func (r *GryviaAIJobReconciler) reconcileAIJob(ctx context.Context, job *gryviav
 
 	// Phase 1: Scheduling - find suitable GPU nodes (advisory; kept in status.nodesAllocated).
 	if job.Status.Phase == PhasePending || (job.Status.Phase == PhaseScheduling && !conditionTrue(job, ConditionScheduled)) {
+		requiredTopology, err := scheduler.RequiredTopologyKey(job)
+		if err != nil {
+			return ctrl.Result{}, r.failJob(ctx, job, "InvalidRequiredTopology", err.Error())
+		}
+		if requiredTopology != "" && (queueManaged || r.VolcanoScheduler) {
+			return ctrl.Result{}, r.failJob(ctx, job, "UnsupportedRequiredTopology", "required topology must use built-in placement, not Kueue, KAI or Volcano")
+		}
 		log.Info("Scheduling AI job")
 		job.Status.Phase = PhaseScheduling
 		dsBind, dsLocal, dsNamespace := r.datasetLocality(ctx, job)
@@ -363,12 +374,27 @@ func (r *GryviaAIJobReconciler) reconcileAIJob(ctx context.Context, job *gryviav
 				return ctrl.Result{RequeueAfter: 30 * time.Second}, err
 			}
 
+			strictGroup := ""
+			if requiredTopology != "" {
+				strictGroup, err = scheduler.SharedTopologyAt(ctx, r.Client, nodes, requiredTopology)
+				if err != nil {
+					job.Status.Phase = PhasePending
+					r.updateCondition(job, ConditionScheduled, metav1.ConditionFalse, "TopologyChanged", err.Error())
+					if updateErr := r.Status().Update(ctx, job); updateErr != nil {
+						return ctrl.Result{}, updateErr
+					}
+					return ctrl.Result{RequeueAfter: 30 * time.Second}, nil
+				}
+			}
 			job.Status.NodesAllocated = nodes
 			job.Status.GpusAllocated = int32(len(nodes)) * gpusPerPod
 			r.bindDataset(ctx, job, dsBind, dsLocal, dsNamespace, nodes)
 			job.Status.PlacementTopology = ""
 			msg := "Job scheduled successfully"
-			if r.TopologyPlacement && job.Annotations[scheduler.AnnotationTopologyPlacement] != "false" {
+			if strictGroup != "" {
+				job.Status.PlacementTopology = strictGroup
+				msg += " within required " + strictGroup
+			} else if r.TopologyPlacement && job.Annotations[scheduler.AnnotationTopologyPlacement] != "false" {
 				if job.Status.PlacementTopology = scheduler.SharedTopology(ctx, r.Client, nodes); job.Status.PlacementTopology != "" {
 					msg += " within " + job.Status.PlacementTopology
 				}
@@ -783,7 +809,16 @@ func (r *GryviaAIJobReconciler) buildPodTemplate(job *gryviav1.GryviaAIJob, labe
 // affinity toward the nodes the operator selected. Required terms and the user's
 // own preferences are never touched; the spec object is never mutated.
 func (r *GryviaAIJobReconciler) buildAffinity(job *gryviav1.GryviaAIJob) *corev1.Affinity {
-	return withTopologyPreference(r.buildPlacementAffinity(job), job.Status.PlacementTopology)
+	aff := r.buildPlacementAffinity(job)
+	if job.Annotations[scheduler.AnnotationRequiredTopology] != "" {
+		expected, err := scheduler.RequiredTopologyKey(job)
+		key, value, ok := strings.Cut(job.Status.PlacementTopology, "=")
+		if err != nil || !ok || key != expected {
+			return scheduler.RequireTopology(aff, "", "")
+		}
+		return scheduler.RequireTopology(aff, key, value)
+	}
+	return withTopologyPreference(aff, job.Status.PlacementTopology)
 }
 
 // withTopologyPreference adds soft node affinity toward the job's topology group ("key=value"); a copy is returned.
