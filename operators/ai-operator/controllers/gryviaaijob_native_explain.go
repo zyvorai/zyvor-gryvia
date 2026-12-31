@@ -26,12 +26,11 @@ func nativeQueueExplanation(category, message, queue string, engine *scheduler.N
 	if !ok {
 		return out
 	}
-	var used int64
-	for _, a := range allocs {
-		if a.Queue == queue && a.GPU > 0 {
-			used += a.GPU
-		}
+	snapshot, ok := engine.Snapshot(allocs)[queue]
+	if !ok {
+		return out
 	}
+	used := snapshot.UsedGPU
 	whole := func(milli int64) int64 { return (milli + scheduler.MilliGPU - 1) / scheduler.MilliGPU }
 	out.ClusterQueue = queue
 	out.Nominal = whole(policy.GuaranteeGPU)

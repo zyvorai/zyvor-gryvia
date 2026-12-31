@@ -206,3 +206,19 @@ func TestNativeExplanationWithoutPolicyHasNoFigures(t *testing.T) {
 		t.Fatalf("explanation = %+v", got)
 	}
 }
+
+func TestNativeGateDepartmentQuota(t *testing.T) {
+	running := gateJob("running", 1)
+	running.Status.Phase = PhaseRunning
+	running.Annotations = map[string]string{AnnotationNativeQueue: "vision"}
+	waiting := gateJob("waiting", 10)
+	waiting.Annotations = map[string]string{AnnotationNativeQueue: "language"}
+	policy := gatePolicy("queues:\n- name: research\n  maxGPU: 1000\n  borrow: true\n- name: vision\n  parent: research\n  borrow: true\n- name: language\n  parent: research\n  borrow: true\n")
+	r, c := newAIJobReconciler(running, waiting, gateNode(), policy)
+	r.NativeQueueScheduler = true
+	done, current := callGate(t, r, c, waiting.Name)
+	if !done || current.Status.Phase != PhaseQueued || current.Status.QueueExplanation == nil ||
+		current.Status.QueueExplanation.Category != categoryQuotaExhausted {
+		t.Fatalf("department quota not enforced: %+v", current.Status)
+	}
+}
