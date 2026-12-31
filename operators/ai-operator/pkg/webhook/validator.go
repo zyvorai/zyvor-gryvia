@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -92,6 +93,10 @@ func (v *GryviaAIJobValidator) Handle(ctx context.Context, req admission.Request
 			if old.Annotations[annotation] != job.Annotations[annotation] {
 				return admission.Denied("accelerator allocation backend is immutable; submit a new job")
 			}
+		}
+		if scheduler.UsesDRA(job) && (scheduler.GPUsPerPlacedNode(old) != scheduler.GPUsPerPlacedNode(job) ||
+			!reflect.DeepEqual(old.Spec.Distributed, job.Spec.Distributed)) {
+			return admission.Denied("DRA GPU shape is immutable; submit a new job")
 		}
 	}
 

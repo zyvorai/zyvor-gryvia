@@ -39,7 +39,7 @@ func (r *GryviaAIJobReconciler) enrichNativePending(ctx context.Context, job *gr
 			w.Deadline = deadline
 		}
 	}
-	if !e.PredictiveBackfill || job.Spec.Suspend || job.Labels[LabelKueueQueue] != "" {
+	if !e.PredictiveBackfill || scheduler.UsesDRA(job) || job.Spec.Suspend || job.Labels[LabelKueueQueue] != "" {
 		return nil
 	}
 	seconds, err := job.Spec.TimeoutSeconds()

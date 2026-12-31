@@ -94,13 +94,87 @@ Gryvia does not impersonate the driver, create DeviceClasses or reserve
 ResourceSlices. The Helm role grants read-only template access; non-Helm
 installations need `get` on `resourceclaimtemplates.resource.k8s.io`.
 
-DRA is deliberately restricted to built-in kube-scheduler batch Jobs. Native
-queue admission, external queue integrations, enforced preflight, elastic
-resizing, pinned placement and required topology are not yet supported with
-DRA. These combinations fail closed rather than bypassing queue quotas.
-No fractional DRA capacity or driver-specific selectors are inferred; the
-administrator's DeviceClass determines what counts as a device. Native DRA
-inventory/claims accounting is a separate future enhancement.
+DRA uses Kubernetes batch Jobs. With native queues disabled, kube-scheduler
+selects devices using the full DeviceClass/claim selectors. With native
+queues enabled, the optional restricted inventory gate below is required.
+External queue integrations, enforced preflight, elastic resizing, pinned
+placement and required topology still fail closed.
 
-The implementation is not yet validated on NVIDIA, AMD, Intel or a live
-DRA-enabled cluster.
+## Native DRA inventory admission (opt-in)
+
+Configure the native queue ConfigMap's `policy.yaml` with dedicated DRA GPU
+driver names. The default empty list disables native DRA.
+
+```yaml
+draDrivers:
+  - gpu.example.com
+queues:
+  - name: research
+    maxGPU: 16000
+    borrow: true
+```
+
+For each enabled driver, provision a class using **only** the exact driver
+selector, such as:
+
+```yaml
+apiVersion: resource.k8s.io/v1
+kind: DeviceClass
+metadata:
+  name: your-gpu-class.example.com
+spec:
+  selectors:
+    - cel:
+        expression: 'device.driver == "gpu.example.com"'
+```
+
+This is a restricted native planner for exclusive, node-local whole devices.
+The administrator must ensure each enabled driver publishes only eligible GPU
+devices, never aliases the same hardware across pools/drivers, and does not
+advertise those same devices through an extended-resource device plugin.
+The class/claim must be trusted and must not change while jobs are admitted.
+Gryvia does not evaluate arbitrary CEL, device request constraints, admin
+access, capacity sharing, alternative requests, or device tolerations.
+
+The scheduler considers only complete highest-generation ResourceSlice pools,
+rejects duplicate devices and unsupported network/shared-counter pools, and
+excludes shared, directly tainted, or binding-condition devices. All allocated
+ResourceClaims (including claims outside Gryvia and claims being deleted) are
+deducted. Active Gryvia jobs retain their declared reservations; confirmed
+allocations belonging to their controlled Jobs and Pods are credited against
+those reservations, at most once per device. Unknown ownership is never
+credited. Fragmented free devices on separate nodes cannot satisfy a single
+multi-device pod. Node readiness, cordons, node selectors and node taints
+are checked. The queue applies the same ancestor caps, guarantees, weights
+and priority policy as extended-resource devices.
+
+Native DRA writes a `NativeDRAPool` reservation condition and revalidates the
+template/class before creating a Job. It does not create ResourceClaims itself
+or perform actual device allocation. Pending workloads requeue with
+`NativeDRAUnsupported`, `NativeDRAInventoryUnavailable`, or
+`NativeDRAWaitingForDevices` as applicable. Native preemption and predicted
+DRA release times are disabled. Required node affinity, named reservations and
+suspended workloads are not supported in native DRA. DRA GPU shape and
+backend selection are immutable through the validating webhook.
+
+Both delegated and native DRA Jobs report the last observed allocated device
+count and bound nodes in existing status fields, with the `DRAAllocated`
+condition describing partial/full allocation or observation failure.
+Counts come from owned claims on nonterminal pods, not requested counts or
+GPU utilization. The previous observation is retained if reading claims fails.
+
+The Helm role grants read-only access to ResourceSlices, ResourceClaims,
+DeviceClasses and ResourceClaimTemplates. Non-Helm installs need equivalent
+access. This is an advisory, periodically refreshed view, not an atomic
+cross-resource inventory snapshot or a Kubernetes allocation transaction.
+DeviceTaintRules, driver health beyond direct slice taints/binding conditions,
+arbitrary affinities and all kube-scheduler predicates are not modeled; final
+allocation remains with Kubernetes. A pool update or external claim can
+invalidate a native estimate, leaving pods waiting. The native gate is
+opt-in and not a substitute for the DRA scheduler.
+
+See the Kubernetes [ResourceSlice API](https://kubernetes.io/docs/reference/kubernetes-api/resource/resource-slice-v1/)
+and [ResourceClaim API](https://kubernetes.io/docs/reference/kubernetes-api/resource/resource-claim-v1/)
+for the underlying device and claim lifecycle.
+
+No live GPU or DRA-enabled cluster validation has been performed.
