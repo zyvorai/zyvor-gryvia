@@ -19,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/validation"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
@@ -184,6 +185,7 @@ const (
 )
 
 type nativePolicyFile struct {
+	DRADrivers []string `json:"draDrivers"`
 	DeadlineOrdering      bool   `json:"deadlineOrdering"`
 	PredictiveBackfill    bool   `json:"predictiveBackfill"`
 	BackfillSafetyMargin  string `json:"backfillSafetyMargin"`
@@ -233,6 +235,13 @@ func (r *GryviaAIJobReconciler) nativeEngine(ctx context.Context) (*scheduler.Na
 	if err := engine.ConfigureFairShare(f.DominantCapacity, hold); err != nil {
 		return nil, false, err
 	}
+	engine.DRADrivers = map[string]bool{}
+	for _, driver := range f.DRADrivers {
+		if len(validation.IsDNS1123Subdomain(driver)) != 0 || engine.DRADrivers[driver] {
+			return nil, false, fmt.Errorf("invalid or duplicate native DRA driver %q", driver)
+		}
+		engine.DRADrivers[driver] = true
+	}
 	engine.DeadlineOrdering = f.DeadlineOrdering
 	engine.PredictiveBackfill = f.PredictiveBackfill
 	engine.BackfillSafetyMargin = 5 * time.Minute
@@ -270,6 +279,7 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 		job.Status.Message = message
 		job.Status.QueueExplanation = nativeQueueExplanation(reason, message, queueName, engine, allocs)
 		meta.RemoveStatusCondition(&job.Status.Conditions, ConditionNativeAdmitted)
+		meta.RemoveStatusCondition(&job.Status.Conditions, ConditionNativeDRAPool)
 		meta.RemoveStatusCondition(&job.Status.Conditions, ConditionAdmissionUnchecked)
 		meta.SetStatusCondition(&job.Status.Conditions, metav1.Condition{Type: ConditionNativeQueued,
 			Status: metav1.ConditionTrue, Reason: reason, Message: message, LastTransitionTime: metav1.Now()})
@@ -292,6 +302,16 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 		return fail("NativeWorkloadInvalid", err)
 	}
 	queueName = w.Queue
+	if scheduler.UsesDRA(job) {
+		pool, err := r.nativeDRAPool(ctx, job, engine)
+		if err != nil {
+			return fail("NativeDRAUnsupported", err)
+		}
+		w.DeviceResource = pool
+		if c := meta.FindStatusCondition(job.Status.Conditions, ConditionNativeDRAPool); c != nil && c.Message != pool {
+			return queue("NativeDRAPoolChanged", "DRA class changed; replan reservation")
+		}
+	}
 	if !meta.IsStatusConditionTrue(job.Status.Conditions, ConditionNativeAdmitted) {
 		if err := r.enrichNativePending(ctx, job, &w, engine); err != nil {
 			return fail("NativeWorkloadInvalid", err)
@@ -306,6 +326,7 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 	}
 	now := time.Now()
 	draining := false
+	var draErr error
 	for i := range jobs.Items {
 		j := &jobs.Items[i]
 		if j.Namespace == job.Namespace && j.Name == job.Name {
@@ -319,13 +340,21 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 			return fail("NativeAccountingInvalid", err)
 		}
 		if active {
+			if scheduler.UsesDRA(j) && len(engine.DRADrivers) > 0 {
+				pool, err := r.activeDRAPool(ctx, j, engine)
+				if err != nil {
+					draErr = fmt.Errorf("cannot resolve active DRA workload %s/%s: %w", j.Namespace, j.Name, err)
+				} else {
+					a.DeviceResource = pool
+				}
+			}
 			if j.Status.Phase == PhasePreempted {
 				draining = true
 			}
 			if checkpointPreemption && !guardedPreemptionEligible(j) {
 				a.Preemptible = false
 			}
-			if engine.PredictiveBackfill && j.Status.Phase == PhaseRunning {
+			if engine.PredictiveBackfill && !scheduler.UsesDRA(j) && j.Status.Phase == PhaseRunning {
 				var batch batchv1.Job
 				if err := r.Get(ctx, types.NamespacedName{Namespace: j.Namespace, Name: j.Name}, &batch); err == nil {
 					a.ExpectedRelease = nativeExpectedRelease(j, &batch, now)
@@ -351,6 +380,48 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 			totals[string(device)] += count * scheduler.MilliGPU
 		}
 	}
+	var inventory scheduler.DRAInventory
+	if len(engine.DRADrivers) > 0 && draErr == nil {
+		inventory, draErr = r.loadDRAInventory(ctx)
+		if draErr == nil {
+			credits := r.draCredits(ctx, inventory, nodes.Items, jobs.Items, allocs)
+			for driver := range engine.DRADrivers {
+				key := draPoolPrefix + driver
+				byNode := inventory.FreeByNode(driver)
+				var count int64
+				for _, node := range nodes.Items {
+					if node.Spec.Unschedulable {
+						continue
+					}
+					for _, cond := range node.Status.Conditions {
+						if cond.Type == corev1.NodeReady && cond.Status == corev1.ConditionTrue {
+							count += byNode[node.Name]
+							break
+						}
+					}
+				}
+				if count > (math.MaxInt64-credits[key])/scheduler.MilliGPU {
+					draErr = fmt.Errorf("DRA capacity overflows")
+					break
+				}
+				totals[key] = count*scheduler.MilliGPU + credits[key]
+			}
+		}
+	}
+	if scheduler.UsesDRA(job) && draErr != nil {
+		return fail("NativeDRAInventoryUnavailable", draErr)
+	}
+	draCaps := map[string]int64{}
+	setDRACap := func(w scheduler.NativeWorkload, j *gryviav1.GryviaAIJob) {
+		driver, ok := strings.CutPrefix(w.DeviceResource, draPoolPrefix)
+		if !ok || draErr != nil {
+			return
+		}
+		count := scheduler.DRAFitDevices(inventory.FreeByNode(driver), nodes.Items,
+			r.buildNodeSelector(j), j.Spec.Tolerations, w.GPUPerPod/scheduler.MilliGPU)
+		draCaps[w.ID] = count * scheduler.MilliGPU
+	}
+	setDRACap(w, job)
 	usedByDevice := map[string]int64{}
 	for _, a := range allocs {
 		key := scheduler.NativeDeviceKey(a.DeviceResource)
@@ -364,6 +435,14 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 		free := totals[key] - usedByDevice[key]
 		if free < 0 {
 			return 0
+		}
+		if strings.HasPrefix(key, draPoolPrefix) {
+			if draErr != nil {
+				return 0
+			}
+			if cap := draCaps[w.ID]; free > cap {
+				return cap
+			}
 		}
 		return free
 	}
@@ -387,12 +466,20 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 			if meta.IsStatusConditionTrue(j.Status.Conditions, ConditionNativeAdmitted) {
 				continue
 			}
-			if scheduler.UsesDRA(j) {
-				continue // claims require kube-scheduler, not native pool admission
-			}
 			other, err := NativeWorkloadFromAIJob(j)
 			if err != nil || other.GPUPerPod <= 0 {
 				continue
+			}
+			if scheduler.UsesDRA(j) {
+				if draErr != nil || r.validateAcceleratorBackend(j) != nil {
+					continue
+				}
+				pool, err := r.nativeDRAPool(ctx, j, engine)
+				if err != nil {
+					continue
+				}
+				other.DeviceResource = pool
+				setDRACap(other, j)
 			}
 			if err := r.enrichNativePending(ctx, j, &other, engine); err != nil {
 				continue // malformed deadline does not poison other workloads
@@ -415,7 +502,7 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 			candidateTotal := totals[scheduler.NativeDeviceKey(candidate.DeviceResource)]
 			candidatePlan, candidateErr := engine.PlanAdmission(candidate, allocs, candidateFree)
 			if candidateErr != nil || !candidatePlan.Allow || candidatePlan.NeedGPU < int64(candidate.Replicas)*candidate.GPUPerPod || (len(candidatePlan.Victims) > 0 && (draining || (r.CheckpointGuard && !checkpointPreemption))) {
-				if protectedStart.IsZero() {
+				if protectedStart.IsZero() && !strings.HasPrefix(candidate.DeviceResource, draPoolPrefix) {
 					if at, ok := engine.PredictStart(candidate, allocs, candidateTotal, now); ok {
 						if candidate.ID == w.ID {
 							break
@@ -424,7 +511,7 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 						continue
 					}
 				}
-				if engine.HoldForBackfill(candidate, allocs, candidateFree, candidateTotal, now) {
+				if !strings.HasPrefix(candidate.DeviceResource, draPoolPrefix) && engine.HoldForBackfill(candidate, allocs, candidateFree, candidateTotal, now) {
 					if candidate.ID != w.ID {
 						return queue("BackfillCapacityHeld", "holding GPU capacity for aged workload "+candidate.ID)
 					}
@@ -476,13 +563,18 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 		if len(plan.Victims) > 0 {
 			return queue("PreemptionDraining", "waiting for selected preemption victims to release GPU capacity")
 		}
-		if job.Status.Phase == PhaseQueued || !meta.IsStatusConditionTrue(job.Status.Conditions, ConditionNativeAdmitted) {
+		if job.Status.Phase == PhaseQueued || !meta.IsStatusConditionTrue(job.Status.Conditions, ConditionNativeAdmitted) ||
+			(scheduler.UsesDRA(job) && !meta.IsStatusConditionTrue(job.Status.Conditions, ConditionNativeDRAPool)) {
 			released := job.Status.Phase == PhaseQueued
 			base := job.DeepCopy()
 			job.Status.Phase = PhasePending
 			job.Status.Message = ""
 			job.Status.QueueExplanation = nil
 			meta.RemoveStatusCondition(&job.Status.Conditions, ConditionNativeQueued)
+			if scheduler.UsesDRA(job) {
+				meta.SetStatusCondition(&job.Status.Conditions, metav1.Condition{Type: ConditionNativeDRAPool,
+					Status: metav1.ConditionTrue, Reason: "Reserved", Message: w.DeviceResource, LastTransitionTime: metav1.Now()})
+			}
 			meta.SetStatusCondition(&job.Status.Conditions, metav1.Condition{Type: ConditionNativeAdmitted,
 				Status: metav1.ConditionTrue, Reason: "Admitted", Message: plan.Reason, LastTransitionTime: metav1.Now()})
 			if perr := r.Status().Patch(ctx, job, client.MergeFrom(base)); perr != nil {
@@ -494,6 +586,9 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 		}
 		return false, ctrl.Result{}, nil
 	case errors.Is(err, scheduler.ErrQuotaExceeded), errors.Is(err, scheduler.ErrGangUnsatisfied), errors.Is(err, scheduler.ErrNoPreemptionPlan):
+		if scheduler.UsesDRA(job) && !errors.Is(err, scheduler.ErrQuotaExceeded) && free < int64(w.Replicas)*w.GPUPerPod {
+			return queue("NativeDRAWaitingForDevices", fmt.Sprintf("DRA pool %s: %d of %d requested devices fit available node-local capacity (%d unsupported or incomplete pools skipped)", w.DeviceResource, free/scheduler.MilliGPU, int64(w.Replicas)*w.GPUPerPod/scheduler.MilliGPU, inventory.SkippedPools))
+		}
 		msg := fmt.Sprintf("queued by native scheduler: %s (%v)", plan.Reason, err)
 		category := categoryInsufficientCapacity
 		if errors.Is(err, scheduler.ErrQuotaExceeded) || plan.Reason == "borrowing disabled and guarantee exhausted" {
@@ -506,6 +601,7 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 			job.Status.Message = msg
 			job.Status.QueueExplanation = explanation
 			meta.RemoveStatusCondition(&job.Status.Conditions, ConditionNativeAdmitted)
+			meta.RemoveStatusCondition(&job.Status.Conditions, ConditionNativeDRAPool)
 			meta.SetStatusCondition(&job.Status.Conditions, metav1.Condition{Type: ConditionNativeQueued,
 				Status: metav1.ConditionTrue, Reason: "WaitingForCapacity", Message: msg, LastTransitionTime: metav1.Now()})
 			if perr := r.Status().Patch(ctx, job, client.MergeFrom(base)); perr != nil {

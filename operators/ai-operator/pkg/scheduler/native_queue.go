@@ -82,6 +82,7 @@ type AdmissionPlan struct {
 }
 
 type NativeQueueEngine struct {
+	DRADrivers map[string]bool // opt-in exclusive node-local DRA capacity pools
 	Policies          map[string]NativeQueuePolicy
 	paths             map[string][]string // root to leaf
 	parents           map[string]bool

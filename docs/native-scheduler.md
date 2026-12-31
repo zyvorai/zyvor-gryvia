@@ -318,6 +318,8 @@ Set `gryvia.io/accelerator-resource` to `nvidia.com/gpu`, `amd.com/gpu`,
 Native capacity, preemption and placement holds are scoped to the selected
 resource; quotas remain shared across device pools. Explicit MIG profiles use
 their advertised slice resource. DRA claim-template allocation is available
-for built-in Kubernetes batch scheduling, not the native queue engine.
+for built-in Kubernetes batch scheduling. Native DRA inventory admission is
+opt-in using the `draDrivers` allowlist and supports exclusive node-local
+whole-device driver-only classes; Kubernetes still performs allocation.
 See [accelerator allocation](https://github.com/zyvorai/zyvor-gryvia/blob/main/docs/accelerator-allocation.md)
 for setup, compatibility restrictions and examples.

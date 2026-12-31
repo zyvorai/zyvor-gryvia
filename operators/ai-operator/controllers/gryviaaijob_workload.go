@@ -219,6 +219,7 @@ func (r *GryviaAIJobReconciler) reconcileBatchJob(ctx context.Context, job *gryv
 		}
 	}
 	r.applyJobStatus(job, bj)
+	r.syncDRAAllocationStatus(ctx, job, bj)
 	r.applyKueueStatus(ctx, job, bj)
 	if job.Status.Checkpoint != nil {
 		r.syncCheckpointStatus(ctx, job)

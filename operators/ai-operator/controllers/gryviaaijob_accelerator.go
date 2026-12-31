@@ -9,6 +9,8 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 
@@ -20,11 +22,15 @@ const acceleratorClaim = "gryvia-gpu"
 
 func (r *GryviaAIJobReconciler) validateAcceleratorBackend(job *gryviav1.GryviaAIJob) error {
 	if scheduler.UsesDRA(job) {
+		if r.NativeQueueScheduler && (job.Spec.Suspend || job.Annotations["gryvia.io/reservation"] != "" || job.Labels["gryvia.io/reservation"] != "" ||
+			(job.Spec.Affinity != nil && job.Spec.Affinity.NodeAffinity != nil && job.Spec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution != nil)) {
+			return fmt.Errorf("native DRA does not support suspend, named reservations or required node affinity")
+		}
 		_, _, elastic := job.Spec.Distributed.ElasticBounds()
-		if r.NativeQueueScheduler || r.KueueIntegration || r.KueueStrictAdmission || r.KAIScheduler || r.VolcanoScheduler ||
+		if r.KueueIntegration || r.KueueStrictAdmission || r.KAIScheduler || r.VolcanoScheduler ||
 			r.PreflightEnforce || elastic || job.Labels[LabelKueueQueue] != "" ||
 			job.Annotations[scheduler.AnnotationPinPlacement] == "true" || job.Annotations[scheduler.AnnotationRequiredTopology] != "" {
-			return fmt.Errorf("DRA requires built-in Kubernetes placement without native queue, external queue, enforced preflight, elastic or pinned/required-topology placement")
+			return fmt.Errorf("DRA requires built-in Kubernetes placement without external queue, enforced preflight, elastic or pinned/required-topology placement")
 		}
 	}
 	if job.Annotations[scheduler.AnnotationAcceleratorResource] != "" && (r.KAIScheduler || r.VolcanoScheduler) {
@@ -46,7 +52,24 @@ func (r *GryviaAIJobReconciler) checkAcceleratorClaimTemplate(ctx context.Contex
 	if err := r.Get(ctx, types.NamespacedName{Namespace: job.Namespace, Name: job.Annotations[scheduler.AnnotationDRAClaimTemplate]}, &template); err != nil {
 		return fmt.Errorf("read DRA claim template: %w", err)
 	}
-	return validateAcceleratorClaimTemplate(&template, int64(r.getGPUsPerPod(job)))
+	if err := validateAcceleratorClaimTemplate(&template, int64(r.getGPUsPerPod(job))); err != nil {
+		return err
+	}
+	if r.NativeQueueScheduler {
+		e, _, err := r.nativeEngine(ctx)
+		if err != nil {
+			return err
+		}
+		pool, err := r.nativeDRAPool(ctx, job, e)
+		if err != nil {
+			return err
+		}
+		condition := meta.FindStatusCondition(job.Status.Conditions, ConditionNativeDRAPool)
+		if !meta.IsStatusConditionTrue(job.Status.Conditions, ConditionNativeAdmitted) || condition == nil || condition.Status != metav1.ConditionTrue || condition.Message != pool {
+			return fmt.Errorf("DRA workload has no matching native queue reservation")
+		}
+	}
+	return nil
 }
 
 func validateAcceleratorClaimTemplate(template *unstructured.Unstructured, count int64) error {

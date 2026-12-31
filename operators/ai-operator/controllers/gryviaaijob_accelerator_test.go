@@ -71,8 +71,8 @@ func TestAcceleratorPodResourcesAndDRAClaim(t *testing.T) {
 		t.Fatal("DRA pod also requested a device-plugin GPU")
 	}
 	r.NativeQueueScheduler = true
-	if r.validateAcceleratorBackend(job) == nil {
-		t.Fatal("DRA must not escape native queue admission")
+	if r.validateAcceleratorBackend(job) != nil {
+		t.Fatal("native DRA compatibility is checked by queue policy")
 	}
 }
 

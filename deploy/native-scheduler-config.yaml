@@ -9,6 +9,8 @@ data:
     deadlineOrdering: false
     predictiveBackfill: false
     backfillSafetyMargin: 5m
+    # Enable only dedicated node-local exclusive DRA GPU drivers.
+    draDrivers: []
     queues:
       - name: research
         guaranteeGPU: 8000
