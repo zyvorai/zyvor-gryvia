@@ -1,0 +1,13 @@
+jobs:
+  - id: small-1
+    arrival_time: 0
+    runtime: 100
+    gpu_count: 1
+  - id: small-2
+    arrival_time: 0
+    runtime: 100
+    gpu_count: 1
+  - id: wide
+    arrival_time: 1
+    runtime: 10
+    gpu_count: 4

@@ -57,6 +57,9 @@ func FindOptimalNodesFabricHeld(ctx context.Context, k8sClient client.Client, jo
 }
 
 func findOptimalNodes(ctx context.Context, k8sClient client.Client, job *gryviav1.GryviaAIJob, fab *FabricOptions, held map[string]int64) (Placement, error) {
+	if err := ValidateFragmentation(job); err != nil {
+		return Placement{}, err
+	}
 	requiredTopology, err := RequiredTopologyKey(job)
 	if err != nil {
 		return Placement{}, err
@@ -105,8 +108,15 @@ func findOptimalNodes(ctx context.Context, k8sClient client.Client, job *gryviav
 	} else {
 		scoredNodes, explanation = rankFabric(ctx, k8sClient, scoredNodes, *fab)
 	}
-	if job.Annotations[AnnotationPlacementStrategy] == StrategyCompact {
+	switch job.Annotations[AnnotationPlacementStrategy] {
+	case StrategyCompact:
 		scoredNodes = compactRank(scoredNodes, eligibleNodes, job, gpuUsagePerNode)
+	case StrategyFragmentation:
+		profile, err := ParseFragmentationProfile(job.Annotations[AnnotationFragmentationProfile])
+		if err != nil {
+			return Placement{}, err
+		}
+		scoredNodes = fragmentationRank(scoredNodes, eligibleNodes, job, gpuUsagePerNode, profile, time.Now())
 	}
 	scoredNodes = preferLocal(scoredNodes, eligibleNodes, preferredPools(ctx))
 
@@ -130,14 +140,15 @@ func findOptimalNodes(ctx context.Context, k8sClient client.Client, job *gryviav
 		return Placement{}, fmt.Errorf("not enough nodes: need %d, found %d", requiredNodes, len(scoredNodes))
 	}
 
+	fragmentation := job.Annotations[AnnotationPlacementStrategy] == StrategyFragmentation
 	if requiredTopology != "" {
-		picked, _, _, ok := groupPlacementAtLevels(scoredNodes, eligibleNodes, requiredNodes, []string{requiredTopology})
+		picked, _, _, ok := groupPlacementAtLevelsRanked(scoredNodes, eligibleNodes, requiredNodes, []string{requiredTopology}, fragmentation)
 		if !ok {
 			return Placement{}, fmt.Errorf("required topology %s has no domain with %d eligible nodes", requiredTopology, requiredNodes)
 		}
 		scoredNodes = picked
 	} else if _, _, elastic := job.Spec.Distributed.ElasticBounds(); topologyPlacement(ctx) && !elastic && job.Annotations[AnnotationTopologyPlacement] != "false" {
-		if picked, _, _, ok := groupPlacement(scoredNodes, eligibleNodes, requiredNodes); ok {
+		if picked, _, _, ok := groupPlacementAtLevelsRanked(scoredNodes, eligibleNodes, requiredNodes, TopologyLevels, fragmentation); ok {
 			scoredNodes = picked
 		}
 	}
@@ -395,7 +406,7 @@ func scoreNodes(nodes []corev1.Node, job *gryviav1.GryviaAIJob, gpuUsage map[str
 			}
 		}
 
-		if job.Annotations[AnnotationLiveTelemetry] == "true" {
+		if job.Annotations[AnnotationLiveTelemetry] == "true" && job.Annotations[AnnotationPlacementStrategy] != StrategyFragmentation {
 			score += FreshLiveTelemetryScore(node.Labels, node.Annotations, time.Now(), GPUsPerPlacedNode(job) > 1, job.Spec.Network == "rdma")
 		}
 

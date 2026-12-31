@@ -48,8 +48,21 @@ func groupPlacement(scored []NodeScore, nodes []corev1.Node, n int) (picked []No
 }
 
 func groupPlacementAtLevels(scored []NodeScore, nodes []corev1.Node, n int, levels []string) (picked []NodeScore, key, value string, ok bool) {
+	return groupPlacementAtLevelsRanked(scored, nodes, n, levels, false)
+}
+
+// Fragmentation uses the final ranking as the group tie-break rather than
+// reverting to the original spread score. Domain size and level precedence
+// are unchanged.
+func groupPlacementAtLevelsRanked(scored []NodeScore, nodes []corev1.Node, n int, levels []string, preferRank bool) (picked []NodeScore, key, value string, ok bool) {
 	if n < 2 {
 		return nil, "", "", false
+	}
+	rank := map[string]int{}
+	if preferRank {
+		for i, s := range scored {
+			rank[s.NodeName] = len(scored)-i
+		}
 	}
 	labels := map[string]map[string]string{}
 	for _, node := range nodes {
@@ -69,7 +82,11 @@ func groupPlacementAtLevels(scored []NodeScore, nodes []corev1.Node, n int, leve
 			}
 			sum := 0
 			for _, s := range g[:n] {
-				sum += s.Score
+				if preferRank {
+					sum += rank[s.NodeName]
+				} else {
+					sum += s.Score
+				}
 			}
 			if best == "" || len(g) < len(groups[best]) ||
 				(len(g) == len(groups[best]) && (sum > bestSum || (sum == bestSum && v < best))) {

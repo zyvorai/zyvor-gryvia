@@ -265,6 +265,9 @@ func (r *GryviaAIJobReconciler) reconcileAIJob(ctx context.Context, job *gryviav
 	}
 
 	if job.Status.Phase == PhasePending || job.Status.Phase == PhaseQueued || (job.Status.Phase == PhaseScheduling && !conditionTrue(job, ConditionScheduled)) {
+		if err := scheduler.ValidateFragmentation(job); err != nil {
+			return ctrl.Result{}, r.failJob(ctx, job, "InvalidFragmentationProfile", err.Error())
+		}
 		if err := scheduler.ValidateAccelerator(job); err != nil {
 			return ctrl.Result{}, r.failJob(ctx, job, "InvalidAccelerator", err.Error())
 		}
@@ -317,6 +320,9 @@ func (r *GryviaAIJobReconciler) reconcileAIJob(ctx context.Context, job *gryviav
 		requiredTopology, err := scheduler.RequiredTopologyKey(job)
 		if err != nil {
 			return ctrl.Result{}, r.failJob(ctx, job, "InvalidRequiredTopology", err.Error())
+		}
+		if job.Annotations[scheduler.AnnotationPlacementStrategy] == scheduler.StrategyFragmentation && (queueManaged || r.VolcanoScheduler) {
+			return ctrl.Result{}, r.failJob(ctx, job, "UnsupportedFragmentationPlacement", "fragmentation strategy requires built-in node placement")
 		}
 		if requiredTopology != "" && (queueManaged || r.VolcanoScheduler) {
 			return ctrl.Result{}, r.failJob(ctx, job, "UnsupportedRequiredTopology", "required topology must use built-in placement, not Kueue, KAI or Volcano")
@@ -895,14 +901,17 @@ func (r *GryviaAIJobReconciler) buildPlacementAffinity(job *gryviav1.GryviaAIJob
 		// the job is rescheduled; that is the price of making placement binding.
 		return scheduler.PinToNodes(job.Spec.Affinity, job.Status.NodesAllocated)
 	}
-	if job.Annotations[scheduler.AnnotationFabricAware] == "false" {
-		return job.Spec.Affinity
-	}
 	selected := job.Status.NodesAllocated
 	if len(selected) == 0 {
 		selected = job.Status.PreferredNodes // Kueue-managed job: advice only
 	}
-	terms := scheduler.PreferredNodeTerms(selected, job.Status.PlacementExplanation)
+	var terms []corev1.PreferredSchedulingTerm
+	if job.Annotations[scheduler.AnnotationFabricAware] != "false" {
+		terms = scheduler.PreferredNodeTerms(selected, job.Status.PlacementExplanation)
+	}
+	if len(terms) == 0 && job.Annotations[scheduler.AnnotationPlacementStrategy] == scheduler.StrategyFragmentation {
+		terms = scheduler.FragmentationPreference(job.Status.NodesAllocated)
+	}
 	if len(terms) == 0 {
 		return job.Spec.Affinity
 	}
