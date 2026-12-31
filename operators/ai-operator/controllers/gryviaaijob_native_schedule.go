@@ -105,6 +105,7 @@ const (
 type nativePolicyFile struct {
 	Queues []struct {
 		Name         string  `json:"name"`
+		Parent       string  `json:"parent"`
 		GuaranteeGPU int64   `json:"guaranteeGPU"`
 		MaxGPU       int64   `json:"maxGPU"`
 		Weight       float64 `json:"weight"`
@@ -128,7 +129,7 @@ func (r *GryviaAIJobReconciler) nativeEngine(ctx context.Context) (*scheduler.Na
 	}
 	var pols []scheduler.NativeQueuePolicy
 	for _, q := range f.Queues {
-		pols = append(pols, scheduler.NativeQueuePolicy{Name: q.Name, GuaranteeGPU: q.GuaranteeGPU,
+		pols = append(pols, scheduler.NativeQueuePolicy{Name: q.Name, Parent: q.Parent, GuaranteeGPU: q.GuaranteeGPU,
 			MaxGPU: q.MaxGPU, Weight: q.Weight, Borrow: q.Borrow, Preemptible: q.Preemptible})
 	}
 	return scheduler.NewNativeQueueEngine(pols)
@@ -176,8 +177,8 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 		return fail("NativeWorkloadInvalid", err)
 	}
 	queueName = w.Queue
-	if _, ok := engine.Policies[w.Queue]; !ok {
-		return fail("NativeQueueUnknown", fmt.Errorf("queue %q is not configured", w.Queue))
+	if err := engine.ValidateQueue(w.Queue); err != nil {
+		return fail("NativeQueueUnknown", err)
 	}
 	var jobs gryviav1.GryviaAIJobList
 	if err := r.List(ctx, &jobs); err != nil {

@@ -21,7 +21,7 @@ cluster is not covered by a CI workflow yet. Kueue stays the supported productio
 
 Waiting jobs are ordered before each admission, independently of reconcile order. The gate skips candidates whose quota/gang plan cannot be admitted, so an oversized head does not block smaller fitting jobs. Already-admitted Pending jobs retain their reservation while placement retries. This ordering checks cluster capacity and queue policy; it does not guarantee that a candidate's exact node requirements fit.
 
-What it does **not** do: backfill by predicted duration, hierarchical queues, multi-resource DRF, or time-sliced fairness. It remains an opt-in Kubernetes admission gate, not a macOS/Metal runtime.
+What it does **not** do: backfill by predicted duration, multi-resource DRF, or time-sliced fairness. It remains an opt-in Kubernetes admission gate, not a macOS/Metal runtime.
 
 GPU jobs fail closed when policy, queue identity, active allocation accounting or capacity reads cannot be validated: they stay native-Queued with a reason and retry every 15 seconds. CPU-only jobs bypass the GPU queue gate. Fixing the policy releases held jobs normally; running jobs are unaffected by this Pending-job gate.
 
@@ -62,6 +62,38 @@ data:
         weight: 2
         borrow: true
 ```
+
+## Department and team hierarchies
+
+Set an optional `parent` on a queue to group teams under an organizational quota.
+Internal queues are accounting groups, not submission targets. All ancestors' GPU
+ceilings and borrowing policies apply to each descendant; usage includes every
+active reservation in their subtrees. Cycles, unknown parents and allocations from
+removed queues fail closed. Keep old queues configured until their jobs finish.
+
+```yaml
+queues:
+  - name: engineering
+    guaranteeGPU: 8000
+    maxGPU: 16000
+    borrow: true
+  - name: vision
+    parent: engineering
+    guaranteeGPU: 4000
+    borrow: true
+  - name: language
+    parent: engineering
+    guaranteeGPU: 4000
+    borrow: true
+```
+
+Priority remains the first ordering criterion. At equal priority, compare weighted
+GPU shares at the first differing ancestor; hierarchical share ties are resolved
+by queue name, then FIFO within a queue. Flat policies retain share/FIFO ordering.
+Preemption in hierarchical policies protects every affected ancestor's guarantee
+(or existing usage if already below guarantee), crediting the incoming minimum
+allocation to shared ancestors. Admission does not preempt to make space under
+an already exhausted quota. This is GPU-only accounting, not multi-resource DRF.
 
 ## Submit jobs
 

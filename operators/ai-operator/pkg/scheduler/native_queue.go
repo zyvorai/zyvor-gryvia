@@ -22,6 +22,7 @@ var (
 
 type NativeQueuePolicy struct {
 	Name         string
+	Parent       string // optional organizational parent
 	GuaranteeGPU int64 // milli-GPU
 	MaxGPU       int64 // milli-GPU; 0 = no explicit ceiling
 	Weight       float64
@@ -73,6 +74,8 @@ type AdmissionPlan struct {
 
 type NativeQueueEngine struct {
 	Policies map[string]NativeQueuePolicy
+	paths    map[string][]string // root to leaf
+	parents  map[string]bool
 }
 
 func NewNativeQueueEngine(policies []NativeQueuePolicy) (*NativeQueueEngine, error) {
@@ -98,6 +101,29 @@ func NewNativeQueueEngine(policies []NativeQueuePolicy) (*NativeQueueEngine, err
 		}
 		e.Policies[p.Name] = p
 	}
+	e.paths = make(map[string][]string, len(e.Policies))
+	e.parents = make(map[string]bool)
+	for name, p := range e.Policies {
+		if p.Parent != "" {
+			if _, ok := e.Policies[p.Parent]; !ok {
+				return nil, fmt.Errorf("%w: unknown parent %q for %q", ErrQueuePolicy, p.Parent, name)
+			}
+			e.parents[p.Parent] = true
+		}
+		seen := map[string]bool{}
+		var path []string
+		for current := name; current != ""; current = e.Policies[current].Parent {
+			if seen[current] {
+				return nil, fmt.Errorf("%w: parent cycle at %q", ErrQueuePolicy, current)
+			}
+			seen[current] = true
+			path = append([]string{current}, path...)
+			if _, ok := e.Policies[current]; !ok {
+				return nil, fmt.Errorf("%w: unknown ancestor %q", ErrQueuePolicy, current)
+			}
+		}
+		e.paths[name] = path
+	}
 	return e, nil
 }
 
@@ -120,14 +146,65 @@ func normalizeNativeWorkload(w NativeWorkload) (NativeWorkload, error) {
 	return w, nil
 }
 
-func usageByQueue(allocs []NativeAllocation) map[string]int64 {
+// usageByQueue includes descendants so sibling queues cannot bypass a departmental cap.
+// Unknown active queues fail closed at admission after a policy change.
+func (e *NativeQueueEngine) usageByQueue(allocs []NativeAllocation) (map[string]int64, error) {
 	out := map[string]int64{}
+	var total int64
 	for _, a := range allocs {
-		if a.GPU > 0 {
-			out[a.Queue] += a.GPU
+		if a.GPU <= 0 {
+			continue
+		}
+		if total > math.MaxInt64-a.GPU {
+			return nil, fmt.Errorf("%w: allocation total overflow", ErrQueuePolicy)
+		}
+		total += a.GPU
+		path, ok := e.paths[a.Queue]
+		if !ok {
+			return nil, fmt.Errorf("%w: active allocation in unknown queue %q", ErrQueuePolicy, a.Queue)
+		}
+		for _, name := range path {
+			if out[name] > math.MaxInt64-a.GPU {
+				return nil, fmt.Errorf("%w: allocation usage overflow", ErrQueuePolicy)
+			}
+			out[name] += a.GPU
 		}
 	}
-	return out
+	return out, nil
+}
+
+// ValidateQueue rejects internal organizational nodes as submission targets.
+func (e *NativeQueueEngine) ValidateQueue(name string) error {
+	if _, ok := e.Policies[name]; !ok || e.parents[name] {
+		return fmt.Errorf("%w: queue %q is not a configured leaf", ErrQueuePolicy, name)
+	}
+	return nil
+}
+
+func (e *NativeQueueEngine) compareShare(a, b string, used map[string]int64) int {
+	pa, pb := e.paths[a], e.paths[b]
+	for i := 0; i < len(pa) && i < len(pb); i++ {
+		if pa[i] == pb[i] {
+			continue
+		}
+		sa := dominantShare(e.Policies[pa[i]], used[pa[i]])
+		sb := dominantShare(e.Policies[pb[i]], used[pb[i]])
+		if sa < sb {
+			return -1
+		}
+		if sa > sb {
+			return 1
+		}
+		// Internal siblings need a stable order to keep the comparator transitive.
+		if len(e.parents) > 0 {
+			if pa[i] < pb[i] {
+				return -1
+			}
+			return 1
+		}
+		return 0
+	}
+	return 0
 }
 
 func dominantShare(policy NativeQueuePolicy, used int64) float64 {
@@ -151,7 +228,10 @@ func dominantShare(policy NativeQueuePolicy, used int64) float64 {
 }
 
 func (e *NativeQueueEngine) Snapshot(allocs []NativeAllocation) map[string]QueueUsage {
-	used := usageByQueue(allocs)
+	used, err := e.usageByQueue(allocs)
+	if err != nil {
+		return nil
+	}
 	out := make(map[string]QueueUsage, len(e.Policies))
 	for name, p := range e.Policies {
 		out[name] = QueueUsage{
@@ -165,15 +245,18 @@ func (e *NativeQueueEngine) Snapshot(allocs []NativeAllocation) map[string]Queue
 // Order implements priority first, weighted dominant-resource fairness second, FIFO third.
 // This is deliberately deterministic so the controller can recompute after restarts.
 func (e *NativeQueueEngine) Order(pending []NativeWorkload, allocs []NativeAllocation) ([]NativeWorkload, error) {
-	used := usageByQueue(allocs)
+	used, err := e.usageByQueue(allocs)
+	if err != nil {
+		return nil, err
+	}
 	out := append([]NativeWorkload(nil), pending...)
 	for i := range out {
 		w, err := normalizeNativeWorkload(out[i])
 		if err != nil {
 			return nil, err
 		}
-		if _, ok := e.Policies[w.Queue]; !ok {
-			return nil, fmt.Errorf("%w: queue %q", ErrQueuePolicy, w.Queue)
+		if err := e.ValidateQueue(w.Queue); err != nil {
+			return nil, err
 		}
 		out[i] = w
 	}
@@ -181,10 +264,8 @@ func (e *NativeQueueEngine) Order(pending []NativeWorkload, allocs []NativeAlloc
 		if out[i].Priority != out[j].Priority {
 			return out[i].Priority > out[j].Priority
 		}
-		pi, pj := e.Policies[out[i].Queue], e.Policies[out[j].Queue]
-		si, sj := dominantShare(pi, used[out[i].Queue]), dominantShare(pj, used[out[j].Queue])
-		if math.Abs(si-sj) > 1e-12 {
-			return si < sj
+		if cmp := e.compareShare(out[i].Queue, out[j].Queue, used); cmp != 0 {
+			return cmp < 0
 		}
 		if out[i].CreatedAt.Equal(out[j].CreatedAt) {
 			return out[i].ID < out[j].ID
@@ -202,40 +283,54 @@ func (e *NativeQueueEngine) PlanAdmission(w NativeWorkload, allocs []NativeAlloc
 	if err != nil {
 		return AdmissionPlan{}, err
 	}
-	p, ok := e.Policies[w.Queue]
-	if !ok {
-		return AdmissionPlan{}, fmt.Errorf("%w: queue %q", ErrQueuePolicy, w.Queue)
+	if err := e.ValidateQueue(w.Queue); err != nil {
+		return AdmissionPlan{}, err
 	}
-
-	used := usageByQueue(allocs)
+	p := e.Policies[w.Queue]
+	used, err := e.usageByQueue(allocs)
+	if err != nil {
+		return AdmissionPlan{}, err
+	}
 	minNeed := int64(w.MinAvailable) * w.GPUPerPod
 	fullNeed := int64(w.Replicas) * w.GPUPerPod
-	if p.MaxGPU > 0 && used[w.Queue]+minNeed > p.MaxGPU {
-		return AdmissionPlan{Reason: "queue max GPU exceeded"}, ErrQuotaExceeded
+	limit := fullNeed
+	for _, name := range e.paths[w.Queue] {
+		policy := e.Policies[name]
+		// Subtraction avoids overflow when adding a large request to existing usage.
+		if policy.MaxGPU > 0 {
+			headroom := policy.MaxGPU - used[name]
+			if headroom < minNeed {
+				return AdmissionPlan{Reason: "queue max GPU exceeded: " + name}, ErrQuotaExceeded
+			}
+			if headroom < limit {
+				limit = headroom
+			}
+		}
+		if !policy.Borrow && policy.GuaranteeGPU > 0 {
+			headroom := policy.GuaranteeGPU - used[name]
+			if headroom < minNeed {
+				return AdmissionPlan{Reason: "borrowing disabled and guarantee exhausted"}, ErrGangUnsatisfied
+			}
+			if headroom < limit {
+				limit = headroom
+			}
+		}
 	}
-	if !p.Borrow && p.GuaranteeGPU > 0 && used[w.Queue]+minNeed > p.GuaranteeGPU {
-		return AdmissionPlan{Reason: "borrowing disabled and guarantee exhausted"}, ErrGangUnsatisfied
+	if freeGPU < 0 {
+		freeGPU = 0
 	}
 	if freeGPU >= minNeed {
-		admit := fullNeed
+		admit := limit
 		if admit > freeGPU {
 			admit = freeGPU
 		}
-		if p.MaxGPU > 0 && admit > p.MaxGPU-used[w.Queue] {
-			admit = p.MaxGPU - used[w.Queue]
-		}
 		admit = (admit / w.GPUPerPod) * w.GPUPerPod
 		borrowed := int64(0)
-		after := used[w.Queue] + admit
-		if after > p.GuaranteeGPU && p.GuaranteeGPU > 0 {
-			if !p.Borrow && after > p.GuaranteeGPU {
-				admit = ((p.GuaranteeGPU - used[w.Queue]) / w.GPUPerPod) * w.GPUPerPod
-				if admit < minNeed {
-					return AdmissionPlan{Reason: "borrowing disabled and guarantee exhausted"}, ErrGangUnsatisfied
-				}
-			} else {
-				borrowed = after - p.GuaranteeGPU
+		if p.GuaranteeGPU > 0 && admit > p.GuaranteeGPU-used[w.Queue] {
+			if used[w.Queue] > math.MaxInt64-admit {
+				return AdmissionPlan{}, fmt.Errorf("%w: admission usage overflow", ErrQueuePolicy)
 			}
+			borrowed = used[w.Queue] + admit - p.GuaranteeGPU
 		}
 		return AdmissionPlan{Allow: true, NeedGPU: admit, BorrowedGPU: borrowed, Reason: "admitted"}, nil
 	}
@@ -255,14 +350,16 @@ func (e *NativeQueueEngine) PlanAdmission(w NativeWorkload, allocs []NativeAlloc
 		if candidates[i].Priority != candidates[j].Priority {
 			return candidates[i].Priority < candidates[j].Priority
 		}
-		pi, pj := e.Policies[candidates[i].Queue], e.Policies[candidates[j].Queue]
-		return dominantShare(pi, used[candidates[i].Queue]) > dominantShare(pj, used[candidates[j].Queue])
+		if cmp := e.compareShare(candidates[i].Queue, candidates[j].Queue, used); cmp != 0 {
+			return cmp > 0
+		}
+		return candidates[i].WorkloadID < candidates[j].WorkloadID
 	})
 
 	// Preserve another queue's guarantee unless the incoming workload stays within its own.
 	// This prevents aggressive cross-team eviction. What earlier victims already took counts,
 	// so several small allocations cannot add up to cutting into a guarantee.
-	withinOwnGuarantee := used[w.Queue]+minNeed <= p.GuaranteeGPU
+	withinOwnGuarantee := minNeed <= p.GuaranteeGPU-used[w.Queue]
 	reclaim := int64(0)
 	taken := map[string]int64{}
 	var victims []PreemptionVictim
@@ -271,14 +368,42 @@ func (e *NativeQueueEngine) PlanAdmission(w NativeWorkload, allocs []NativeAlloc
 			used[v.Queue]-taken[v.Queue]-v.GPU < e.Policies[v.Queue].GuaranteeGPU {
 			continue
 		}
+		// In hierarchical mode protect every ancestor from net loss below its
+		// guarantee. Shared ancestors receive the incoming allocation too.
+		if len(e.parents) > 0 {
+			protected := false
+			for _, name := range e.paths[v.Queue] {
+				credit := int64(0)
+				for _, incoming := range e.paths[w.Queue] {
+					if incoming == name {
+						credit = minNeed
+						break
+					}
+				}
+				remaining := used[name] - taken[name] - v.GPU
+				floor := e.Policies[name].GuaranteeGPU
+				if used[name] < floor {
+					floor = used[name]
+				}
+				if remaining < floor && credit < floor-remaining {
+					protected = true
+					break
+				}
+			}
+			if protected {
+				continue
+			}
+		}
 		victims = append(victims, v)
-		taken[v.Queue] += v.GPU
+		for _, name := range e.paths[v.Queue] {
+			taken[name] += v.GPU
+		}
 		reclaim += v.GPU
-		if freeGPU+reclaim >= minNeed {
+		if reclaim >= minNeed-freeGPU {
 			break
 		}
 	}
-	if freeGPU+reclaim < minNeed {
+	if reclaim < minNeed-freeGPU {
 		return AdmissionPlan{Reason: "insufficient capacity after safe preemption"}, ErrNoPreemptionPlan
 	}
 	return AdmissionPlan{Allow: true, NeedGPU: minNeed, Victims: victims, Reason: "admitted with preemption"}, nil
