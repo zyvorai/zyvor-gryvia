@@ -92,3 +92,7 @@ and `monitoring` are accepted but not implemented. `storageUsed` and `avgCheckpo
   operator replaced the pod, the trainer resumed from the committed step, and the job finished. It has not run
   locally; it runs in CI.
 - Not run on GPUs, real node failures in a cloud, or S3.
+
+For an opt-in fixed-world generation fence and sealed storage handoff, see
+[generation-fenced recovery](fenced-checkpoint-recovery.md). This is separate from the
+existing DCP/CheckpointGuard path and requires a trusted supervisor.
