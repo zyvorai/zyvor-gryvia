@@ -176,6 +176,11 @@ func (g *Gateway) retrieve(w http.ResponseWriter, r *http.Request, k Key) {
 	if !g.allowed(w, r, k, idx.EmbedModel) {
 		return
 	}
+	if route.disaggregated() {
+		g.Meter.Request(k.Tenant, idx.EmbedModel, http.StatusBadRequest)
+		WriteError(w, http.StatusBadRequest, openAIErrorInvalid, "disaggregated chat routes cannot serve embeddings")
+		return
+	}
 	vector, usage, code, err := g.embed(r.Context(), route, req.Query)
 	now := g.now()
 	g.Meter.Request(k.Tenant, idx.EmbedModel, code)

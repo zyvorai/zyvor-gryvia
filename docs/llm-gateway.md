@@ -168,8 +168,9 @@ reservation. No new Kubernetes RBAC is required.
 Inspect `gryvia_llm_pool_decisions_total{decision=...}` for pressure/affinity
 routing and shedding outcomes (no prompt or route identifier in this metric).
 Service readiness comes from its current-generation status, not a synchronous
-GPU probe. Live engine-specific KV transfer and disaggregated prefill/decode
-execution are not implemented by this policy.
+GPU probe. Live engine-specific KV transfer is not implemented by this policy; see
+[native disaggregated inference coordination](disaggregated-inference.md) for
+the separate private worker-adapter protocol.
 
 ## Keys
 
@@ -524,6 +525,7 @@ proxy timeouts above the cold-start time: the api-gateway playground allows 300 
 | `--quota-sync-interval` | `1s` |
 | `--overflow-policy-file` | none |
 | `--pool-routing` | false |
+| `--disaggregation-policy-file` | none |
 | `--rate-limit-replicas` | `1` (the chart sets `llmGateway.replicas`) |
 | `--counter-namespace` | `$POD_NAMESPACE` (the chart sets it) |
 | `--idempotency-ttl` | `24h` |

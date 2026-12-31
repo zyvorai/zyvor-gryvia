@@ -210,6 +210,8 @@ llmGateway:
   replicas: 1
   # Opt-in service pool routing, local concurrency/work limits and cache affinity.
   poolRouting: false
+  # Optional private prefill/decode worker-adapter policy JSON, empty disables.
+  disaggregationPolicy: ""
   # Namespace of the key Secrets; created by the chart. Keep it dedicated: the api-gateway may create and delete
   # every Secret in it.
   keyNamespace: gryvia-llm-keys

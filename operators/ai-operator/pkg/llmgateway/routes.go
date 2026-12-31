@@ -37,6 +37,8 @@ const (
 	// AnnotationPriceIn and AnnotationPriceOut are prices per million input and output tokens.
 	AnnotationPriceIn  = "gryvia.io/llm-price-input-per-1m"
 	AnnotationPriceOut = "gryvia.io/llm-price-output-per-1m"
+	AnnotationDisaggregatePool = "gryvia.io/llm-disaggregated-pool"
+	AnnotationDisaggregateRevision = "gryvia.io/llm-disaggregated-revision"
 )
 
 var modelNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`)
@@ -92,6 +94,11 @@ type Route struct {
 	UID, Pool, PoolRevision string
 	PoolMaxInflight, PoolMaxWork int64
 	PoolSafe, PoolReady bool
+	DisaggregatePool, DisaggregateRevision string
+}
+
+func (r Route) disaggregated() bool {
+	return r.DisaggregatePool != "" || r.DisaggregateRevision != ""
 }
 
 // Waking reports whether requests for the route must wait for the service to start.
@@ -122,6 +129,8 @@ func routesFrom(items []gryviav1.GryviaInferenceService, defIn, defOut float64) 
 		}
 		r.UID = string(s.UID)
 		r.Pool = s.Annotations[AnnotationRoutingPool]
+		r.DisaggregatePool = s.Annotations[AnnotationDisaggregatePool]
+		r.DisaggregateRevision = s.Annotations[AnnotationDisaggregateRevision]
 		r.PoolRevision = s.Annotations[AnnotationRoutingRevision]
 		r.PoolMaxInflight = parsePoolLimit(s.Annotations[AnnotationRoutingMaxInflight], 1024)
 		r.PoolMaxWork = parsePoolLimit(s.Annotations[AnnotationRoutingMaxWork], 1_000_000_000)
