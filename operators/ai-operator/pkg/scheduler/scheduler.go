@@ -74,18 +74,10 @@ func findOptimalNodes(ctx context.Context, k8sClient client.Client, job *gryviav
 		return Placement{}, fmt.Errorf("failed to list pods: %w", err)
 	}
 	device := jobGPUResource(job)
-	var gpuUsagePerNode map[string]int64
-	if job.Spec.MigProfile == "" {
-		gpuUsagePerNode = calculateGPUUsagePerNode(pods.Items)
-	} else {
-		gpuUsagePerNode = calculateResourceUsagePerNode(pods.Items, device)
-	}
-	// Existing holds are whole-GPU counts; they cannot safely represent
-	// individual MIG profiles. The Kubernetes scheduler remains authoritative.
-	if job.Spec.MigProfile == "" {
-		for node, h := range held {
-			gpuUsagePerNode[node] += h
-		}
+	gpuUsagePerNode := calculateResourceUsagePerNode(pods.Items, device)
+	// Holds supplied by the controller are scoped to the requested device.
+	for node, h := range held {
+		gpuUsagePerNode[node] += h
 	}
 
 	// Determine GPUs needed per node
@@ -217,10 +209,7 @@ func calculateGPUUsagePerNode(pods []corev1.Pod) map[string]int64 {
 }
 
 func jobGPUResource(job *gryviav1.GryviaAIJob) corev1.ResourceName {
-	if job.Spec.MigProfile != "" {
-		return MigResourceName(job.Spec.MigProfile)
-	}
-	return corev1.ResourceName("nvidia.com/gpu")
+	return AcceleratorResource(job)
 }
 
 // calculateResourceUsagePerNode counts bound non-terminal pods for one resource.
@@ -328,22 +317,22 @@ const (
 )
 
 // getAvailableGPUs returns the number of GPUs available on a node.
-// It checks both the gryvia.io/gpu-count label and the
-// nvidia.com/gpu allocatable resource, then subtracts current usage.
+// Prefer the actual NVIDIA allocatable resource; labels only provide a
+// fallback for legacy nodes with no advertised accelerator resources.
 func getAvailableGPUs(node corev1.Node, gpuUsage map[string]int64) int64 {
 	var totalGPUs int64
-
-	// First try the gryvia label (set by the GPU operator)
-	if countStr, exists := node.Labels["gryvia.io/gpu-count"]; exists {
-		if count, err := strconv.ParseInt(countStr, 10, 64); err == nil {
-			totalGPUs = count
+	if q, ok := node.Status.Allocatable[NVIDIADevice]; ok {
+		totalGPUs = q.Value()
+	} else {
+		// Preserve label-only legacy discovery, but never borrow a label
+		// from a node advertising a different accelerator resource.
+		for name := range node.Status.Allocatable {
+			if IsAcceleratorResource(name) {
+				return 0
+			}
 		}
-	}
-
-	// Fall back to the nvidia.com/gpu allocatable resource
-	if totalGPUs == 0 {
-		if gpuResource, ok := node.Status.Allocatable["nvidia.com/gpu"]; ok {
-			totalGPUs = gpuResource.Value()
+		if count, err := strconv.ParseInt(node.Labels["gryvia.io/gpu-count"], 10, 64); err == nil {
+			totalGPUs = count
 		}
 	}
 
@@ -411,7 +400,7 @@ func scoreNodes(nodes []corev1.Node, job *gryviav1.GryviaAIJob, gpuUsage map[str
 		}
 
 		// Score based on general node resources
-		score += calculateResourceScore(node)
+		score += calculateResourceScoreFor(node, AcceleratorResource(job))
 
 		score = applyCarbonAware(score, node, job)
 
@@ -450,6 +439,10 @@ func matchesNodeSelector(node corev1.Node, selector map[string]string) bool {
 
 // calculateResourceScore calculates a score based on available resources
 func calculateResourceScore(node corev1.Node) int {
+	return calculateResourceScoreFor(node, NVIDIADevice)
+}
+
+func calculateResourceScoreFor(node corev1.Node, device corev1.ResourceName) int {
 	score := 0
 
 	// Prefer nodes with more allocatable memory
@@ -464,8 +457,7 @@ func calculateResourceScore(node corev1.Node) int {
 	}
 
 	// Prefer nodes with more allocatable GPU capacity
-	gpuResourceName := corev1.ResourceName("nvidia.com/gpu")
-	if gpu, ok := node.Status.Allocatable[gpuResourceName]; ok {
+	if gpu, ok := node.Status.Allocatable[device]; ok {
 		score += int(gpu.Value()) * 3 // 3 points per GPU capacity
 	}
 
@@ -474,10 +466,11 @@ func calculateResourceScore(node corev1.Node) int {
 
 // availableJobGPUs separates distinct MIG device profiles from whole GPUs.
 func availableJobGPUs(node corev1.Node, job *gryviav1.GryviaAIJob, usage map[string]int64) int64 {
-	if job.Spec.MigProfile == "" {
+	device := AcceleratorResource(job)
+	if device == NVIDIADevice && job.Annotations[AnnotationAcceleratorResource] == "" {
 		return getAvailableGPUs(node, usage)
 	}
-	q := node.Status.Allocatable[MigResourceName(job.Spec.MigProfile)]
+	q := node.Status.Allocatable[device]
 	free := q.Value() - usage[node.Name]
 	if free < 0 {
 		return 0

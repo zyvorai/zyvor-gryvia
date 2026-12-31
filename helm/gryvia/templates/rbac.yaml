@@ -82,6 +82,11 @@ rules:
     verbs:
       - update
 
+  # Explicit DRA allocations validate an administrator-provisioned template.
+  - apiGroups: ["resource.k8s.io"]
+    resources: ["resourceclaimtemplates"]
+    verbs: ["get"]
+
   # Priority classes are reconciled from cluster-scoped GryviaPriority.
   - apiGroups: ["scheduling.k8s.io"]
     resources: ["priorityclasses"]

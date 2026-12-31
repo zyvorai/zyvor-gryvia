@@ -28,15 +28,15 @@ func (r *GryviaAIJobReconciler) placementHeld(job *gryviav1.GryviaAIJob) map[str
 	if !r.PlacementHolds {
 		return nil
 	}
-	return r.holds().Held(placementKey(job), time.Now())
+	return r.holds().HeldDevice(placementKey(job), string(scheduler.AcceleratorResource(job)), time.Now())
 }
 
 // holdPlacement holds the GPUs of the nodes a job was just placed on.
 func (r *GryviaAIJobReconciler) holdPlacement(job *gryviav1.GryviaAIJob, nodes []string) {
-	if !r.PlacementHolds || job.Spec.MigProfile != "" {
+	if !r.PlacementHolds || scheduler.UsesDRA(job) {
 		return
 	}
-	r.holds().Hold(placementKey(job), nodes, int64(scheduler.GPUsPerPlacedNode(job)), placementHoldTTL, time.Now())
+	r.holds().HoldDevice(placementKey(job), string(scheduler.AcceleratorResource(job)), nodes, int64(scheduler.GPUsPerPlacedNode(job)), placementHoldTTL, time.Now())
 }
 
 // releasePlacement drops a job's hold by name (the job object may already be gone).

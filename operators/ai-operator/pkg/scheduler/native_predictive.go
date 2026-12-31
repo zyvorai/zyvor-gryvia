@@ -33,11 +33,16 @@ func (e *NativeQueueEngine) PredictStart(w NativeWorkload, allocs []NativeAlloca
 	seen := map[string]bool{}
 	var releases []time.Time
 	for _, a := range allocs {
-		if a.WorkloadID == "" || seen[a.WorkloadID] || a.GPU < 0 || a.GPU > math.MaxInt64-used {
+		if a.WorkloadID == "" || seen[a.WorkloadID] || a.GPU < 0 {
 			return time.Time{}, false
 		}
 		seen[a.WorkloadID] = true
-		used += a.GPU
+		if NativeDeviceKey(a.DeviceResource) == NativeDeviceKey(w.DeviceResource) {
+			if a.GPU > math.MaxInt64-used {
+				return time.Time{}, false
+			}
+			used += a.GPU
+		}
 		if a.ExpectedRelease.After(now) {
 			releases = append(releases, a.ExpectedRelease.Add(e.BackfillSafetyMargin))
 		}
@@ -60,7 +65,9 @@ func (e *NativeQueueEngine) PredictStart(w NativeWorkload, allocs []NativeAlloca
 		left := used
 		for _, a := range allocs {
 			if a.ExpectedRelease.After(now) && !a.ExpectedRelease.Add(e.BackfillSafetyMargin).After(at) {
-				left -= a.GPU
+				if NativeDeviceKey(a.DeviceResource) == NativeDeviceKey(w.DeviceResource) {
+					left -= a.GPU
+				}
 				continue
 			}
 			remaining = append(remaining, a)

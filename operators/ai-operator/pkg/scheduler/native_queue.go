@@ -32,6 +32,7 @@ type NativeQueuePolicy struct {
 
 type NativeWorkload struct {
 	ID              string
+	DeviceResource  string // exact capacity pool; empty is legacy NVIDIA
 	Queue           string
 	Priority        int32
 	CreatedAt       time.Time
@@ -46,6 +47,7 @@ type NativeWorkload struct {
 
 type NativeAllocation struct {
 	WorkloadID  string
+	DeviceResource string
 	ExpectedRelease time.Time // estimated release, never an actual reservation release
 	Queue       string
 	Priority    int32
@@ -65,6 +67,7 @@ type QueueUsage struct {
 
 type PreemptionVictim struct {
 	WorkloadID string
+	DeviceResource string
 	Queue      string
 	Priority   int32
 	GPU        int64
@@ -374,11 +377,11 @@ func (e *NativeQueueEngine) PlanAdmission(w NativeWorkload, allocs []NativeAlloc
 	// allocations are candidates. At equal priority we never evict.
 	var candidates []PreemptionVictim
 	for _, a := range allocs {
-		if !a.Preemptible || a.Priority >= w.Priority || a.GPU <= 0 {
+		if !a.Preemptible || a.Priority >= w.Priority || a.GPU <= 0 || NativeDeviceKey(a.DeviceResource) != NativeDeviceKey(w.DeviceResource) {
 			continue
 		}
 		candidates = append(candidates, PreemptionVictim{
-			WorkloadID: a.WorkloadID, Queue: a.Queue, Priority: a.Priority, GPU: a.GPU,
+			WorkloadID: a.WorkloadID, DeviceResource: a.DeviceResource, Queue: a.Queue, Priority: a.Priority, GPU: a.GPU,
 		})
 	}
 	sort.SliceStable(candidates, func(i, j int) bool {

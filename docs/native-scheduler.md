@@ -286,7 +286,7 @@ time yet, so `auto` never selects MIG or DRA by itself: set `gryvia.io/gpu-isola
 
 ## Limits and known gaps
 
-- Capacity is read from node allocatable `nvidia.com/gpu`. A node with no GPU resource contributes 0, so on a
+- Capacity is read from the requested node allocatable accelerator resource. A node with no matching resource contributes 0, so on a
   GPU-less cluster every GPU job queues unless you advertise capacity yourself.
 - Checkpoint-aware preemption is opt-in and depends on the trainer reporting a fresh committed step. The gate never forces an unconfirmed guarded eviction.
 - `crds/patches/gryviaaijob-native-scheduler.jsonpatch.yaml` is a reference for promoting `gpuShare`,
@@ -310,3 +310,14 @@ time yet, so `auto` never selects MIG or DRA by itself: set `gryvia.io/gpu-isola
 Set `gryvia.io/live-telemetry: "true"` on a `GryviaAIJob` to add up to 25 advisory placement points through `LiveTelemetryScore`. Default placement is unchanged. Nodes must have both labels `gryvia.io/gpu-utilization` and `gryvia.io/gpu-memory-used-percent` (finite 0..100), and annotation `gryvia.io/telemetry-observed-at` (RFC3339, no more than 60 seconds old and not in the future). Optional NVLink/RDMA/storage health labels must be valid if present. Missing, stale or invalid observations contribute zero points and never change admission capacity.
 
 An external collector must publish these observations; this change does not add a DCGM scraper. Runtime/hardware validation is still required before relying on the ranking.
+
+## Multi-vendor device pools
+
+Set `gryvia.io/accelerator-resource` to `nvidia.com/gpu`, `amd.com/gpu`,
+`gpu.intel.com/i915` or `gpu.intel.com/xe` for exact whole-device allocation.
+Native capacity, preemption and placement holds are scoped to the selected
+resource; quotas remain shared across device pools. Explicit MIG profiles use
+their advertised slice resource. DRA claim-template allocation is available
+for built-in Kubernetes batch scheduling, not the native queue engine.
+See [accelerator allocation](https://github.com/zyvorai/zyvor-gryvia/blob/main/docs/accelerator-allocation.md)
+for setup, compatibility restrictions and examples.
