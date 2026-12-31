@@ -38,8 +38,10 @@ func main() {
 	var enableLeaderElection bool
 	var probeAddr string
 	var autoRegister bool
+	var dcgmNamespace string
 	var devicePluginConfigName, devicePluginConfigNamespace string
 
+	flag.StringVar(&dcgmNamespace, "dcgm-namespace", "", "Trusted DCGM exporter namespace; enables fleet observation publishing. Keep empty to disable fleet observations.")
 	flag.BoolVar(&enableGPUHealth, "enable-gpu-health-controller", false, "Enable GPU health checks from fresh GryviaGpuNode observations.")
 	flag.BoolVar(&enableGPURemediation, "enable-gpu-remediation", false, "Allow requested cordon/quarantine and PDB-respecting drain on measured GPU health failures.")
 	flag.BoolVar(&enableGPUSharing, "enable-gpu-sharing", false, "Reconcile GryviaGPUSharingPolicy: label matching GPU nodes for time-slicing, MIG and fractional sharing (nvidia.com/device-plugin.config, nvidia.com/mig.config and gryvia.io/* labels). Off by default; it writes node labels.")
@@ -78,6 +80,7 @@ func main() {
 	}
 
 	if err = (&controllers.GryviaGpuNodeReconciler{
+		DCGMNamespace: dcgmNamespace,
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),
 		Log:    ctrl.Log.WithName("controllers").WithName("GryviaGpuNode"),

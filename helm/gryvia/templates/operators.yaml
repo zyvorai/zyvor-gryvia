@@ -72,6 +72,9 @@ spec:
             - --health-probe-bind-address=:8081
             {{- if eq $name "gpu-operator" }}
             - --auto-register={{ $.Values.gpuOperator.autoRegister }}
+            {{- with $.Values.gpuOperator.dcgmNamespace }}
+            - {{ printf "--dcgm-namespace=%s" . | quote }}
+            {{- end }}
             {{- end }}
             {{- if and (dig "platformCompletion" "reportUnsupportedAPIs" nil $.Values.AsMap) (has $name (list "ai-operator" "storage-operator")) }}
             - --report-unsupported-apis=true

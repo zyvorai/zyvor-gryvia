@@ -11,6 +11,8 @@ global:
 # --- Operators ---------------------------------------------------------------
 # All operators share one ServiceAccount and ClusterRole (see templates/rbac.yaml).
 gpuOperator:
+  # Trusted namespace containing DCGM exporter pods; empty disables fleet observations.
+  dcgmNamespace: ""
   enabled: true
   # Create a GryviaGpuNode for every node that carries the NVIDIA GPU feature-discovery labels
   # (nvidia.com/gpu.present=true), and remove it again when the GPU goes away. Hand-made objects are never touched.

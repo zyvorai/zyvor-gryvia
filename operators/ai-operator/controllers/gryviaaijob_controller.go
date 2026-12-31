@@ -268,6 +268,9 @@ func (r *GryviaAIJobReconciler) reconcileAIJob(ctx context.Context, job *gryviav
 		if err := scheduler.ValidateFragmentation(job); err != nil {
 			return ctrl.Result{}, r.failJob(ctx, job, "InvalidFragmentationProfile", err.Error())
 		}
+		if err := scheduler.ValidateFleet(job); err != nil {
+			return ctrl.Result{}, r.failJob(ctx, job, "InvalidFleetPlacement", err.Error())
+		}
 		if err := scheduler.ValidateAccelerator(job); err != nil {
 			return ctrl.Result{}, r.failJob(ctx, job, "InvalidAccelerator", err.Error())
 		}
@@ -332,6 +335,9 @@ func (r *GryviaAIJobReconciler) reconcileAIJob(ctx context.Context, job *gryviav
 		}
 		if job.Annotations[scheduler.AnnotationPlacementStrategy] == scheduler.StrategyFragmentation && (queueManaged || r.VolcanoScheduler) {
 			return ctrl.Result{}, r.failJob(ctx, job, "UnsupportedFragmentationPlacement", "fragmentation strategy requires built-in node placement")
+		}
+		if job.Annotations[scheduler.AnnotationFleetPlacement] == "true" && (queueManaged || r.VolcanoScheduler) {
+			return ctrl.Result{}, r.failJob(ctx, job, "UnsupportedFleetPlacement", "fleet placement requires built-in node placement")
 		}
 		if requiredTopology != "" && (queueManaged || r.VolcanoScheduler) {
 			return ctrl.Result{}, r.failJob(ctx, job, "UnsupportedRequiredTopology", "required topology must use built-in placement, not Kueue, KAI or Volcano")
@@ -919,7 +925,7 @@ func (r *GryviaAIJobReconciler) buildPlacementAffinity(job *gryviav1.GryviaAIJob
 	if job.Annotations[scheduler.AnnotationFabricAware] != "false" {
 		terms = scheduler.PreferredNodeTerms(selected, job.Status.PlacementExplanation)
 	}
-	if len(terms) == 0 && job.Annotations[scheduler.AnnotationPlacementStrategy] == scheduler.StrategyFragmentation {
+	if len(terms) == 0 && (job.Annotations[scheduler.AnnotationPlacementStrategy] == scheduler.StrategyFragmentation || job.Annotations[scheduler.AnnotationFleetPlacement] == "true") {
 		terms = scheduler.FragmentationPreference(job.Status.NodesAllocated)
 	}
 	if len(terms) == 0 {
