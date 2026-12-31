@@ -24,6 +24,7 @@ jobs:
           python-version: '3.14'
       - run: python3 examples/training/test_checkpoint_worker.py
       - run: python3 examples/training/test_coordinated_checkpoint.py
+      - run: python3 examples/training/test_fenced_checkpoint.py
       - run: python3 examples/training/test_checkpoint_contract.py
       - run: python3 examples/training/test_checkpoint_status.py
       - run: python3 examples/training/test_checkpoint_replica.py
@@ -59,6 +60,30 @@ jobs:
           assert done['resumedFrom'] == 10 and done['resumedFromWorld'] == 4 and done['world'] == 2, done
           print('resumed step 10 saved by world 4 at world 2:', done)
           PY
+
+      - name: Fenced same-world recovery across a sealed storage handoff
+        working-directory: examples/training
+        env:
+          GRYVIA_JOB_UID: test-job
+          GRYVIA_FENCED_STORE_ID: source
+          GRYVIA_FENCED_ROOT: ${{ runner.temp }}/fenced-source
+          GRYVIA_FENCED_ATTEMPT: attempt-1
+          GRYVIA_FENCED_GENERATION: '1'
+          CHECKPOINT_EVERY: '2'
+        run: |
+          export GRYVIA_MODEL_DIGEST=$(printf 'a%.0s' {1..64})
+          export GRYVIA_DATASET_DIGEST=$(printf 'b%.0s' {1..64})
+          args=(--root "$GRYVIA_FENCED_ROOT" --store-id "$GRYVIA_FENCED_STORE_ID" --job-uid "$GRYVIA_JOB_UID" --model-digest "$GRYVIA_MODEL_DIGEST" --dataset-digest "$GRYVIA_DATASET_DIGEST")
+          python fenced_checkpoint.py "${args[@]}" begin --expected-generation 0 --attempt attempt-1 --world-size 2
+          TOTAL_STEPS=4 torchrun --standalone --nproc_per_node=2 --max_restarts=0 fenced_train.py
+          python fenced_checkpoint.py "${args[@]}" seal --generation 1 --attempt attempt-1 --destination-id target
+          target="$RUNNER_TEMP/fenced-target"
+          python fenced_checkpoint.py "${args[@]}" transfer --destination-root "$target" --destination-id target
+          export GRYVIA_FENCED_ROOT="$target" GRYVIA_FENCED_STORE_ID=target GRYVIA_FENCED_ATTEMPT=attempt-2 GRYVIA_FENCED_GENERATION=2
+          args=(--root "$GRYVIA_FENCED_ROOT" --store-id "$GRYVIA_FENCED_STORE_ID" --job-uid "$GRYVIA_JOB_UID" --model-digest "$GRYVIA_MODEL_DIGEST" --dataset-digest "$GRYVIA_DATASET_DIGEST")
+          python fenced_checkpoint.py "${args[@]}" begin --expected-generation 1 --attempt attempt-2 --world-size 2
+          TOTAL_STEPS=6 torchrun --standalone --nproc_per_node=2 --max_restarts=0 fenced_train.py
+          python fenced_checkpoint.py "${args[@]}" verify | python -c 'import json,sys; d=json.load(sys.stdin); assert d["step"]==6 and d["generation"]==2 and d["worldSize"]==2, d'
 
   model-factory:
     name: Model factory scripts
