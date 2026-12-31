@@ -1,0 +1,41 @@
+# Enable llmGateway.poolRouting in Helm (or --pool-routing=true).
+# Pin your own model/image and benchmark limits. Use a model registry named
+# chat-assistant in ml-serving. Single-replica services give the strongest
+# service-level affinity; no particular engine KV cache hit is guaranteed.
+apiVersion: gryvia.io/v1alpha1
+kind: GryviaInferenceService
+metadata:
+  name: chat-a
+  namespace: ml-serving
+  annotations:
+    gryvia.io/llm-model: chat
+    gryvia.io/llm-served-model: /models/chat-assistant
+    gryvia.io/llm-routing-pool: chat-pool
+    gryvia.io/llm-routing-revision: chat-v3
+    gryvia.io/llm-routing-max-inflight: "8"
+    gryvia.io/llm-routing-max-work: "32768"
+spec:
+  modelRef: chat-assistant
+  backend: vllm
+  replicas: 1
+  gpuCount: 1
+  servicePort: 8000
+---
+apiVersion: gryvia.io/v1alpha1
+kind: GryviaInferenceService
+metadata:
+  name: chat-b
+  namespace: ml-serving
+  annotations:
+    gryvia.io/llm-model: chat
+    gryvia.io/llm-served-model: /models/chat-assistant
+    gryvia.io/llm-routing-pool: chat-pool
+    gryvia.io/llm-routing-revision: chat-v3
+    gryvia.io/llm-routing-max-inflight: "8"
+    gryvia.io/llm-routing-max-work: "32768"
+spec:
+  modelRef: chat-assistant
+  backend: vllm
+  replicas: 1
+  gpuCount: 1
+  servicePort: 8000
