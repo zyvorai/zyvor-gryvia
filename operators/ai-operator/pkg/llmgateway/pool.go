@@ -63,7 +63,7 @@ func poolCompatible(anchor, candidate Route, key Key) bool {
 
 func (r Route) poolConfigured() bool {
 	u, err := url.Parse(r.Upstream)
-	return r.PoolSafe && modelNameRE.MatchString(r.Pool) && modelNameRE.MatchString(r.PoolRevision) &&
+	return !r.disaggregated() && r.PoolSafe && modelNameRE.MatchString(r.Pool) && modelNameRE.MatchString(r.PoolRevision) &&
 		r.UID != "" && r.Namespace != "" && r.Service != "" && r.PoolMaxInflight > 0 &&
 		r.PoolMaxInflight <= 1024 && r.PoolMaxWork > 0 && r.PoolMaxWork <= 1_000_000_000 &&
 		err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" &&

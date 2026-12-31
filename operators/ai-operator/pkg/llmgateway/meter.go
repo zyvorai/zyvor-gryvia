@@ -53,6 +53,7 @@ type Meter struct {
 	limited  *prometheus.CounterVec
 
 	overflowed, overflowFailed, replays, poolDecisions *prometheus.CounterVec
+	disaggregateDecisions *prometheus.CounterVec
 
 	duration, ttft, tpot *prometheus.HistogramVec
 }
@@ -105,7 +106,10 @@ func NewMeter(reg prometheus.Registerer, instance string) *Meter {
 	m.poolDecisions = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "gryvia_llm_pool_decisions_total", Help: "Process-local inference pool routing decisions by outcome",
 	}, []string{"decision"})
-	reg.MustRegister(m.poolDecisions)
+	m.disaggregateDecisions = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "gryvia_llm_disaggregate_decisions_total", Help: "Disaggregated inference dispatch decisions, not completion success",
+	}, []string{"decision"})
+	reg.MustRegister(m.poolDecisions, m.disaggregateDecisions)
 	reg.MustRegister(m.replays, m.tokens, m.requests, m.rejected, m.limited, m.duration, m.ttft, m.tpot, m.overflowed, m.overflowFailed)
 	return m
 }
@@ -113,6 +117,10 @@ func NewMeter(reg prometheus.Registerer, instance string) *Meter {
 // PoolDecision counts a fixed routing outcome, never a prompt, key or route identifier.
 func (m *Meter) PoolDecision(decision string) {
 	m.poolDecisions.WithLabelValues(decision).Inc()
+}
+
+func (m *Meter) DisaggregateDecision(decision string) {
+	m.disaggregateDecisions.WithLabelValues(decision).Inc()
 }
 
 // Request counts a finished request.

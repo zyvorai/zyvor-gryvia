@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/zyvorai/gryvia/operators/ai-operator/pkg/disaggregate"
 )
 
 // Source supplies the key index and the published models (backed by an informer cache in the gateway).
@@ -27,6 +29,11 @@ type Source interface {
 type QuotaChecker interface {
 	Check(ctx context.Context, ns string, now time.Time) (bool, string, int64, int64, error)
 	Add(ns string, tokens int64, now time.Time)
+}
+
+// DisaggregateDispatcher is an explicitly configured private worker coordinator.
+type DisaggregateDispatcher interface {
+	Dispatch(context.Context, disaggregate.Scope, string, []byte) (*http.Response, error)
 }
 
 // Gateway is the OpenAI-compatible HTTP handler.
@@ -56,6 +63,7 @@ type Gateway struct {
 	LoadTest *LoadTester
 	// Pools enables process-local, explicitly opted-in inference service routing.
 	Pools *PoolRouter
+	Disaggregate DisaggregateDispatcher
 
 	wakes, touches throttle
 }
@@ -233,6 +241,15 @@ func (g *Gateway) proxy(w http.ResponseWriter, r *http.Request, k Key) {
 	if !g.allowed(w, r, k, resolved) {
 		return
 	}
+	disaggregated := route.disaggregated()
+	if disaggregated && (g.Disaggregate == nil || route.Namespace != k.Namespace || route.Shared ||
+		!route.PoolSafe || route.ScaleToZero || route.Pool != "" ||
+		!modelNameRE.MatchString(route.DisaggregatePool) || !modelNameRE.MatchString(route.DisaggregateRevision)) {
+		g.Meter.DisaggregateDecision("invalid_route")
+		g.Meter.Request(k.Tenant, model, http.StatusServiceUnavailable)
+		WriteError(w, http.StatusServiceUnavailable, "api_error", "disaggregated route is unavailable or incompatible")
+		return
+	}
 	var work int64
 	poolEnabled := g.Pools != nil && route.Pool != ""
 	if poolEnabled {
@@ -294,6 +311,37 @@ func (g *Gateway) proxy(w http.ResponseWriter, r *http.Request, k Key) {
 		}
 	}
 	out, _ := json.Marshal(body)
+	if disaggregated {
+		started = g.now()
+		scope := disaggregate.Scope{Namespace: route.Namespace, Pool: route.DisaggregatePool,
+			Model: route.Model, Revision: route.DisaggregateRevision}
+		resp, err = g.Disaggregate.Dispatch(r.Context(), scope, r.URL.Path, out)
+		if err != nil || resp == nil {
+			code, reason := http.StatusBadGateway, "dispatch_failed"
+			var failure *disaggregate.DispatchError
+			if errors.As(err, &failure) {
+				switch failure.Status {
+				case http.StatusBadRequest, http.StatusTooManyRequests, http.StatusServiceUnavailable, http.StatusBadGateway:
+					code = failure.Status
+				}
+				reason = failure.Reason
+			}
+			g.Meter.DisaggregateDecision(reason)
+			g.Meter.Request(k.Tenant, model, code)
+			typ := "api_error"
+			if code == http.StatusBadRequest {
+				typ = openAIErrorInvalid
+			} else if code == http.StatusTooManyRequests {
+				typ = "rate_limit_error"
+			}
+			if code == http.StatusTooManyRequests || code == http.StatusServiceUnavailable {
+				w.Header().Set("Retry-After", "1")
+			}
+			WriteError(w, code, typ, "disaggregated inference: "+reason)
+			return // never replay a partially executed request or overflow it.
+		}
+		g.Meter.DisaggregateDecision("decode_accepted")
+	}
 	upstreamBase := route.Upstream
 	if burst {
 		upstreamBase = strings.TrimRight(g.Intent.BurstURL, "/")

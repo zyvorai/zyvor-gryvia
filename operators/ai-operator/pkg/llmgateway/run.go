@@ -29,6 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 
 	gryviav1 "github.com/zyvorai/gryvia/operators/ai-operator/api/v1"
+	"github.com/zyvorai/gryvia/operators/ai-operator/pkg/disaggregate"
 )
 
 // CacheSource reads keys and routes from an informer cache.
@@ -73,6 +74,7 @@ func Run(args []string) error {
 	timeout := fs.Duration("upstream-timeout", 10*time.Minute, "Longest upstream request, streaming included.")
 	intentFile := fs.String("intent-policy-file", "", "Optional JSON IntentPolicy path (simple/large model routing and burst URL). See docs/dra-and-intent.md.")
 	overflowFile := fs.String("overflow-policy-file", "", "Optional JSON overflow policy: external providers used when a local model is cold, unavailable or saturated, within its residency rules. See docs/llm-gateway.md.")
+	disaggregateFile := fs.String("disaggregation-policy-file", "", "Administrator-approved private prefill/decode adapter inventory JSON.")
 	poolRouting := fs.Bool("pool-routing", false, "Enable explicitly annotated inference service pools, local work limits and bounded cache affinity.")
 	idemTTL := fs.Duration("idempotency-ttl", DefaultIdempotencyTTL, "How long the reply of a request with an Idempotency-Key header is kept for replay.")
 	idemMax := fs.Int("idempotency-max-entries", DefaultIdempotencyMaxEntries, "Most Idempotency-Key replies kept per replica; 0 turns the feature off.")
@@ -188,6 +190,25 @@ func Run(args []string) error {
 			return err
 		}
 	}
+	var coordinator *disaggregate.Coordinator
+	if *disaggregateFile != "" {
+		raw, err := os.ReadFile(*disaggregateFile)
+		if err != nil {
+			return fmt.Errorf("read disaggregation policy: %w", err)
+		}
+		policy, err := disaggregate.ParseConfig(raw)
+		if err != nil {
+			return err
+		}
+		coordinator, err = disaggregate.NewCoordinator(policy, &http.Client{Timeout: *timeout}, time.Now)
+		if err != nil {
+			return err
+		}
+		go func() {
+			coordinator.Refresh(ctx)
+			every(ctx, disaggregate.RefreshInterval, func() { coordinator.Refresh(ctx) })
+		}()
+	}
 	gw := &Gateway{
 		Pools: pools,
 		LoadTest:    loadTester,
@@ -202,6 +223,9 @@ func Run(args []string) error {
 		Client:      &http.Client{Timeout: *timeout},
 		MaxBody:     *maxBody,
 		Activator:   &KubeActivator{Client: direct},
+	}
+	if coordinator != nil {
+		gw.Disaggregate = coordinator
 	}
 	go every(ctx, *quotaEvery, func() {
 		if err := quotas.Refresh(ctx); err != nil {

@@ -1,0 +1,45 @@
+{
+  "pools": [
+    {
+      "namespace": "ml-serving",
+      "pool": "chat-pd",
+      "model": "chat",
+      "revision": "chat-v3",
+      "servedModel": "/models/chat-assistant",
+      "kvBytesPerToken": 131072,
+      "templateOverheadTokens": 512,
+      "maxQueueTransferMillis": 100,
+      "requireRDMA": true,
+      "leaseSeconds": 600,
+      "workers": [
+        {
+          "id": "prefill-a",
+          "role": "prefill",
+          "url": "http://prefill-adapter.ml-serving.svc.cluster.local:8080",
+          "allowHTTP": true,
+          "tokenCapacity": 32768,
+          "kvCapacityBytes": 4294967296,
+          "maxInflight": 4
+        },
+        {
+          "id": "decode-a",
+          "role": "decode",
+          "url": "http://decode-adapter.ml-serving.svc.cluster.local:8080",
+          "allowHTTP": true,
+          "tokenCapacity": 65536,
+          "kvCapacityBytes": 8589934592,
+          "maxInflight": 8
+        }
+      ],
+      "links": [
+        {
+          "from": "prefill-a",
+          "to": "decode-a",
+          "transport": "rdma",
+          "bytesPerSecond": 12500000000,
+          "latencyMillis": 1
+        }
+      ]
+    }
+  ]
+}

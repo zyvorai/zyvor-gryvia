@@ -26,9 +26,14 @@ spec:
       app.kubernetes.io/component: llm-gateway
   template:
     metadata:
-      {{- with dig "overflow" "policy" "" $gw }}
+      {{- if or (dig "overflow" "policy" "" $gw) $gw.disaggregationPolicy }}
       annotations:
+        {{- with dig "overflow" "policy" "" $gw }}
         checksum/overflow-policy: {{ . | sha256sum }}
+        {{- end }}
+        {{- with $gw.disaggregationPolicy }}
+        checksum/disaggregation-policy: {{ . | sha256sum }}
+        {{- end }}
       {{- end }}
       labels:
         {{- include "gryvia.selectorLabels" . | nindent 8 }}
@@ -53,6 +58,9 @@ spec:
             - --metrics-address=:8081
             {{- if $gw.poolRouting }}
             - --pool-routing=true
+            {{- end }}
+            {{- if $gw.disaggregationPolicy }}
+            - --disaggregation-policy-file=/etc/gryvia-disaggregation/policy.json
             {{- end }}
             - {{ printf "--key-namespace=%s" $keyNs | quote }}
             - {{ printf "--price-input-per-1m=%v" ($gw.priceInputPer1M | default 0) | quote }}
@@ -100,8 +108,13 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          {{- if or $gw.intentPolicy (dig "overflow" "policy" "" $gw) }}
+          {{- if or $gw.intentPolicy (dig "overflow" "policy" "" $gw) $gw.disaggregationPolicy }}
           volumeMounts:
+            {{- if $gw.disaggregationPolicy }}
+            - name: disaggregation-policy
+              mountPath: /etc/gryvia-disaggregation
+              readOnly: true
+            {{- end }}
             {{- if $gw.intentPolicy }}
             - name: intent-policy
               mountPath: /etc/gryvia
@@ -120,8 +133,13 @@ spec:
           {{- end }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
-      {{- if or $gw.intentPolicy (dig "overflow" "policy" "" $gw) }}
+      {{- if or $gw.intentPolicy (dig "overflow" "policy" "" $gw) $gw.disaggregationPolicy }}
       volumes:
+        {{- if $gw.disaggregationPolicy }}
+        - name: disaggregation-policy
+          configMap:
+            name: {{ include "gryvia.fullname" . }}-llm-disaggregation-policy
+        {{- end }}
         {{- if $gw.intentPolicy }}
         - name: intent-policy
           configMap:
@@ -337,6 +355,20 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: {{ include "gryvia.fullname" $ }}-llm-overflow-policy
+  namespace: {{ include "gryvia.namespace" $ }}
+  labels:
+    {{- include "gryvia.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: llm-gateway
+data:
+  policy.json: |
+{{- . | nindent 4 }}
+{{- end }}
+{{- with $gw.disaggregationPolicy }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "gryvia.fullname" $ }}-llm-disaggregation-policy
   namespace: {{ include "gryvia.namespace" $ }}
   labels:
     {{- include "gryvia.labels" $ | nindent 4 }}
