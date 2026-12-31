@@ -57,29 +57,35 @@ func FindOptimalNodesFabricHeld(ctx context.Context, k8sClient client.Client, jo
 }
 
 func findOptimalNodes(ctx context.Context, k8sClient client.Client, job *gryviav1.GryviaAIJob, fab *FabricOptions, held map[string]int64) (Placement, error) {
+	requiredTopology, err := RequiredTopologyKey(job)
+	if err != nil {
+		return Placement{}, err
+	}
 	// Get all nodes
 	nodes := &corev1.NodeList{}
 	if err := k8sClient.List(ctx, nodes); err != nil {
 		return Placement{}, fmt.Errorf("failed to list nodes: %w", err)
 	}
 
-	// Get all non-terminal pods requesting GPUs to calculate usage per node.
-	// We filter by the nvidia.com/gpu resource in the field selector to avoid
-	// loading every pod in the cluster. Since field selectors don't support
-	// resource requests, we use a label selector for running pods instead.
+	// Bound Pending and Unknown pods reserve devices too. Listing only Running
+	// pods would miss them on a server/cache that supports that field selector.
 	pods := &corev1.PodList{}
-	if err := k8sClient.List(ctx, pods, client.MatchingFields{"status.phase": "Running"}); err != nil {
-		// Fall back to listing all pods if field selector is not indexed
-		pods = &corev1.PodList{}
-		if err := k8sClient.List(ctx, pods); err != nil {
-			return Placement{}, fmt.Errorf("failed to list pods: %w", err)
-		}
+	if err := k8sClient.List(ctx, pods); err != nil {
+		return Placement{}, fmt.Errorf("failed to list pods: %w", err)
 	}
-
-	gpuUsagePerNode := calculateGPUUsagePerNode(pods.Items)
-	// GPUs reserved for jobs placed but not yet bound count as used.
-	for node, h := range held {
-		gpuUsagePerNode[node] += h
+	device := jobGPUResource(job)
+	var gpuUsagePerNode map[string]int64
+	if job.Spec.MigProfile == "" {
+		gpuUsagePerNode = calculateGPUUsagePerNode(pods.Items)
+	} else {
+		gpuUsagePerNode = calculateResourceUsagePerNode(pods.Items, device)
+	}
+	// Existing holds are whole-GPU counts; they cannot safely represent
+	// individual MIG profiles. The Kubernetes scheduler remains authoritative.
+	if job.Spec.MigProfile == "" {
+		for node, h := range held {
+			gpuUsagePerNode[node] += h
+		}
 	}
 
 	// Determine GPUs needed per node
@@ -99,10 +105,16 @@ func findOptimalNodes(ctx context.Context, k8sClient client.Client, job *gryviav
 	if fab == nil {
 		// Sort by score (highest first)
 		sort.Slice(scoredNodes, func(i, j int) bool {
+			if scoredNodes[i].Score == scoredNodes[j].Score {
+				return scoredNodes[i].NodeName < scoredNodes[j].NodeName
+			}
 			return scoredNodes[i].Score > scoredNodes[j].Score
 		})
 	} else {
 		scoredNodes, explanation = rankFabric(ctx, k8sClient, scoredNodes, *fab)
+	}
+	if job.Annotations[AnnotationPlacementStrategy] == StrategyCompact {
+		scoredNodes = compactRank(scoredNodes, eligibleNodes, job, gpuUsagePerNode)
 	}
 	scoredNodes = preferLocal(scoredNodes, eligibleNodes, preferredPools(ctx))
 
@@ -126,7 +138,13 @@ func findOptimalNodes(ctx context.Context, k8sClient client.Client, job *gryviav
 		return Placement{}, fmt.Errorf("not enough nodes: need %d, found %d", requiredNodes, len(scoredNodes))
 	}
 
-	if _, _, elastic := job.Spec.Distributed.ElasticBounds(); topologyPlacement(ctx) && !elastic && job.Annotations[AnnotationTopologyPlacement] != "false" {
+	if requiredTopology != "" {
+		picked, _, _, ok := groupPlacementAtLevels(scoredNodes, eligibleNodes, requiredNodes, []string{requiredTopology})
+		if !ok {
+			return Placement{}, fmt.Errorf("required topology %s has no domain with %d eligible nodes", requiredTopology, requiredNodes)
+		}
+		scoredNodes = picked
+	} else if _, _, elastic := job.Spec.Distributed.ElasticBounds(); topologyPlacement(ctx) && !elastic && job.Annotations[AnnotationTopologyPlacement] != "false" {
 		if picked, _, _, ok := groupPlacement(scoredNodes, eligibleNodes, requiredNodes); ok {
 			scoredNodes = picked
 		}
@@ -195,21 +213,51 @@ func rankFabric(ctx context.Context, k8sClient client.Client, scored []NodeScore
 // calculateGPUUsagePerNode sums the nvidia.com/gpu requests across all
 // non-terminal pods scheduled on each node.
 func calculateGPUUsagePerNode(pods []corev1.Pod) map[string]int64 {
+	return calculateResourceUsagePerNode(pods, corev1.ResourceName("nvidia.com/gpu"))
+}
+
+func jobGPUResource(job *gryviav1.GryviaAIJob) corev1.ResourceName {
+	if job.Spec.MigProfile != "" {
+		return MigResourceName(job.Spec.MigProfile)
+	}
+	return corev1.ResourceName("nvidia.com/gpu")
+}
+
+// calculateResourceUsagePerNode counts bound non-terminal pods for one resource.
+// Restartable init containers continue running; ordinary init containers
+// contribute their maximum concurrent demand instead of being summed.
+func calculateResourceUsagePerNode(pods []corev1.Pod, name corev1.ResourceName) map[string]int64 {
 	usage := make(map[string]int64)
+	request := func(c corev1.Container) int64 {
+		q, ok := c.Resources.Requests[name]
+		if !ok {
+			q = c.Resources.Limits[name]
+		}
+		return q.Value()
+	}
 	for _, pod := range pods {
-		if pod.Spec.NodeName == "" {
+		if pod.Spec.NodeName == "" || pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed {
 			continue
 		}
-		if pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed {
-			continue
-		}
+		var app, sidecars, initPeak int64
 		for _, c := range pod.Spec.Containers {
-			if gpuReq, ok := c.Resources.Requests["nvidia.com/gpu"]; ok {
-				usage[pod.Spec.NodeName] += gpuReq.Value()
-			} else if gpuLim, ok := c.Resources.Limits["nvidia.com/gpu"]; ok {
-				usage[pod.Spec.NodeName] += gpuLim.Value()
+			app += request(c)
+		}
+		for _, c := range pod.Spec.InitContainers {
+			need := request(c)
+			if c.RestartPolicy != nil && *c.RestartPolicy == corev1.ContainerRestartPolicyAlways {
+				sidecars += need
+				need = 0
+			}
+			if concurrent := sidecars + need; concurrent > initPeak {
+				initPeak = concurrent
 			}
 		}
+		total := app + sidecars
+		if initPeak > total {
+			total = initPeak
+		}
+		usage[pod.Spec.NodeName] += total
 	}
 	return usage
 }
@@ -220,7 +268,7 @@ func filterNodes(nodes []corev1.Node, job *gryviav1.GryviaAIJob, gpuUsage map[st
 
 	for _, node := range nodes {
 		// Check if node is ready
-		if !isNodeReady(node) {
+		if !isNodeReady(node) || node.Spec.Unschedulable {
 			continue
 		}
 
@@ -250,19 +298,13 @@ func filterNodes(nodes []corev1.Node, job *gryviav1.GryviaAIJob, gpuUsage map[st
 			continue
 		}
 
+		// Check the actual resource (whole GPU or specific MIG profile).
 		if job.Spec.MigProfile != "" {
-			// MIG slices are their own extended resource. Only the node's advertised count is checked
-			// here (free slices are not tracked); the kube-scheduler enforces what is actually free.
-			if q, ok := node.Status.Allocatable[MigResourceName(job.Spec.MigProfile)]; !ok || q.Value() < int64(gpusNeeded) {
+			if _, ok := node.Status.Allocatable[MigResourceName(job.Spec.MigProfile)]; !ok {
 				continue
 			}
-			eligible = append(eligible, node)
-			continue
 		}
-
-		// Check GPU availability: node must have enough free GPUs
-		availableGPUs := getAvailableGPUs(node, gpuUsage)
-		if availableGPUs < int64(gpusNeeded) {
+		if availableJobGPUs(node, job, gpuUsage) < int64(gpusNeeded) {
 			continue
 		}
 
@@ -282,12 +324,8 @@ func MigResourceName(profile string) corev1.ResourceName {
 const (
 	AnnotationPlacementStrategy = "gryvia.io/placement-strategy"
 	StrategyPack                = "pack"
+	StrategyCompact             = "compact"
 )
-
-// totalGPUsOf is the node's GPU count (label first, then nvidia.com/gpu allocatable).
-func totalGPUsOf(node corev1.Node) int64 {
-	return getAvailableGPUs(node, nil)
-}
 
 // getAvailableGPUs returns the number of GPUs available on a node.
 // It checks both the gryvia.io/gpu-count label and the
@@ -354,9 +392,9 @@ func scoreNodes(nodes []corev1.Node, job *gryviav1.GryviaAIJob, gpuUsage map[str
 		// Score based on available GPU count. Default spreads (more free GPUs wins); the
 		// "pack" strategy is best-fit (fewer free GPUs that still fit wins), which keeps
 		// whole nodes free for large jobs. See AnnotationPlacementStrategy.
-		availableGPUs := getAvailableGPUs(node, gpuUsage)
+		availableGPUs := availableJobGPUs(node, job, gpuUsage)
 		if job.Annotations[AnnotationPlacementStrategy] == StrategyPack {
-			score += int(totalGPUsOf(node)-availableGPUs) * 5
+			score += int(availableJobGPUs(node, job, nil)-availableGPUs) * 5
 		} else {
 			score += int(availableGPUs) * 5
 		}
@@ -432,4 +470,31 @@ func calculateResourceScore(node corev1.Node) int {
 	}
 
 	return score
+}
+
+// availableJobGPUs separates distinct MIG device profiles from whole GPUs.
+func availableJobGPUs(node corev1.Node, job *gryviav1.GryviaAIJob, usage map[string]int64) int64 {
+	if job.Spec.MigProfile == "" {
+		return getAvailableGPUs(node, usage)
+	}
+	q := node.Status.Allocatable[MigResourceName(job.Spec.MigProfile)]
+	free := q.Value() - usage[node.Name]
+	if free < 0 {
+		return 0
+	}
+	return free
+}
+
+// compactRank is exact best-fit by free device count, not used GPU count.
+// Existing scoring breaks ties. Dataset locality and topology grouping still
+// take precedence; this is an opt-in advisory packing strategy.
+func compactRank(scored []NodeScore, nodes []corev1.Node, job *gryviav1.GryviaAIJob, usage map[string]int64) []NodeScore {
+	free := make(map[string]int64, len(nodes))
+	for _, node := range nodes {
+		free[node.Name] = availableJobGPUs(node, job, usage)
+	}
+	sort.SliceStable(scored, func(i, j int) bool {
+		return free[scored[i].NodeName] < free[scored[j].NodeName]
+	})
+	return scored
 }

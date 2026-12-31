@@ -78,3 +78,31 @@ func TestAIJobTopologyPlacementOff(t *testing.T) {
 		}
 	}
 }
+
+func TestAIJobRequiredTopologyBuildsHardAffinity(t *testing.T) {
+	job := topologyJob("train")
+	job.Annotations = map[string]string{scheduler.AnnotationRequiredTopology: "ib-block"}
+	r, c := newAIJobReconciler(job, blockNode("a1", "b1"), blockNode("a2", "b1"), blockNode("b1", "b2"))
+	reconcileN(t, r, "train", 3)
+	got := getAIJob(t, c, "train")
+	if got.Status.PlacementTopology != scheduler.LabelIBBlock+"=b1" {
+		t.Fatalf("required topology status=%q", got.Status.PlacementTopology)
+	}
+	bj := &batchv1.Job{}
+	if !exists(t, c, bj, "train") {
+		t.Fatal("workload not created")
+	}
+	aff := bj.Spec.Template.Spec.Affinity
+	if aff == nil || aff.NodeAffinity == nil || aff.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution == nil {
+		t.Fatal("missing hard affinity")
+	}
+	terms := aff.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms
+	for _, term := range terms {
+		for _, exp := range term.MatchExpressions {
+			if exp.Key == scheduler.LabelIBBlock && len(exp.Values) == 1 && exp.Values[0] == "b1" {
+				return
+			}
+		}
+	}
+	t.Fatalf("hard topology expression missing: %+v", terms)
+}

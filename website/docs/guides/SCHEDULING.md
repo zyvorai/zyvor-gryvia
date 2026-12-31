@@ -92,6 +92,36 @@ With `--topology-placement` (chart `aiOperator.topologyPlacement`, off by defaul
 
 The group is recorded in `status.placementTopology` (`gryvia.io/ib-block=b2`) and in the `Scheduled` condition message, and the pods get soft preferred node affinity (weight 80) toward it. Like the rest of the operator's placement it is advisory unless `gryvia.io/pin-placement: "true"` is set. Elastic jobs and Kueue-managed jobs are not grouped (Kueue's own topology-aware scheduling does that: see [platform completion](https://github.com/zyvorai/gryvia/blob/main/docs/platform-completion.md#scheduling-and-federation)). Per-job opt-out: annotation `gryvia.io/topology-placement: "false"`. Unit-tested with fake clients (`pkg/scheduler/topology_test.go`, `controllers/gryviaaijob_topology_test.go`); not run on an InfiniBand fabric.
 
+### Required topology and compact placement
+
+A fixed multi-node GPU job can specify `gryvia.io/required-topology: "ib-block"`
+or `"rack"` to require one exact domain. Unlike the advisory flag this does
+not fall back to other domains or levels. The operator waits when no domain
+fits, checks the selected labels again before creating the workload, and
+intersects **required** pod node affinity with the domain label. The
+per-job annotation does not require the advisory topology flag.
+
+Only built-in placement for fixed GPU workloads supports required topology;
+elastic, Kueue, KAI and Volcano scheduling are deliberately rejected for this
+annotation. It does not provide simultaneous pod admission or enforce
+one replica per node; kube-scheduler still controls final placement, and
+user affinity may further restrict the selected domain. Labels must accurately
+describe the fabric. Existing scheduled jobs are not migrated.
+
+`gryvia.io/placement-strategy: "compact"` ranks eligible nodes by smallest
+remaining count of the requested GPU resource, then existing score order.
+Unlike the older `pack` weighted score it selects by absolute best-fit even
+across different GPU capacities. Dataset locality and topology grouping may
+take precedence. It is advisory unless placement is pinned.
+
+Placement counts all **bound non-terminal pods**, including Pending pods,
+and tracks each explicit MIG profile separately. It accounts for concurrent
+restartable init sidecars and the peak regular init demand and excludes
+cordoned nodes. In-memory placement holds still apply only to whole-GPU
+requests; MIG profile reservations before pod binding are not implemented.
+The Kubernetes scheduler remains authoritative. Hardware validation is pending.
+
+
 ### Design sketch
 
 Design sketch, not accepted by the current CRD schema (there is no `scheduling` field). Topology preference values (`same-node`, `same-rack`, `same-zone`, `any`) are not implemented as such; the opt-in group placement above and Kueue's topology-aware scheduling cover the block and rack cases.
