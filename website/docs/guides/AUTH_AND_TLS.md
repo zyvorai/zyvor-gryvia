@@ -27,18 +27,19 @@ Scripts and `curl` can skip the login and send the key directly:
 curl -k -H "Authorization: Bearer $GRYVIA_API_KEY" https://<host>/api/cluster/stats
 ```
 
-### The default key
+### The key
 
-Installs default to the well-known lab key `Admin@321` so a quick start needs no setup. While it is in
-use the dashboard shows a dismissible warning. Before exposing Gryvia to anyone else pick one of:
+With `auth.apiKey` empty, the default, the chart generates a random key on the first install and keeps the installed
+one on upgrades. Installs made before this used the published key `Admin@321`; an upgrade keeps it and the dashboard
+shows a warning, so replace it. Your choices:
 
 ```bash
 # 1. Your own key
 helm upgrade --install gryvia oci://ghcr.io/zyvorai/charts/gryvia -n gryvia-system \
   --set auth.apiKey='a-long-random-secret'
 
-# 2. Let the chart generate a random key once and keep it across upgrades
-helm upgrade --install gryvia oci://ghcr.io/zyvorai/charts/gryvia -n gryvia-system --set auth.apiKey=
+# 2. The default: a key generated once and kept across upgrades
+helm upgrade --install gryvia oci://ghcr.io/zyvorai/charts/gryvia -n gryvia-system
 kubectl -n gryvia-system get secret gryvia-api-key -o jsonpath='{.data.GRYVIA_API_KEY}' | base64 -d
 
 # 3. A Secret you manage (key: GRYVIA_API_KEY)

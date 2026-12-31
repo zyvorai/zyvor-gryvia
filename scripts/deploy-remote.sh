@@ -25,8 +25,7 @@
 # Environment:
 #   GRYVIA_API_KEY          Gateway bearer / dashboard password. Unset: the installed key is kept (the
 #                           gryvia-api-key Secret, then ~/.gryvia/api-key on the host), and a first install
-#                           uses the lab default Admin@321, so set your own for anything reachable from an
-#                           untrusted network. The key in use is saved to ~/.gryvia/api-key (mode 600).
+#                           generates a random one. The key in use is saved to ~/.gryvia/api-key (mode 600).
 #   GRYVIA_REMOTE_SUBDIR    checkout dir relative to the remote $HOME
 #                           (default: .deployments/gryvia)
 #   GRYVIA_NETRA_URL        Netra controller for real network flows, e.g. https://<netra-public-ip>:30870
@@ -209,7 +208,7 @@ source scripts/lib/deploy-guards.sh
 deploy_disk_guard /
 
 # API key (dashboard password for user "admin"): explicit GRYVIA_API_KEY, else the key already
-# installed (so a redeploy does not reset a rotated key), else the lab default on a first install.
+# installed (so a redeploy does not reset a rotated key), else a random key on a first install.
 deploy_resolve_api_key $(printf '%q' "${API_KEY_LOCAL}")
 echo "API key source: \$API_KEY_SOURCE"
 
@@ -355,13 +354,13 @@ done
 
 echo "GRYVIA_UI=https://\$(hostname -I | awk '{print \$1}'):\$UI_NODEPORT"
 if [[ "\$API_KEY" == "Admin@321" ]]; then
-  echo "Sign in as: admin / \$API_KEY  (the lab default; saved in ~/.gryvia/api-key on the host)"
+  echo "Sign in as: admin / \$API_KEY  (the published lab key; saved in ~/.gryvia/api-key on the host)"
 else
   echo "Sign in as: admin  (key saved in ~/.gryvia/api-key on the host; not printed)"
 fi
 echo "Read the key: kubectl -n gryvia-system get secret gryvia-api-key -o jsonpath='{.data.GRYVIA_API_KEY}' | base64 -d"
 if [[ "\$API_KEY" == "Admin@321" ]]; then
-  echo "WARNING: this is the default lab credential. Set GRYVIA_API_KEY for anything reachable from an untrusted network."
+  echo "WARNING: this install still uses the published lab key. Redeploy with GRYVIA_API_KEY=<long random secret>."
 fi
 EOF
 )

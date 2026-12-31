@@ -82,9 +82,9 @@ has "sets the API key" "auth.apiKey=s3cret"
 has "uses the NodePort" "ui.service.nodePort=30443"
 has "passes extra values through" "gpuOperator.autoRegister=false"
 has "pins the chart version" "--version 0.2.0"
-lacks "no lab-key warning with a custom key" "well-known lab key"
+lacks "no lab-key warning with a custom key" "published lab key"
 run "${UBUNTU[@]}" GRYVIA_FAKE_HAS_GPU=0 -- server --dry-run
-has "warns about the default key" "well-known lab key"
+lacks "no fixed default key" "Admin@321"
 run "${UBUNTU[@]}" GRYVIA_FAKE_HAS_GPU=0 -- server --dry-run --chart ./helm/gryvia --chart-version 9.9.9
 has "builds the dependency for a local chart" "helm dependency build ./helm/gryvia"
 lacks "ignores --chart-version for a local chart" "--version 9.9.9"

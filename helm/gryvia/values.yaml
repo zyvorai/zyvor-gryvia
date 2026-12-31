@@ -514,12 +514,13 @@ workspaceProxy:
   existingSecret: ""
 
 # Sign-in. The dashboard and API use one shared bearer key (login: admin / <key>).
-# LAB DEFAULT: the key below is well known (Admin@321) and the dashboard shows a warning while it is
-# in use. For anything reachable from an untrusted network set your own (--set auth.apiKey=<secret>),
-# use an existing Secret, or set apiKey to "" to have the chart generate a random key once
-# (read it back: kubectl -n gryvia-system get secret gryvia-api-key -o jsonpath='{.data.GRYVIA_API_KEY}' | base64 -d).
+# With apiKey empty the chart generates a random key on the first install and keeps the installed one on
+# upgrades. Read it back with:
+#   kubectl -n gryvia-system get secret gryvia-api-key -o jsonpath='{.data.GRYVIA_API_KEY}' | base64 -d
+# Set apiKey or existingSecret to use your own. Tools that render the chart without access to the cluster
+# (helm template, some GitOps controllers) cannot see the installed key, so give them one of the two.
 auth:
-  apiKey: "Admin@321"
+  apiKey: ""
   # Existing Secret holding the key under `GRYVIA_API_KEY`; overrides apiKey.
   existingSecret: ""
 

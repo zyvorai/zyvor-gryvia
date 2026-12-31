@@ -13,7 +13,7 @@
 #   GRYVIA_CHART      chart reference (default: oci://ghcr.io/zyvorai/charts/gryvia)
 #   GRYVIA_NAMESPACE  namespace (default: gryvia-system)
 #   GRYVIA_API_KEY    sign-in key; the dashboard login is admin / <key>
-#                     (default: the well-known lab key Admin@321 - change it on shared clusters)
+#                     (default: keep the installed key; on a first install, generate a random one)
 #   GRYVIA_NODEPORT   expose the dashboard on this NodePort (default: ClusterIP; use port-forward)
 #   GRYVIA_NVIDIA     1 = also install NVIDIA's GPU Operator (driver, container toolkit, device plugin,
 #                     DCGM) so GPU nodes get ready without manual setup: sets nvidia.enabled=true
@@ -30,7 +30,7 @@ set -euo pipefail
 
 NS="${GRYVIA_NAMESPACE:-gryvia-system}"
 CHART="${GRYVIA_CHART:-oci://ghcr.io/zyvorai/charts/gryvia}"
-KEY="${GRYVIA_API_KEY:-Admin@321}"
+KEY="${GRYVIA_API_KEY:-}"
 
 # K3s and Zyvor Kubeza nodes ship kubectl inside their own binary (`k3s kubectl`, `zkube kubectl`) and no
 # standalone kubectl. Use it when there is none, so the installer runs on such a node as it is.
@@ -62,7 +62,25 @@ for tool in kubectl helm; do
 done
 kubectl version --request-timeout=10s >/dev/null 2>&1 || { echo "cannot reach a cluster with kubectl (current context: $(kubectl config current-context 2>&1))" >&2; exit 1; }
 
-args=(upgrade --install gryvia "$CHART" --namespace "$NS" --create-namespace --set namespace.create=false --set "auth.apiKey=$KEY" --wait --timeout 300s)
+args=(upgrade --install gryvia "$CHART" --namespace "$NS" --create-namespace --set namespace.create=false --wait --timeout 300s)
+# Keep the installed sign-in. A failed lookup stops the install (set -e) rather than replacing the key.
+KEY_SECRET=""
+if [[ -z "$KEY" ]]; then
+  KEY_SECRET="$(kubectl -n "$NS" get deployment gryvia-api-gateway --ignore-not-found -o jsonpath='{.spec.template.spec.containers[*].env[?(@.name=="GRYVIA_API_KEY")].valueFrom.secretKeyRef.name}')"
+  if [[ -n "$KEY_SECRET" && "$KEY_SECRET" != "gryvia-api-key" ]]; then
+    args+=(--set "auth.existingSecret=$KEY_SECRET")
+  else
+    KEY_SECRET=""
+    stored="$(kubectl -n "$NS" get secret gryvia-api-key --ignore-not-found -o jsonpath='{.data.GRYVIA_API_KEY}')"
+    if [[ -n "$stored" ]]; then
+      KEY="$(printf '%s' "$stored" | base64 -d)"
+    else
+      KEY="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+    fi
+  fi
+fi
+# helm --set treats backslashes, commas and braces as syntax.
+[[ -n "$KEY" ]] && args+=(--set-string "auth.apiKey=$(printf '%s' "$KEY" | sed 's/[\\,{}]/\\&/g')")
 [[ -n "${GRYVIA_VERSION:-}" ]] && args+=(--version "$GRYVIA_VERSION")
 if [[ "${GRYVIA_NVIDIA:-}" == "1" ]]; then args+=(--set nvidia.enabled=true); fi
 if [[ "${GRYVIA_HOST_DRIVER:-}" == "1" ]]; then args+=(--set nvidia.driver.enabled=false); fi
@@ -98,7 +116,11 @@ if [[ -n "${GRYVIA_NODEPORT:-}" ]]; then
 else
   echo "Dashboard: kubectl -n $NS port-forward svc/gryvia-ui 8443:443   then open https://localhost:8443"
 fi
-echo "Sign in as: admin / $KEY   (self-signed certificate: accept the browser warning once)"
+if [[ -n "$KEY_SECRET" ]]; then
+  echo "Sign in as: admin, with the GRYVIA_API_KEY value in Secret $KEY_SECRET"
+else
+  echo "Sign in as: admin / $KEY   (self-signed certificate: accept the browser warning once)"
+fi
 if [[ "$KEY" == "Admin@321" ]]; then
-  echo "WARNING: this is the default lab credential. Set GRYVIA_API_KEY for anything reachable from an untrusted network."
+  echo "WARNING: this install still uses the published lab key. Re-run with GRYVIA_API_KEY=<long random secret>."
 fi

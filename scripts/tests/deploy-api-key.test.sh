@@ -42,9 +42,10 @@ b64() { printf '%s' "$1" | base64 | tr -d '\n'; }
 echo "== first install: nothing saved, no secret"
 unset SAVED FAKE_SECRET_B64 FAKE_KUBECTL_FAIL
 out="$(run "")"
-check "uses the lab default" "$(field "$out" 1)" "Admin@321"
-check "says it is the default" "$(field "$out" 2)" "the lab default (first install)"
-check "saves it to the file" "$(field "$out" 3)" "Admin@321"
+check "generates a 48 hex character key" "$([[ "$(field "$out" 1)" =~ ^[0-9a-f]{48}$ ]] && echo yes)" yes
+check "says it was generated" "$(field "$out" 2)" "generated (first install)"
+check "saves it to the file" "$(field "$out" 3)" "$(field "$out" 1)"
+check "a second first install gets another key" "$([[ "$(field "$(run "")" 1)" != "$(field "$out" 1)" ]] && echo yes)" yes
 check "file mode 600" "$(field "$out" 4)" "600"
 
 echo "== a rotated key in the cluster Secret is kept on a plain redeploy"

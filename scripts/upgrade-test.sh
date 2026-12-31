@@ -306,7 +306,7 @@ run_step "prepare base chart" prep_chart "$BASE_CHART_DIR"
 run_step "prepare head chart" prep_chart "$HEAD_CHART"
 
 kc create namespace "$NS" --dry-run=client -o yaml | kc apply -f - >/dev/null
-run_step "install base chart" hm upgrade --install gryvia "$BASE_CHART_DIR" -n "$NS" "${DEMO_VALUES[@]}" ${BASE_SET[@]+"${BASE_SET[@]}"} --wait --timeout 300s
+run_step "install base chart" hm upgrade --install gryvia "$BASE_CHART_DIR" -n "$NS" "${DEMO_VALUES[@]}" --set auth.apiKey=Admin@321 ${BASE_SET[@]+"${BASE_SET[@]}"} --wait --timeout 300s
 run_step "base deployments rolled out" wait_deployments
 # Today's demo data goes into the base release. kubectl applies each object on its own, so a base older than the
 # data (a released chart predates newer kinds and fields) accepts what it can and rejects the rest. For a released

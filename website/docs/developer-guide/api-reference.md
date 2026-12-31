@@ -33,7 +33,7 @@ The token is one of:
 
 | Token | Role | How you get it |
 |-------|------|----------------|
-| The API key (`GRYVIA_API_KEY`, chart `auth.apiKey`) | **admin** | You set it. The default lab key `Admin@321` is well known; change it. |
+| The API key (`GRYVIA_API_KEY`, chart `auth.apiKey`) | **admin** | You set it, or it is generated on the first install. |
 | A signed session (`gs1.` prefix, 8 hours by default) | **admin** | `POST /api/auth/login` with `{"username": "admin", "password": "<api key>"}` |
 | An OIDC JWT (when `OIDC_ENABLED=true`) | **tenant** (or **admin** if its `groups` contain a value of `GRYVIA_OIDC_ADMIN_GROUPS`) | Your identity provider |
 

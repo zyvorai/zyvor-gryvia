@@ -6,7 +6,7 @@
 #
 #   ./deploy.sh                         # install, wait, then apply production-deployment.yaml
 #   SKIP_EXAMPLES=1 ./deploy.sh         # install only
-#   GRYVIA_API_KEY=... ./deploy.sh      # sign-in key (default: the well-known lab key Admin@321)
+#   GRYVIA_API_KEY=... ./deploy.sh      # sign-in key (default: keep the installed one, or generate)
 #
 # This runs scripts/install.sh with GRYVIA_CHART=./helm/gryvia (helm install of the chart with
 # namespace.create=false and --create-namespace, waiting for the workloads), then waits for the gateway and

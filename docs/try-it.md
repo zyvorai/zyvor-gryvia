@@ -39,8 +39,8 @@ kubectl -n gryvia-system get deploy        # gryvia-api-gateway, gryvia-gpu-oper
 gryvia status
 ```
 
-**2. You can sign in.** The user is `admin`; the password is the `auth.apiKey` you set (`Admin@321` on a lab install).
-To read the key in use:
+**2. You can sign in.** The user is `admin`; the password is the API key: the one you set, or the one generated on the
+first install (`./scripts/kind-demo.sh` uses `Admin@321` for its local throwaway cluster). To read the key in use:
 
 ```bash
 kubectl -n gryvia-system get secret gryvia-api-key -o jsonpath='{.data.GRYVIA_API_KEY}' | base64 -d; echo

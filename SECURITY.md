@@ -54,10 +54,11 @@ penetration tested, and the OIDC and tenant paths have only been tested against 
 
 ### The shared key and sessions
 
-- **Well-known lab default.** Installs default to the key `Admin@321` so a quick start works. The dashboard shows a
-  warning while it is in use. **Change it** for anything reachable from an untrusted network: `--set auth.apiKey=<secret>`,
-  an existing Secret, or `auth.apiKey=""` to generate a random one. `scripts/deploy-remote.sh` keeps the key that is
-  already installed on a redeploy and uses the default only on a first install.
+- **Generated key.** With `auth.apiKey` empty (the default) the chart and the install scripts generate a random key on
+  the first install and keep the installed one afterwards. Releases up to and including this change's predecessor
+  installed the published key `Admin@321`; an upgrade keeps it, and the dashboard warns while it is in use.
+  **Change it** with `--set auth.apiKey=<secret>` or an existing Secret. `scripts/kind-demo.sh` still uses it, for a
+  local throwaway cluster only.
 - **Login hardening.** `POST /api/auth/login` compares credentials in constant time, slows failed attempts and is rate
   limited per client address (10 per minute). It returns a signed session token that expires after 8 hours
   (`GRYVIA_SESSION_TTL_SECONDS`), so the browser never stores the API key; rotating the key (or `GRYVIA_SESSION_SECRET`)
