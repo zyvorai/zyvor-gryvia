@@ -57,6 +57,14 @@ func ParseFragmentationProfile(raw string) ([]DemandWidth, error) {
 }
 
 func ValidateFragmentation(job *gryviav1.GryviaAIJob) error {
+	if raw := job.Annotations[AnnotationAdaptiveFragmentation]; raw != "" {
+		if raw != "true" && raw != "false" {
+			return fmt.Errorf("%s must be true or false", AnnotationAdaptiveFragmentation)
+		}
+		if raw == "true" && job.Annotations[AnnotationPlacementStrategy] != StrategyFragmentation {
+			return fmt.Errorf("%s requires placement-strategy: fragmentation", AnnotationAdaptiveFragmentation)
+		}
+	}
 	if job.Annotations[AnnotationPlacementStrategy] != StrategyFragmentation {
 		if job.Annotations[AnnotationFragmentationProfile] != "" {
 			return fmt.Errorf("%s requires placement-strategy: fragmentation", AnnotationFragmentationProfile)
