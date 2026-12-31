@@ -21,7 +21,7 @@ cluster is not covered by a CI workflow yet. Kueue stays the supported productio
 
 Waiting jobs are ordered before each admission, independently of reconcile order. The gate skips candidates whose quota/gang plan cannot be admitted, so an oversized head does not block smaller fitting jobs. Already-admitted Pending jobs retain their reservation while placement retries. This ordering checks cluster capacity and queue policy; it does not guarantee that a candidate's exact node requirements fit.
 
-What it does **not** do: backfill by predicted duration, multi-resource DRF, or time-sliced fairness. It remains an opt-in Kubernetes admission gate, not a macOS/Metal runtime.
+What it does **not** do: backfill by predicted duration, hard admission limits for CPU/RAM/VRAM, or time-sliced fairness. It remains an opt-in Kubernetes admission gate, not a macOS/Metal runtime.
 
 GPU jobs fail closed when policy, queue identity, active allocation accounting or capacity reads cannot be validated: they stay native-Queued with a reason and retry every 15 seconds. CPU-only jobs bypass the GPU queue gate. Fixing the policy releases held jobs normally; running jobs are unaffected by this Pending-job gate.
 
@@ -93,7 +93,47 @@ by queue name, then FIFO within a queue. Flat policies retain share/FIFO orderin
 Preemption in hierarchical policies protects every affected ancestor's guarantee
 (or existing usage if already below guarantee), crediting the incoming minimum
 allocation to shared ancestors. Admission does not preempt to make space under
-an already exhausted quota. This is GPU-only accounting, not multi-resource DRF.
+an already exhausted quota. The default remains GPU-only accounting; opt into multi-resource ordering below.
+
+## Multi-resource fair-share and backfill protection
+
+The optional top-level `dominantCapacity` enables weighted dominant-resource
+ordering. Each queue's share is the maximum of its aggregate GPU, CPU, RAM or
+declared VRAM usage divided by the configured common resource capacity, divided
+by queue weight. Priority still sorts first; hierarchy is respected.
+
+```yaml
+dominantCapacity:
+  gpuMilli: 8000
+  cpuMilli: 64000
+  memoryMiB: 262144
+  vramMiB: 640000
+backfillHoldAfter: 1h
+queues:
+  - name: research
+    guaranteeGPU: 4000
+    borrow: true
+  - name: production
+    guaranteeGPU: 4000
+    borrow: true
+```
+
+These denominators are administrator-maintained, not discovered physical
+capacity. If set, GPU must be positive; zero other dimensions are ignored.
+CPU/RAM are trainer pod requests (limits as fallback), multiplied by the full
+reserved replica count. VRAM is declared MiB per pod using
+`gryvia.io/gpu-memory`. Missing requests count as zero; sidecars, CPU-only
+jobs, node overhead and measured utilization are not counted. This affects
+ordering and victim fairness tie-breaking only; GPU admission caps still apply,
+and Kubernetes/runtime enforce actual resource placement and isolation.
+
+An optional `backfillHoldAfter` (Go duration, zero disables it) stops accepting
+later queued candidates behind an aged, aggregate-capacity-blocked job. Jobs
+that cannot fit total advertised GPU capacity or current queue caps are skipped.
+This is a conservative anti-starvation guard, not a predicted start-time
+scheduler: it can idle GPUs and does not guarantee node fit or release time.
+Existing admitted jobs are not affected. Without these settings, historical
+GPU-only ordering and backfill behavior remain unchanged.
 
 ## Submit jobs
 
