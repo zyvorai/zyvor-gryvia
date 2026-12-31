@@ -61,7 +61,7 @@ gryvia:
     agents:
       enabled: true
       # A released tag, not latest, so the air-gap image list (deploy/airgap/images.txt) is exact.
-      image: ghcr.io/zyvorai/gryvia-agent-runtime:1.0.0
+      image: ghcr.io/zyvorai/gryvia-agent-runtime:0.1.0
 
 zyntra:
   enabled: true
