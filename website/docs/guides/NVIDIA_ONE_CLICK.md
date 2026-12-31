@@ -15,8 +15,12 @@ GPU Operator: driver, toolkit, device plugin, DCGM. Checklist: docs/gpu-validati
 
 ## Training fabric
 
+The upgrade commands below keep the values of the installed release (`--reset-then-reuse-values`, Helm 3.14 or
+newer). Without it, settings from earlier installs and upgrades go back to the chart defaults.
+
 ```bash
 helm upgrade gryvia oci://ghcr.io/zyvorai/charts/gryvia -n gryvia-system \
+  --reset-then-reuse-values \
   --set nvidia.enabled=true \
   --set nvidia.driver.rdma.enabled=true \
   --set nvidia.gds.enabled=true \
@@ -36,7 +40,8 @@ the policy by hand instead, leave the flag off and `kubectl apply -f examples/nv
 ## Inference (NIM)
 
 ```bash
-helm upgrade gryvia ... \
+helm upgrade gryvia oci://ghcr.io/zyvorai/charts/gryvia -n gryvia-system \
+  --reset-then-reuse-values \
   --set nvidiaNim.enabled=true \
   --set nvidiaNim.ngcApiKey="$NGC_API_KEY"
 kubectl apply -f examples/nvidia/nim-service.yaml
@@ -98,7 +103,8 @@ Manager; look for it inside the `nvidia-driver-daemonset` pod rather than for a 
 ## Enable GPU sharing (one switch)
 
 ```bash
-helm upgrade gryvia ... \
+helm upgrade gryvia oci://ghcr.io/zyvorai/charts/gryvia -n gryvia-system \
+  --reset-then-reuse-values \
   --set nvidiaPlatform.timeSlicing.enabled=true \
   --set nvidiaPlatform.timeSlicing.replicas=4
 ```
