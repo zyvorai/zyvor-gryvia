@@ -133,6 +133,10 @@ func nativeJobResources(job *gryviav1.GryviaAIJob, vram int64) (scheduler.Native
 func NativeAllocationFromAIJob(job *gryviav1.GryviaAIJob) (scheduler.NativeAllocation, bool, error) {
 	switch job.Status.Phase {
 	case "Scheduling", "Running":
+	case PhasePreempted:
+		if !meta.IsStatusConditionTrue(job.Status.Conditions, ConditionNativePreemptionDraining) {
+			return scheduler.NativeAllocation{}, false, nil
+		}
 	case "Pending":
 		if !meta.IsStatusConditionTrue(job.Status.Conditions, ConditionNativeAdmitted) {
 			return scheduler.NativeAllocation{}, false, nil
@@ -152,7 +156,7 @@ func NativeAllocationFromAIJob(job *gryviav1.GryviaAIJob) (scheduler.NativeAlloc
 		return scheduler.NativeAllocation{}, false, err
 	}
 	return scheduler.NativeAllocation{
-		WorkloadID: w.ID, Queue: w.Queue, Priority: w.Priority, GPU: int64(w.Replicas) * w.GPUPerPod, Preemptible: w.Preemptible,
+		WorkloadID: w.ID, Queue: w.Queue, Priority: w.Priority, GPU: int64(w.Replicas) * w.GPUPerPod, Preemptible: w.Preemptible && job.Status.Phase != PhasePreempted,
 		Resources: resources,
 	}, true, nil
 }
@@ -171,8 +175,9 @@ const (
 )
 
 type nativePolicyFile struct {
-	DominantCapacity  scheduler.NativeResources `json:"dominantCapacity"`
-	BackfillHoldAfter string                    `json:"backfillHoldAfter"`
+	CheckpointPreemption bool                      `json:"checkpointPreemption"`
+	DominantCapacity     scheduler.NativeResources `json:"dominantCapacity"`
+	BackfillHoldAfter    string                    `json:"backfillHoldAfter"`
 	Queues []struct {
 		Name         string  `json:"name"`
 		Parent       string  `json:"parent"`
@@ -188,14 +193,14 @@ func isNativeQueued(job *gryviav1.GryviaAIJob) bool {
 	return meta.IsStatusConditionTrue(job.Status.Conditions, ConditionNativeQueued)
 }
 
-func (r *GryviaAIJobReconciler) nativeEngine(ctx context.Context) (*scheduler.NativeQueueEngine, error) {
+func (r *GryviaAIJobReconciler) nativeEngine(ctx context.Context) (*scheduler.NativeQueueEngine, bool, error) {
 	var cm corev1.ConfigMap
 	if err := r.Get(ctx, types.NamespacedName{Namespace: NativeConfigNamespace, Name: NativeConfigMapName}, &cm); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	var f nativePolicyFile
 	if err := yaml.Unmarshal([]byte(cm.Data["policy.yaml"]), &f); err != nil {
-		return nil, fmt.Errorf("policy.yaml: %w", err)
+		return nil, false, fmt.Errorf("policy.yaml: %w", err)
 	}
 	var pols []scheduler.NativeQueuePolicy
 	for _, q := range f.Queues {
@@ -204,19 +209,22 @@ func (r *GryviaAIJobReconciler) nativeEngine(ctx context.Context) (*scheduler.Na
 	}
 	engine, err := scheduler.NewNativeQueueEngine(pols)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	var hold time.Duration
 	if f.BackfillHoldAfter != "" {
 		hold, err = time.ParseDuration(f.BackfillHoldAfter)
 		if err != nil {
-			return nil, fmt.Errorf("backfillHoldAfter: %w", err)
+			return nil, false, fmt.Errorf("backfillHoldAfter: %w", err)
 		}
 	}
 	if err := engine.ConfigureFairShare(f.DominantCapacity, hold); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return engine, nil
+	if f.CheckpointPreemption && !r.CheckpointGuard {
+		return nil, false, fmt.Errorf("checkpointPreemption requires the checkpoint guard")
+	}
+	return engine, f.CheckpointPreemption, nil
 }
 
 // nativeQueueGate runs the native DRF/gang/preemption admission for a Pending (or native-Queued) job.
@@ -252,7 +260,8 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 		return queue(reason, "native queue admission blocked: "+err.Error())
 	}
 	var err error
-	engine, err = r.nativeEngine(ctx)
+	var checkpointPreemption bool
+	engine, checkpointPreemption, err = r.nativeEngine(ctx)
 	if err != nil {
 		return fail("NativePolicyUnavailable", err)
 	}
@@ -268,6 +277,7 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 	if err := r.List(ctx, &jobs); err != nil {
 		return fail("NativeListFailed", err)
 	}
+	draining := false
 	for i := range jobs.Items {
 		j := &jobs.Items[i]
 		if j.Namespace == job.Namespace && j.Name == job.Name {
@@ -281,6 +291,12 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 			return fail("NativeAccountingInvalid", err)
 		}
 		if active {
+			if j.Status.Phase == PhasePreempted {
+				draining = true
+			}
+			if checkpointPreemption && !guardedPreemptionEligible(j) {
+				a.Preemptible = false
+			}
 			allocs = append(allocs, a)
 		}
 	}
@@ -338,7 +354,7 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 		now := time.Now()
 		for _, candidate := range ordered {
 			candidatePlan, candidateErr := engine.PlanAdmission(candidate, allocs, free)
-			if candidateErr != nil || !candidatePlan.Allow || candidatePlan.NeedGPU < int64(candidate.Replicas)*candidate.GPUPerPod || (r.CheckpointGuard && len(candidatePlan.Victims) > 0) {
+			if candidateErr != nil || !candidatePlan.Allow || candidatePlan.NeedGPU < int64(candidate.Replicas)*candidate.GPUPerPod || (len(candidatePlan.Victims) > 0 && (draining || (r.CheckpointGuard && !checkpointPreemption))) {
 				if engine.HoldForBackfill(candidate, allocs, free, total, now) {
 					if candidate.ID != w.ID {
 						return queue("BackfillCapacityHeld", "holding GPU capacity for aged workload "+candidate.ID)
@@ -359,16 +375,31 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 		// Never admit a partial plan and then launch the full declared workload.
 		err, plan.Reason = scheduler.ErrGangUnsatisfied, "partial admission requires workload resizing; waiting for full declared shape"
 	}
-	if err == nil && len(plan.Victims) > 0 && r.CheckpointGuard {
-		// Victims cannot be checkpointed by this gate; never evict through an active checkpoint guard.
-		err, plan.Reason = scheduler.ErrNoPreemptionPlan, "preemption deferred: checkpoint guard active"
+	if err == nil && len(plan.Victims) > 0 {
+		if draining {
+			return queue("PreemptionDraining", "waiting for previously preempted workloads to release GPU capacity")
+		}
+		if r.CheckpointGuard && !checkpointPreemption {
+			err, plan.Reason = scheduler.ErrNoPreemptionPlan, "preemption deferred: checkpoint guard active"
+		} else if checkpointPreemption {
+			ready, perr := r.prepareNativePreemption(ctx, plan.Victims, job)
+			if perr != nil {
+				return fail("PreemptionCheckpointUnavailable", perr)
+			}
+			if !ready {
+				return queue("PreemptionCheckpointPending", "waiting for fresh checkpoints from all selected preemption victims")
+			}
+		}
 	}
 	switch {
 	case err == nil:
 		for _, v := range plan.Victims {
-			if perr := r.nativePreempt(ctx, v, job); perr != nil {
+			if perr := r.nativePreempt(ctx, v, job, checkpointPreemption); perr != nil {
 				return true, ctrl.Result{}, perr
 			}
+		}
+		if len(plan.Victims) > 0 {
+			return queue("PreemptionDraining", "waiting for selected preemption victims to release GPU capacity")
 		}
 		if job.Status.Phase == PhaseQueued || !meta.IsStatusConditionTrue(job.Status.Conditions, ConditionNativeAdmitted) {
 			released := job.Status.Phase == PhaseQueued
@@ -416,26 +447,54 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 }
 
 // nativePreempt marks one victim Preempted; the existing PhasePreempted path tears its workload down.
-func (r *GryviaAIJobReconciler) nativePreempt(ctx context.Context, v scheduler.PreemptionVictim, by *gryviav1.GryviaAIJob) error {
-	var ns, name string
-	for i := 0; i < len(v.WorkloadID); i++ {
-		if v.WorkloadID[i] == '/' {
-			ns, name = v.WorkloadID[:i], v.WorkloadID[i+1:]
-			break
-		}
+func (r *GryviaAIJobReconciler) nativePreempt(ctx context.Context, v scheduler.PreemptionVictim, by *gryviav1.GryviaAIJob, checkpointRequired bool) error {
+	victim, err := r.nativeVictim(ctx, v, by)
+	if err != nil {
+		return err
 	}
-	var victim gryviav1.GryviaAIJob
-	if err := r.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &victim); err != nil {
-		return client.IgnoreNotFound(err)
+	// A cancelled or edited requester must be replanned, not evict more work.
+	var requester gryviav1.GryviaAIJob
+	if err := r.Get(ctx, types.NamespacedName{Namespace: by.Namespace, Name: by.Name}, &requester); err != nil {
+		return err
+	}
+	if requester.UID != by.UID || requester.Generation != by.Generation || requester.Annotations[AnnotationCancel] == "true" ||
+		!requester.DeletionTimestamp.IsZero() || (requester.Status.Phase != PhasePending &&
+			!(requester.Status.Phase == PhaseQueued && isNativeQueued(&requester))) {
+		return fmt.Errorf("native preemption requester changed; replan")
+	}
+	planned, err := NativeWorkloadFromAIJob(by)
+	if err != nil {
+		return err
+	}
+	fresh, err := NativeWorkloadFromAIJob(&requester)
+	if err != nil {
+		return err
+	}
+	if fresh.Queue != planned.Queue || fresh.Priority != planned.Priority || fresh.Replicas != planned.Replicas ||
+		fresh.MinAvailable != planned.MinAvailable || fresh.GPUPerPod != planned.GPUPerPod {
+		return fmt.Errorf("native preemption requester allocation changed; replan")
+	}
+	if checkpointRequired {
+		ready, err := r.preemptionCheckpoint(ctx, victim, &requester, time.Now(), false)
+		if err != nil {
+			return err
+		}
+		if !ready {
+			return fmt.Errorf("native preemption checkpoint is not current; replan")
+		}
 	}
 	base := victim.DeepCopy()
 	victim.Status.Phase = PhasePreempted
 	victim.Status.Message = fmt.Sprintf("preempted by %s/%s (native scheduler)", by.Namespace, by.Name)
-	if err := r.Status().Patch(ctx, &victim, client.MergeFrom(base)); err != nil {
+	meta.SetStatusCondition(&victim.Status.Conditions, metav1.Condition{
+		Type: ConditionNativePreemptionDraining, Status: metav1.ConditionTrue, Reason: "EvictionStarted",
+		Message: "GPU allocation held until workload and nonterminal pods disappear", LastTransitionTime: metav1.Now(),
+	})
+	if err := r.Status().Patch(ctx, victim, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{})); err != nil {
 		return err
 	}
 	if r.Recorder != nil {
-		r.Recorder.Event(&victim, corev1.EventTypeWarning, "NativePreempted", victim.Status.Message)
+		r.Recorder.Event(victim, corev1.EventTypeWarning, "NativePreempted", victim.Status.Message)
 	}
 	return nil
 }

@@ -205,7 +205,8 @@ func (r *GryviaAIJobReconciler) reconcileAIJob(ctx context.Context, job *gryviav
 	log := r.Log.WithValues("gryviaaijob", job.Name)
 
 	// Cancel request (annotation gryvia.io/cancel=true): honoured until the job is terminal.
-	if job.Annotations[AnnotationCancel] == "true" && !isTerminalPhase(job.Status.Phase) {
+	if job.Annotations[AnnotationCancel] == "true" && !isTerminalPhase(job.Status.Phase) &&
+		!(job.Status.Phase == PhasePreempted && conditionTrue(job, ConditionNativePreemptionDraining)) {
 		return r.cancelJob(ctx, job)
 	}
 
@@ -217,6 +218,19 @@ func (r *GryviaAIJobReconciler) reconcileAIJob(ctx context.Context, job *gryviav
 		// The workload goes, the PVC stays. Usage metering needs a completion time.
 		if err := r.teardown(ctx, job, false); err != nil {
 			return ctrl.Result{}, err
+		}
+		if job.Status.Phase == PhasePreempted && conditionTrue(job, ConditionNativePreemptionDraining) {
+			drained, err := r.nativePreemptionDrained(ctx, job)
+			if err != nil {
+				return ctrl.Result{}, err
+			}
+			if !drained {
+				return ctrl.Result{RequeueAfter: nativeRequeue}, nil
+			}
+			r.updateCondition(job, ConditionNativePreemptionDraining, metav1.ConditionFalse, "CapacityReleased", "workload and nonterminal pods are gone")
+			now := metav1.Now()
+			job.Status.CompletionTime = &now
+			return ctrl.Result{}, r.Status().Update(ctx, job)
 		}
 		if job.Status.CompletionTime == nil {
 			now := metav1.Now()

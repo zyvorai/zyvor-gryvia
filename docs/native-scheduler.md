@@ -169,21 +169,65 @@ spec:
 ## Job lifecycle with the gate on
 
 1. New job: `Pending`. The gate computes free GPUs (sum of node allocatable `nvidia.com/gpu`, minus
-   milli-GPU held by `Scheduling`/`Running` jobs and by `Pending` jobs it already admitted).
+   milli-GPU held by `Scheduling`/`Running` jobs, admitted `Pending` jobs and native preemption victims still draining).
 2. **Admitted:** condition `NativeAdmitted=True`, the job proceeds to placement as usual.
 3. **Not admissible now** (queue max exceeded, gang does not fit, no safe preemption plan): phase `Queued`,
    condition `NativeQueued=True`, message says why, event `NativeQueued`. `status.queueExplanation` is
    set too: the reason as `category` (for a job that does not fit, `QuotaExhausted` or `InsufficientCapacity`), and
    the queue's guarantee, GPUs in use and borrowed when the queue has a policy. It is re-evaluated every 15
    seconds and released back to `Pending` when it fits.
-4. **Preemption:** chosen victims are set to `Preempted` (event `NativePreempted`); the existing
-   `Preempted` path tears their workload down.
+4. **Preemption:** chosen victims are set to `Preempted` (event `NativePreempted`) with
+   `NativePreemptionDraining=True`; teardown retains their reservations until the owned workload and nonterminal
+   pods disappear. The requester stays queued and is replanned on the next admission attempt.
 5. **Fail-closed:** missing/invalid policy, unknown queues and unreadable capacity/accounting hold GPU jobs in `Queued` with a `NativeQueued` reason. No new workload is created. CPU-only jobs bypass this GPU gate.
 
 ```bash
 kubectl get gryviaaijob -o custom-columns=NAME:.metadata.name,PHASE:.status.phase,MSG:.status.message
 kubectl describe gryviaaijob train-a        # conditions and NativeQueued / NativePreempted events
 ```
+
+## Checkpoint-aware preemption (opt-in)
+
+With the checkpoint guard enabled, native preemption remains disabled by
+default. Set the top-level `checkpointPreemption: true` in
+`gryvia-native-scheduler`'s `policy.yaml` to enable guarded reclaim:
+
+```yaml
+checkpointPreemption: true
+queues:
+  - name: research
+    borrow: true
+    maxGPU: 16000
+  - name: production
+    borrow: true
+    maxGPU: 16000
+```
+
+Run the ai-operator with both the native scheduler and checkpoint guard enabled.
+Victims must be running, lower priority, explicitly native-preemptible, and
+have an injected guard with its owned status ConfigMap. Unguarded or
+non-running allocations are excluded from guarded victim selection. The
+requester waits in `PreemptionCheckpointPending`; each selected victim
+receives a checkpoint request scoped to the requester UID/generation and victim
+UID. An existing open resize or guard request is not overwritten. Every victim
+must report a later commit timestamp and an advanced step; completed reports
+older than five minutes are refreshed. No checkpoint timeout forces eviction.
+The trainer must implement the checkpoint status protocol.
+
+After all reports are ready, each victim is revalidated, including its
+allocation and priority, with an optimistic-lock status update. Each remains
+allocated and non-preemptible during background teardown. The requester waits
+until the scheduler can recompute capacity after drain; other preemption plans
+are held while native victims drain. This drain accounting also applies to
+ordinary native preemption when the checkpoint guard is off.
+
+These are cooperating trainer reports, not independent storage verification.
+Preemption remains terminal for the victim (PVC retained); automatic requeue
+or resume is not implemented. There is no cross-object atomic eviction
+transaction: if one status update conflicts, already-started drains finish and
+the scheduler replans. A non-reporting trainer can delay ordered admissions;
+operators can cancel the requester or disable guarded preemption (which
+disables preemption while the guard remains active). No hardware validation yet.
 
 ## Fractional GPUs
 
@@ -203,8 +247,7 @@ time yet, so `auto` never selects MIG or DRA by itself: set `gryvia.io/gpu-isola
 
 - Capacity is read from node allocatable `nvidia.com/gpu`. A node with no GPU resource contributes 0, so on a
   GPU-less cluster every GPU job queues unless you advertise capacity yourself.
-- Preemption is deferred, not executed, while a `GryviaCheckpointGuard` is active (`--checkpoint-guard`):
-  the gate does not checkpoint victims itself.
+- Checkpoint-aware preemption is opt-in and depends on the trainer reporting a fresh committed step. The gate never forces an unconfirmed guarded eviction.
 - `crds/patches/gryviaaijob-native-scheduler.jsonpatch.yaml` is a reference for promoting `gpuShare`,
   `gpuIsolation` and `minAvailable` to typed spec fields; the annotations above are what the code reads today.
 - Placement is unchanged: a job the gate admits can still wait in `Pending` if no node fits.
@@ -219,7 +262,7 @@ time yet, so `auto` never selects MIG or DRA by itself: set `gryvia.io/gpu-isola
 | `NativeQueued` with `NativePolicyUnavailable` | ConfigMap `gryvia-native-scheduler` missing or `policy.yaml` invalid |
 | `NativeQueueUnknown` | Queue not defined in the policy |
 | Everything `Queued: insufficient capacity` | No node advertises `nvidia.com/gpu`, or capacity is fully used and nothing is preemptible |
-| Preemption never happens | Victims need `gryvia.io/native-preemptible: "true"` and strictly lower `spec.priority`; checkpoint guard defers it |
+| Preemption never happens | Victims need `gryvia.io/native-preemptible: "true"` and strictly lower `spec.priority`; checkpoint guard defers it unless `checkpointPreemption` is enabled and every victim reports a fresh commit |
 
 ## Opt-in fresh telemetry ranking
 
