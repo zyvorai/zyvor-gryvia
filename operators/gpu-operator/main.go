@@ -101,7 +101,7 @@ func main() {
 	}
 
 	if enableGPUHealth {
-		if err = (&controllers.GryviaHealthCheckReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme(), Log: ctrl.Log.WithName("gpu-health"), EnableRemediation: enableGPURemediation}).SetupWithManager(mgr); err != nil {
+		if err = (&controllers.GryviaHealthCheckReconciler{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Scheme: mgr.GetScheme(), Log: ctrl.Log.WithName("gpu-health"), EnableRemediation: enableGPURemediation}).SetupWithManager(mgr); err != nil {
 			setupLog.Error(err, "health controller")
 			os.Exit(1)
 		}

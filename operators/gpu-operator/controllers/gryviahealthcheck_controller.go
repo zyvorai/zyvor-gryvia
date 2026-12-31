@@ -38,6 +38,7 @@ const (
 // GryviaHealthCheckReconciler reconciles a GryviaHealthCheck object
 type GryviaHealthCheckReconciler struct {
 	client.Client
+	APIReader client.Reader // uncached reads for guarded maintenance
 	Scheme            *runtime.Scheme
 	Log               logr.Logger
 	EnableRemediation bool
@@ -171,7 +172,10 @@ func (r *GryviaHealthCheckReconciler) reconcileHealthCheck(ctx context.Context, 
 
 	var remediationErr error
 	// Handle failures
-	if overallHealth == healthUnhealthy || overallHealth == healthDegraded {
+	_, maintenance := hc.Annotations[maintenanceAnnotation]
+	if maintenance {
+		remediationErr = r.reconcileMaintenance(ctx, hc, nodes, affectedResources, now.Time)
+	} else if overallHealth == healthUnhealthy || overallHealth == healthDegraded {
 		if err := r.handleFailure(ctx, hc, nodes, affectedResources); err != nil {
 			log.Error(err, "Failed to handle health check failure")
 			remediationErr = err
@@ -184,7 +188,11 @@ func (r *GryviaHealthCheckReconciler) reconcileHealthCheck(ctx context.Context, 
 			bad[res.Name] = true
 		}
 	}
-	recovery, recoveryErr := r.reconcileRecovery(ctx, hc, nodes, bad, now.Time)
+	var recovery recoverySummary
+	var recoveryErr error
+	if !maintenance {
+		recovery, recoveryErr = r.reconcileRecovery(ctx, hc, nodes, bad, now.Time)
+	}
 	if recoveryErr != nil {
 		log.Error(recoveryErr, "Failed to drive GPU recovery")
 		if remediationErr == nil {
@@ -192,7 +200,7 @@ func (r *GryviaHealthCheckReconciler) reconcileHealthCheck(ctx context.Context, 
 		}
 	}
 
-	if hc.Spec.OnFailure != nil {
+	if hc.Spec.OnFailure != nil && !maintenance {
 		status, reason, msg := metav1.ConditionTrue, "NoActionRequired", "No remediation failure observed"
 		if !r.EnableRemediation {
 			status, reason, msg = metav1.ConditionFalse, "Disabled", "Enable operator GPU remediation capability before requesting mutations"
@@ -212,8 +220,10 @@ func (r *GryviaHealthCheckReconciler) reconcileHealthCheck(ctx context.Context, 
 		meta.SetStatusCondition(&hc.Status.Conditions, metav1.Condition{Type: "RemediationReady", Status: status, Reason: reason, Message: msg, ObservedGeneration: hc.Generation})
 	}
 	// Update node labels based on health status
-	if err := r.updateNodeLabels(ctx, nodes, checkResults, overallHealth); err != nil {
-		log.Error(err, "Failed to update node labels")
+	if !maintenance || len(checkResults) > 0 {
+		if err := r.updateNodeLabels(ctx, nodes, checkResults, overallHealth); err != nil {
+			log.Error(err, "Failed to update node labels")
+		}
 	}
 
 	if len(hc.Status.RemediationHistory) > 20 {
@@ -225,6 +235,9 @@ func (r *GryviaHealthCheckReconciler) reconcileHealthCheck(ctx context.Context, 
 		return ctrl.Result{}, err
 	}
 
+	if maintenance {
+		return ctrl.Result{RequeueAfter: 30 * time.Second}, remediationErr
+	}
 	return ctrl.Result{RequeueAfter: r.getCheckInterval(hc)}, remediationErr
 }
 
