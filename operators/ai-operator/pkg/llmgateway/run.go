@@ -73,6 +73,7 @@ func Run(args []string) error {
 	timeout := fs.Duration("upstream-timeout", 10*time.Minute, "Longest upstream request, streaming included.")
 	intentFile := fs.String("intent-policy-file", "", "Optional JSON IntentPolicy path (simple/large model routing and burst URL). See docs/dra-and-intent.md.")
 	overflowFile := fs.String("overflow-policy-file", "", "Optional JSON overflow policy: external providers used when a local model is cold, unavailable or saturated, within its residency rules. See docs/llm-gateway.md.")
+	poolRouting := fs.Bool("pool-routing", false, "Enable explicitly annotated inference service pools, local work limits and bounded cache affinity.")
 	idemTTL := fs.Duration("idempotency-ttl", DefaultIdempotencyTTL, "How long the reply of a request with an Idempotency-Key header is kept for replay.")
 	idemMax := fs.Int("idempotency-max-entries", DefaultIdempotencyMaxEntries, "Most Idempotency-Key replies kept per replica; 0 turns the feature off.")
 	ltConc := fs.Int("loadtest-max-concurrency", DefaultLoadTestConcurrency, "Most concurrent requests of one POST /v1/loadtest (hard ceiling 64); 0 turns the endpoint off.")
@@ -180,7 +181,15 @@ func Run(args []string) error {
 	if *ltConc > 0 {
 		loadTester = NewLoadTester(*ltConc, *ltReqs, *ltDur, *ltTokens)
 	}
+	var pools *PoolRouter
+	if *poolRouting {
+		pools, err = NewPoolRouter()
+		if err != nil {
+			return err
+		}
+	}
 	gw := &Gateway{
+		Pools: pools,
 		LoadTest:    loadTester,
 		Overflow:    overflow,
 		Idempotency: idempotency,

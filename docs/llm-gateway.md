@@ -79,7 +79,97 @@ Annotate the inference service. Its `status.endpoint` is the upstream; a service
 | `gryvia.io/llm-price-input-per-1m`, `gryvia.io/llm-price-output-per-1m` | Price per million tokens for the usage records |
 
 When two services publish the same model name, a key uses the one in its own namespace, else the first shared one
-(by namespace name). See `examples/llm-gateway/published-model.yaml`.
+(by namespace name, then service name; existing shared-route latency preferences still apply). See `examples/llm-gateway/published-model.yaml`.
+
+## Intelligent local inference pools
+
+Enable `llmGateway.poolRouting: true` in Helm (or `--pool-routing=true` on
+the gateway). It is disabled by default. The existing key, model authorization,
+quota, idempotency, usage and namespace selection paths remain in place.
+After the usual model selection, an explicitly annotated anchor service can
+route requests among compatible inference services:
+
+| Annotation | Required value |
+| --- | --- |
+| gryvia.io/llm-routing-pool | Shared pool identifier (model-name syntax, 1–63 chars) |
+| gryvia.io/llm-routing-revision | Explicit immutable model/config revision identifier (same syntax) |
+| gryvia.io/llm-routing-max-inflight | Maximum concurrent local requests **per service per gateway**, 1–1024 |
+| gryvia.io/llm-routing-max-work | Maximum simultaneous estimated work units **per service per gateway**, 1–1,000,000,000 |
+
+See [two single-replica services](../examples/llm-gateway/routing-pool.yaml).
+Apply them in the model registry's namespace. All members publishing the same
+model for a pool should agree on the pool, immutable revision, served model
+name, sharing and pricing; the configured limits may differ. The resolver
+chooses the anchor using its normal namespace/model selection, and the pool
+only considers compatible members in that selected namespace. Use a new
+revision for any image, tokenizer, adapter, model, or prompt-template change.
+Do not publish incompatible model versions under one pool identifier.
+A malformed anchor configuration returns 503 rather than silently bypassing
+the admission limit. Incomplete, stale-generation, deleted or unready
+services are not eligible; canaries (including outstanding canary status)
+and scale-to-zero cannot participate because their existing routing/activation
+semantics would be bypassed.
+
+### Token-aware load and local backpressure
+
+The gateway estimates request work as ceil(serialized JSON bytes / 4) plus
+the largest explicit max_tokens or max_completion_tokens (1024 when omitted),
+multiplied by max(n, best_of). For classical completion prompt batches, the
+output allowance is counted for each prompt; embeddings use request size
+only. Numeric hints must be bounded positive integers (output at most
+1,048,576 and fanout/batches at most 128). These are **rough work units**,
+not tokenizer output, predicted KV bytes, actual GPU memory availability, or
+a backend output limit. Set engine context and output limits independently.
+
+Selection minimizes the larger of projected in-flight fraction and projected
+work fraction. Both hard limits are checked and reserved **atomically** within
+the process before local dispatch; the reservation covers the response stream
+and is released on completion, failure or cancellation. If no member fits,
+the gateway returns 429 and Retry-After; lack of ready/configured members or
+an entirely open circuit returns 503. This local rejection does not
+automatically trigger external overflow or replay the request on another
+local service. Existing separately configured latency/residency policies
+may still route externally before local dispatch, or after an actual upstream
+error; the pool does not change those policies.
+
+A member reaching three consecutive upstream transport/429/5xx failures opens
+its circuit for 30 seconds. After cooldown, only one probe is admitted until
+it completes; a successful reply closes the circuit. Outstanding replies
+from before the circuit opened cannot close it. Cancellation does not count
+as an engine failure. Pooled local requests do not follow upstream redirects.
+No automatic local retry occurs after dispatch.
+
+### Bounded cache locality hints
+
+For chat requests with a sufficiently long, plain leading system/developer
+prefix, a successful reply reporting prompt-token usage can mark its service
+as a likely warm destination for five minutes. Hints are scoped by the
+authenticated key namespace/tenant, selected service namespace, model,
+pool, served-model name and explicit revision. They contain only a
+process-random keyed digest and service identity (not prompt text), and are
+never logged or exported. Tool schemas, adapter requests, user prompts and
+multimodal leading messages do not generate hints.
+
+A likely warm service is preferred only when its projected pressure is within
+0.15 (15 percentage points) of the least-loaded eligible service; limits,
+readiness and the circuit breaker always win. This is service-level
+affinity, **not an engine KV-cache lookup or confirmed hit**. It is most useful
+with one replica per inference service; a multi-replica ClusterIP can still
+send a request to a different pod.
+
+The router retains at most 4,096 service states (idle states can be reclaimed)
+and 8,192 LRU affinity entries. The state is process-local: a restart loses
+hints and circuit history, and several gateway replicas may each use the
+configured limits. Divide a desired aggregate service budget by the number
+of gateway replicas, account for requests that bypass the gateway, and retain
+backend admission controls. Do not use these limits as a cluster-wide GPU
+reservation. No new Kubernetes RBAC is required.
+
+Inspect `gryvia_llm_pool_decisions_total{decision=...}` for pressure/affinity
+routing and shedding outcomes (no prompt or route identifier in this metric).
+Service readiness comes from its current-generation status, not a synchronous
+GPU probe. Live engine-specific KV transfer and disaggregated prefill/decode
+execution are not implemented by this policy.
 
 ## Keys
 
@@ -433,6 +523,7 @@ proxy timeouts above the cold-start time: the api-gateway playground allows 300 
 | `--quota-refresh-interval` | `30s` |
 | `--quota-sync-interval` | `1s` |
 | `--overflow-policy-file` | none |
+| `--pool-routing` | false |
 | `--rate-limit-replicas` | `1` (the chart sets `llmGateway.replicas`) |
 | `--counter-namespace` | `$POD_NAMESPACE` (the chart sets it) |
 | `--idempotency-ttl` | `24h` |

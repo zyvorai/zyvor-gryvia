@@ -54,6 +54,8 @@ type Gateway struct {
 	Latency *LatencyTracker
 	// LoadTest serves POST /v1/loadtest, a bounded load test of a model through this gateway; nil leaves it 404.
 	LoadTest *LoadTester
+	// Pools enables process-local, explicitly opted-in inference service routing.
+	Pools *PoolRouter
 
 	wakes, touches throttle
 }
@@ -231,6 +233,23 @@ func (g *Gateway) proxy(w http.ResponseWriter, r *http.Request, k Key) {
 	if !g.allowed(w, r, k, resolved) {
 		return
 	}
+	var work int64
+	poolEnabled := g.Pools != nil && route.Pool != ""
+	if poolEnabled {
+		if !route.poolConfigured() {
+			g.Meter.PoolDecision("invalid_pool")
+			g.Meter.Request(k.Tenant, model, http.StatusServiceUnavailable)
+			WriteError(w, http.StatusServiceUnavailable, "api_error", "invalid inference routing pool configuration")
+			return
+		}
+		work, err = workEstimate(r.URL.Path, rawForIntent, body)
+		if err != nil {
+			g.Meter.PoolDecision("invalid_work")
+			g.Meter.Request(k.Tenant, model, http.StatusBadRequest)
+			WriteError(w, http.StatusBadRequest, openAIErrorInvalid, err.Error())
+			return
+		}
+	}
 	woke := route.Waking()
 	burst := false
 	if woke && g.Intent.AllowBurst(resolved) {
@@ -288,6 +307,13 @@ func (g *Gateway) proxy(w http.ResponseWriter, r *http.Request, k Key) {
 		if a := r.Header.Get("Accept"); a != "" {
 			req.Header.Set("Accept", a)
 		}
+		if poolEnabled {
+			// A pool member may not redirect a request body to an
+			// endpoint outside its authorized service.
+			local := *g.client()
+			local.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+			return local.Do(req)
+		}
 		return g.client().Do(req)
 	}
 	// The local model is up but slower than its latency target: a faster provider may answer instead.
@@ -299,7 +325,32 @@ func (g *Gateway) proxy(w http.ResponseWriter, r *http.Request, k Key) {
 			}
 		}
 	}
+	var lease *poolLease
 	if resp == nil {
+		if poolEnabled {
+			prefix, hasPrefix := g.Pools.prefixKey(k, route, r.URL.Path, body)
+			chosen, reservation, decision := g.Pools.acquire(route, routes, k, work, prefix, hasPrefix, g.now())
+			g.Meter.PoolDecision(decision)
+			if reservation == nil {
+				code, typ := http.StatusServiceUnavailable, "api_error"
+				if decision == "saturated" {
+					code, typ = http.StatusTooManyRequests, "rate_limit_error"
+				}
+				g.Meter.Request(k.Tenant, model, code)
+				retry := "1"
+				if decision == "circuit_open" {
+					retry = strconv.Itoa(int(poolCooldown / time.Second))
+				}
+				w.Header().Set("Retry-After", retry)
+				WriteError(w, code, typ, "no inference pool capacity available; retry shortly")
+				return
+			}
+			route, lease = chosen, reservation
+			upstreamBase = route.Upstream
+			// All compatible routes use the same served model, so out is
+			// already correct. No retry to another local service occurs.
+			defer func() { lease.finish(g.now(), poolNeutral, false) }()
+		}
 		// Latency is measured from here, so time spent waking a scaled-to-zero model is not counted.
 		started = g.now()
 		resp, err = send()
@@ -314,12 +365,22 @@ func (g *Gateway) proxy(w http.ResponseWriter, r *http.Request, k Key) {
 					if resp != nil {
 						resp.Body.Close()
 					}
+					if lease != nil {
+						outcome := poolFailed
+						if r.Context().Err() != nil {
+							outcome = poolNeutral
+						}
+						lease.finish(g.now(), outcome, false)
+					}
 					resp, err, provider, overflowed, started = pr, nil, p, reason, began
 				}
 			}
 		}
 	}
 	if err != nil {
+		if lease != nil && r.Context().Err() == nil {
+			lease.finish(g.now(), poolFailed, false)
+		}
 		g.Meter.Request(k.Tenant, model, http.StatusBadGateway)
 		WriteError(w, http.StatusBadGateway, "api_error", "upstream unavailable")
 		return
@@ -352,6 +413,18 @@ func (g *Gateway) proxy(w http.ResponseWriter, r *http.Request, k Key) {
 		usage = usageOf(reply)
 	}
 	now := g.now()
+	if lease != nil {
+		outcome := poolNeutral
+		if r.Context().Err() == nil {
+			switch {
+			case resp.StatusCode >= 200 && resp.StatusCode < 300:
+				outcome = poolHealthy
+			case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500:
+				outcome = poolFailed
+			}
+		}
+		lease.finish(now, outcome, usage.PromptTokens > 0)
+	}
 	if resp.StatusCode < http.StatusInternalServerError && overflowed == "" {
 		g.touch(route)
 	}

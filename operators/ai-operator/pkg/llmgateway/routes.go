@@ -16,6 +16,8 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	gryviav1 "github.com/zyvorai/gryvia/operators/ai-operator/api/v1"
 )
@@ -86,6 +88,10 @@ type Route struct {
 	Idle        time.Duration
 	ColdStart   time.Duration
 	Phase       string
+	// Pool metadata is opt-in; readiness must be from the current service generation.
+	UID, Pool, PoolRevision string
+	PoolMaxInflight, PoolMaxWork int64
+	PoolSafe, PoolReady bool
 }
 
 // Waking reports whether requests for the route must wait for the service to start.
@@ -114,6 +120,15 @@ func routesFrom(items []gryviav1.GryviaInferenceService, defIn, defOut float64) 
 			ScaleToZero: s.Spec.ScaleToZero != nil && s.Spec.ScaleToZero.Enabled,
 			Idle:        s.Spec.ScaleToZero.Idle(), ColdStart: s.Spec.ScaleToZero.ColdStart(), Phase: s.Status.Phase,
 		}
+		r.UID = string(s.UID)
+		r.Pool = s.Annotations[AnnotationRoutingPool]
+		r.PoolRevision = s.Annotations[AnnotationRoutingRevision]
+		r.PoolMaxInflight = parsePoolLimit(s.Annotations[AnnotationRoutingMaxInflight], 1024)
+		r.PoolMaxWork = parsePoolLimit(s.Annotations[AnnotationRoutingMaxWork], 1_000_000_000)
+		r.PoolSafe = !r.ScaleToZero && s.Status.CanaryStatus == nil && (s.Spec.Canary == nil || !s.Spec.Canary.Enabled)
+		ready := meta.FindStatusCondition(s.Status.Conditions, "InferenceReady")
+		r.PoolReady = ready != nil && ready.Status == metav1.ConditionTrue &&
+			ready.ObservedGeneration == s.Generation && s.Status.Phase == "Ready" && s.Status.ReadyReplicas > 0
 		if r.ServedModel == "" {
 			r.ServedModel = model
 		}
@@ -123,7 +138,10 @@ func routesFrom(items []gryviav1.GryviaInferenceService, defIn, defOut float64) 
 		if out[i].Model != out[j].Model {
 			return out[i].Model < out[j].Model
 		}
-		return out[i].Namespace < out[j].Namespace
+		if out[i].Namespace != out[j].Namespace {
+			return out[i].Namespace < out[j].Namespace
+		}
+		return out[i].Service < out[j].Service
 	})
 	return out
 }

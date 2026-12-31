@@ -51,6 +51,9 @@ spec:
             - llm-gateway
             - --listen-address=:8080
             - --metrics-address=:8081
+            {{- if $gw.poolRouting }}
+            - --pool-routing=true
+            {{- end }}
             - {{ printf "--key-namespace=%s" $keyNs | quote }}
             - {{ printf "--price-input-per-1m=%v" ($gw.priceInputPer1M | default 0) | quote }}
             - {{ printf "--price-output-per-1m=%v" ($gw.priceOutputPer1M | default 0) | quote }}
