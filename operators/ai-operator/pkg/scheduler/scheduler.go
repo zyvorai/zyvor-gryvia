@@ -60,6 +60,9 @@ func findOptimalNodes(ctx context.Context, k8sClient client.Client, job *gryviav
 	if err := ValidateFragmentation(job); err != nil {
 		return Placement{}, err
 	}
+	if err := ValidateFleet(job); err != nil {
+		return Placement{}, err
+	}
 	requiredTopology, err := RequiredTopologyKey(job)
 	if err != nil {
 		return Placement{}, err
@@ -360,6 +363,8 @@ func scoreNodes(nodes []corev1.Node, job *gryviav1.GryviaAIJob, gpuUsage map[str
 	nodes = filterConfidential(nodes, job)
 	nodes = filterIsolation(nodes, job)
 	scored := make([]NodeScore, len(nodes))
+	fleet, _ := ParseFleetPolicy(job)
+	now := time.Now()
 
 	for i, node := range nodes {
 		score := 0
@@ -413,6 +418,7 @@ func scoreNodes(nodes []corev1.Node, job *gryviav1.GryviaAIJob, gpuUsage map[str
 		// Score based on general node resources
 		score += calculateResourceScoreFor(node, AcceleratorResource(job))
 
+		score += FleetScore(node, fleet, now)
 		score = applyCarbonAware(score, node, job)
 
 		scored[i] = NodeScore{

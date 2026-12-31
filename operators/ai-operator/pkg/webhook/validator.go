@@ -138,6 +138,7 @@ func ValidateJob(job *gryviav1.GryviaAIJob) []string {
 	add(validateGPUCount(job))
 	add(scheduler.ValidateAccelerator(job))
 	add(scheduler.ValidateFragmentation(job))
+	add(scheduler.ValidateFleet(job))
 	add(validateNetwork(job))
 	add(validateWorkload(job))
 	add(validateImage(job))

@@ -41,6 +41,9 @@ func NativeWorkloadFromAIJob(job *gryviav1.GryviaAIJob) (scheduler.NativeWorkloa
 	if err := scheduler.ValidateFragmentation(job); err != nil {
 		return scheduler.NativeWorkload{}, err
 	}
+	if err := scheduler.ValidateFleet(job); err != nil {
+		return scheduler.NativeWorkload{}, err
+	}
 	if err := scheduler.ValidateAccelerator(job); err != nil {
 		return scheduler.NativeWorkload{}, err
 	}

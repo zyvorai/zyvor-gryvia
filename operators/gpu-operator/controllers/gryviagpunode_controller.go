@@ -5,6 +5,7 @@ package controllers
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -185,7 +186,8 @@ func (r *GryviaGpuNodeReconciler) reconcileGpuNode(ctx context.Context, gryviaNo
 	}
 
 	// Best-effort per-GPU status from the DCGM exporter on this node.
-	gryviaNode.Status.GpuStatus = r.scrapeDCGM(ctx, gryviaNode.Spec.NodeName)
+	status, fleet := r.scrapeDCGM(ctx, gryviaNode.Spec.NodeName)
+	gryviaNode.Status.GpuStatus = status
 	worst := ""
 	for _, g := range gryviaNode.Status.GpuStatus {
 		if g.Health == discovery.HealthFailed {
@@ -205,7 +207,7 @@ func (r *GryviaGpuNodeReconciler) reconcileGpuNode(ctx context.Context, gryviaNo
 
 	// Label the node
 	labelFailed := false
-	if err := r.labelNode(ctx, gryviaNode, node); err != nil {
+	if err := r.labelNode(ctx, gryviaNode, node, fleet); err != nil {
 		log.Error(err, "Failed to label node")
 		labelFailed = true
 		r.updateCondition(gryviaNode, ConditionNodeLabeled, metav1.ConditionFalse, "LabelFailed", err.Error())
@@ -246,7 +248,7 @@ func (r *GryviaGpuNodeReconciler) reconcileSimulatedNode(ctx context.Context, gr
 
 // scrapeDCGM returns per-GPU status from the DCGM exporter pod running on the
 // node. It is best effort: any problem yields nil.
-func (r *GryviaGpuNodeReconciler) scrapeDCGM(ctx context.Context, nodeName string) []gryviav1.GpuStatus {
+func (r *GryviaGpuNodeReconciler) scrapeDCGM(ctx context.Context, nodeName string) ([]gryviav1.GpuStatus, *discovery.FleetObservation) {
 	log := r.Log.WithValues("node", nodeName)
 	pods := &corev1.PodList{}
 	var opts []client.ListOption
@@ -255,7 +257,7 @@ func (r *GryviaGpuNodeReconciler) scrapeDCGM(ctx context.Context, nodeName strin
 	}
 	if err := r.List(ctx, pods, opts...); err != nil {
 		log.V(1).Info("Cannot list pods to find the DCGM exporter", "error", err.Error())
-		return nil
+		return nil, nil
 	}
 	for i := range pods.Items {
 		p := &pods.Items[i]
@@ -265,25 +267,26 @@ func (r *GryviaGpuNodeReconciler) scrapeDCGM(ctx context.Context, nodeName strin
 		if p.Labels["app.kubernetes.io/component"] != "dcgm-exporter" && !strings.Contains(p.Name, "dcgm-exporter") {
 			continue
 		}
-		status, err := r.fetchDCGM(ctx, p.Status.PodIP)
+		status, fleet, err := r.fetchDCGM(ctx, p.Status.PodIP)
 		if err != nil {
 			log.V(1).Info("DCGM exporter scrape failed", "pod", p.Name, "error", err.Error())
 			continue
 		}
 		if len(status) > 0 {
-			return status
+			return status, fleet
 		}
 	}
-	return nil
+	return nil, nil
 }
 
-func (r *GryviaGpuNodeReconciler) fetchDCGM(ctx context.Context, ip string) ([]gryviav1.GpuStatus, error) {
+func (r *GryviaGpuNodeReconciler) fetchDCGM(ctx context.Context, ip string) ([]gryviav1.GpuStatus, *discovery.FleetObservation, error) {
+	observed := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, dcgmTimeout)
 	defer cancel()
 	url := "http://" + net.JoinHostPort(ip, dcgmPort) + "/metrics"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	doer := r.HTTPClient
 	if doer == nil {
@@ -291,15 +294,18 @@ func (r *GryviaGpuNodeReconciler) fetchDCGM(ctx context.Context, ip string) ([]g
 	}
 	resp, err := doer.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("unexpected status %s", resp.Status)
+		return nil, nil, fmt.Errorf("unexpected status %s", resp.Status)
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, (8<<20)+1))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	if len(body) > 8<<20 {
+		return nil, nil, fmt.Errorf("DCGM exporter response exceeds 8 MiB")
 	}
 	metrics := discovery.ParseDCGM(string(body))
 	out := make([]gryviav1.GpuStatus, 0, len(metrics))
@@ -315,10 +321,15 @@ func (r *GryviaGpuNodeReconciler) fetchDCGM(ctx context.Context, ip string) ([]g
 			Utilization: m.Utilization,
 		})
 	}
-	return out, nil
+	var fleet *discovery.FleetObservation
+	// Only publish from an explicitly trusted exporter namespace.
+	if r.DCGMNamespace != "" {
+		fleet = discovery.FleetSnapshot(string(body), observed)
+	}
+	return out, fleet, nil
 }
 
-func (r *GryviaGpuNodeReconciler) labelNode(ctx context.Context, gryviaNode *gryviav1.GryviaGpuNode, node *corev1.Node) error {
+func (r *GryviaGpuNodeReconciler) labelNode(ctx context.Context, gryviaNode *gryviav1.GryviaGpuNode, node *corev1.Node, fleets ...*discovery.FleetObservation) error {
 	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		// Re-fetch node to get latest version
 		if err := r.Get(ctx, types.NamespacedName{Name: node.Name}, node); err != nil {
@@ -352,8 +363,23 @@ func (r *GryviaGpuNodeReconciler) labelNode(ctx context.Context, gryviaNode *gry
 			}
 		}
 
+		// Publish atomically with node labels; invalidate on incomplete scrape.
+		beforeFleet := node.Annotations[discovery.FleetAnnotation]
+		if len(fleets) > 0 {
+			if node.Annotations == nil {
+				node.Annotations = map[string]string{}
+			}
+			delete(node.Annotations, discovery.FleetAnnotation)
+			if fleet := fleets[0]; fleet != nil && fleetMatchesNode(node, fleet) {
+				encoded, err := json.Marshal(fleet)
+				if err != nil {
+					return err
+				}
+				node.Annotations[discovery.FleetAnnotation] = string(encoded)
+			}
+		}
 		// Update the node only when something changed
-		if reflect.DeepEqual(before, node.Labels) {
+		if reflect.DeepEqual(before, node.Labels) && beforeFleet == node.Annotations[discovery.FleetAnnotation] {
 			return nil
 		}
 		return r.Update(ctx, node)
@@ -370,6 +396,7 @@ func (r *GryviaGpuNodeReconciler) handleDeletion(ctx context.Context, gryviaNode
 				if err := r.Get(ctx, types.NamespacedName{Name: gryviaNode.Spec.NodeName}, node); err != nil {
 					return err
 				}
+				delete(node.Annotations, discovery.FleetAnnotation)
 				// Remove Gryvia labels
 				if node.Labels != nil {
 					delete(node.Labels, "gryvia.io/gpu")
@@ -489,4 +516,27 @@ func (r *GryviaGpuNodeReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&gryviav1.GryviaGpuNode{}).
 		Complete(r)
+}
+
+// A physical-device snapshot must not describe time-sliced or MIG capacity.
+func fleetMatchesNode(node *corev1.Node, fleet *discovery.FleetObservation) bool {
+	q, ok := node.Status.Allocatable[corev1.ResourceName(discovery.ResourceGPU)]
+	if !ok || q.Value() != int64(fleet.Devices) {
+		return false
+	}
+	if sharing := node.Labels["gryvia.io/gpu-sharing"]; sharing != "" && sharing != "none" {
+		return false
+	}
+	if replicas := node.Labels["nvidia.com/gpu.replicas"]; replicas != "" && replicas != "1" {
+		return false
+	}
+	if strategy := node.Labels["nvidia.com/mig.strategy"]; strategy != "" && strategy != "none" {
+		return false
+	}
+	for resource := range node.Status.Allocatable {
+		if strings.HasPrefix(string(resource), "nvidia.com/mig-") {
+			return false
+		}
+	}
+	return true
 }

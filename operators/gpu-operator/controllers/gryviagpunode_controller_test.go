@@ -532,3 +532,36 @@ func TestGpuNode_Reconcile_Simulated(t *testing.T) {
 		})
 	}
 }
+
+func TestGpuNode_FleetObservationLifecycle(t *testing.T) {
+	ctx := context.Background()
+	gpu := newTestGryviaGpuNode("test-gpu-node")
+	node := &corev1.Node{
+		ObjectMeta: metav1.ObjectMeta{Name: "gpu-node-1"},
+		Status: corev1.NodeStatus{Allocatable: corev1.ResourceList{
+			corev1.ResourceName(discovery.ResourceGPU): resource.MustParse("2"),
+		}},
+	}
+	r, c := newGpuNodeReconciler(gpu, node)
+	obs := &discovery.FleetObservation{Resource: discovery.ResourceGPU, ObservedAt: time.Now(), Devices: 2,
+		MinFreeMiB: 32000, MaxTemperatureC: 65, MaxPowerW: 150, TotalPowerW: 250}
+	if err := r.labelNode(ctx, gpu, node, obs); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, types.NamespacedName{Name: node.Name}, node); err != nil {
+		t.Fatal(err)
+	}
+	if node.Annotations[discovery.FleetAnnotation] == "" {
+		t.Fatal("valid observation not published")
+	}
+	obs.Devices = 1
+	if err := r.labelNode(ctx, gpu, node, obs); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, types.NamespacedName{Name: node.Name}, node); err != nil {
+		t.Fatal(err)
+	}
+	if node.Annotations[discovery.FleetAnnotation] != "" {
+		t.Fatal("invalid device count did not clear observation")
+	}
+}
