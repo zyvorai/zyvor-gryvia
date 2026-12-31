@@ -14,9 +14,14 @@ import (
 )
 
 const (
-	InferenceGPUMetric        = "gryvia_gpu_utilization"
-	InferenceRPSMetric        = "gryvia_inference_requests_per_second"
-	ConditionAutoscalingReady = "AutoscalingReady"
+	InferenceGPUMetric            = "gryvia_gpu_utilization"
+	InferenceRPSMetric            = "gryvia_inference_requests_per_second"
+	InferencePromptRateMetric     = "gryvia_inference_prompt_tokens_per_second"
+	InferenceGenerationRateMetric = "gryvia_inference_generation_tokens_per_second"
+	InferenceConcurrentMetric     = "gryvia_inference_active_requests"
+	InferenceWaitingMetric        = "gryvia_inference_waiting_requests"
+	InferenceKVCacheMetric        = "gryvia_inference_kv_cache_utilization"
+	ConditionAutoscalingReady     = "AutoscalingReady"
 )
 
 func int32Ptr(v int32) *int32 { return &v }
@@ -24,14 +29,22 @@ func int32Ptr(v int32) *int32 { return &v }
 // Pods metrics average across the target Deployment's pods, never across tenants
 // or the canary. HPA takes the largest recommendation when both are configured.
 func inferenceHPAMetrics(a *gryviav1.AutoscalingConfig) ([]autoscalingv2.MetricSpec, error) {
-	if a.TargetGPUUtilization < 0 || a.TargetGPUUtilization > 100 || a.TargetRequestsPerSecond < 0 {
-		return nil, fmt.Errorf("targetGPUUtilization must be 0-100 and targetRequestsPerSecond must be non-negative")
+	if a.TargetGPUUtilization < 0 || a.TargetGPUUtilization > 100 ||
+		a.TargetRequestsPerSecond < 0 || a.TargetPromptTokensPerSecond < 0 ||
+		a.TargetGenerationTokensPerSecond < 0 || a.TargetConcurrentRequests < 0 ||
+		a.TargetWaitingRequests < 0 || a.TargetKVCacheUtilization < 0 || a.TargetKVCacheUtilization > 100 {
+		return nil, fmt.Errorf("GPU and KV cache utilization targets must be 0-100; request, queue and token targets must be non-negative")
 	}
 	metrics := []autoscalingv2.MetricSpec{}
 	for _, m := range []struct {
 		name  string
 		value int32
-	}{{InferenceGPUMetric, a.TargetGPUUtilization}, {InferenceRPSMetric, a.TargetRequestsPerSecond}} {
+	}{{InferenceGPUMetric, a.TargetGPUUtilization}, {InferenceRPSMetric, a.TargetRequestsPerSecond},
+		{InferencePromptRateMetric, a.TargetPromptTokensPerSecond},
+		{InferenceGenerationRateMetric, a.TargetGenerationTokensPerSecond},
+		{InferenceConcurrentMetric, a.TargetConcurrentRequests},
+		{InferenceWaitingMetric, a.TargetWaitingRequests},
+		{InferenceKVCacheMetric, a.TargetKVCacheUtilization}} {
 		if m.value == 0 {
 			continue
 		}

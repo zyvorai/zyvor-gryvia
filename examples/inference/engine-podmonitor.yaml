@@ -1,0 +1,38 @@
+# Optional Prometheus Operator PodMonitor for inference services with
+# gryvia.io/inference-telemetry: "true". Apply in the service namespace
+# and configure Prometheus to select it. Do not also scrape these endpoints
+# using another job: duplicate series would inflate token/request rates.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: gryvia-stable-inference
+spec:
+  selector:
+    matchLabels:
+      gryvia.io/component: inference-server
+      gryvia.io/track: stable
+  podMetricsEndpoints:
+    # Raw engine counters and gauges (vLLM example).
+    - port: backend-http
+      path: /metrics
+      interval: 15s
+      honorLabels: false
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_namespace]
+          targetLabel: namespace
+        - sourceLabels: [__meta_kubernetes_pod_name]
+          targetLabel: pod
+        - sourceLabels: [__meta_kubernetes_pod_label_gryvia_io_track]
+          targetLabel: track
+    # Serving proxy concurrency and request counters.
+    - port: metrics
+      path: /metrics
+      interval: 15s
+      honorLabels: false
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_namespace]
+          targetLabel: namespace
+        - sourceLabels: [__meta_kubernetes_pod_name]
+          targetLabel: pod
+        - sourceLabels: [__meta_kubernetes_pod_label_gryvia_io_track]
+          targetLabel: track

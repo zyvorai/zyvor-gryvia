@@ -69,7 +69,7 @@ type GryviaInferenceServiceSpec struct {
 	ScaleToZero *ScaleToZeroConfig `json:"scaleToZero,omitempty"`
 
 	// SLO keeps latency and error objectives by raising the HPA's minimum replicas while an objective is breached
-	// and the engine is overloaded, and lowering it again after a run of healthy windows. Needs autoscaling
+	// and the engine is overloaded, or after sustained pressure with proactiveScaleUp. Needs autoscaling
 	// enabled and the operator's inference Prometheus URL; not used together with scale-to-zero.
 	// +optional
 	SLO *InferenceSLO `json:"slo,omitempty"`
@@ -125,16 +125,35 @@ type InferenceSLO struct {
 	// +kubebuilder:validation:MaxLength=63
 	// +optional
 	MetricsJob string `json:"metricsJob,omitempty"`
+
+	// ProactiveScaleUp raises the floor after sustained saturation, even before a latency breach.
+	ProactiveScaleUp bool `json:"proactiveScaleUp,omitempty"`
+
+	// PressureWindows is the consecutive saturated windows required for proactive scaling. Default 2.
+	// +kubebuilder:validation:Minimum=2
+	// +kubebuilder:validation:Maximum=10
+	PressureWindows int32 `json:"pressureWindows,omitempty"`
+
+	// QueuePressureThreshold is the total waiting request threshold. Default 1.
+	// +kubebuilder:validation:Minimum=1
+	QueuePressureThreshold int32 `json:"queuePressureThreshold,omitempty"`
+
+	// KVCachePressurePercent is the worst engine KV cache occupancy threshold. Default 90.
+	// +kubebuilder:validation:Minimum=20
+	// +kubebuilder:validation:Maximum=100
+	KVCachePressurePercent int32 `json:"kvCachePressurePercent,omitempty"`
 }
 
 // InferenceSLOStatus reports SLO control.
 type InferenceSLOStatus struct {
-	// State is Healthy, Breached, ScaledUp, ScaledDown, InsufficientTraffic or Unknown.
+	// State describes current control, including Pressure, ProactiveScaledUp and AwaitingCapacity.
 	State string `json:"state,omitempty"`
 	// FloorReplicas is the HPA minimum the SLO controller currently sets (0 while it sets none).
 	FloorReplicas int32 `json:"floorReplicas,omitempty"`
 	// HealthyWindows is the run of consecutive healthy windows.
 	HealthyWindows int32 `json:"healthyWindows,omitempty"`
+	// PressureWindows counts consecutive saturated windows for proactive control.
+	PressureWindows int32 `json:"pressureWindows,omitempty"`
 	// Breaches counts breached windows since SLO control was enabled.
 	Breaches int32 `json:"breaches,omitempty"`
 	// LastEvaluated is when the last window was evaluated.
@@ -199,6 +218,27 @@ type AutoscalingConfig struct {
 
 	// TargetRequestsPerSecond is the target request rate per replica for scaling
 	TargetRequestsPerSecond int32 `json:"targetRequestsPerSecond,omitempty"`
+
+	// TargetPromptTokensPerSecond is the target per-pod prefill token rate.
+	// +kubebuilder:validation:Minimum=0
+	TargetPromptTokensPerSecond int32 `json:"targetPromptTokensPerSecond,omitempty"`
+
+	// TargetGenerationTokensPerSecond is the target per-pod decode token rate.
+	// +kubebuilder:validation:Minimum=0
+	TargetGenerationTokensPerSecond int32 `json:"targetGenerationTokensPerSecond,omitempty"`
+
+	// TargetConcurrentRequests is the target number of active requests per pod.
+	// +kubebuilder:validation:Minimum=0
+	TargetConcurrentRequests int32 `json:"targetConcurrentRequests,omitempty"`
+
+	// TargetWaitingRequests is the target engine queue depth per pod.
+	// +kubebuilder:validation:Minimum=0
+	TargetWaitingRequests int32 `json:"targetWaitingRequests,omitempty"`
+
+	// TargetKVCacheUtilization is the target per-pod KV cache occupancy percentage.
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=100
+	TargetKVCacheUtilization int32 `json:"targetKVCacheUtilization,omitempty"`
 }
 
 // CanaryConfig defines canary deployment settings

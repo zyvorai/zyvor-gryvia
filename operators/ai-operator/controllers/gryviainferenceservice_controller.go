@@ -559,7 +559,9 @@ func (r *GryviaInferenceServiceReconciler) buildDeployment(svc *gryviav1.GryviaI
 	}
 
 	podLabels := selector
-	if sloActive(svc) {
+	// The collector aggregates by namespace/job, not track. Label only the
+	// stable Deployment so canary engine pressure cannot drive its HPA.
+	if sloActive(svc) && track == trackStable {
 		podLabels = map[string]string{labelJob: sloMetricsJob(svc)}
 		for k, v := range selector {
 			podLabels[k] = v
@@ -705,8 +707,8 @@ func (r *GryviaInferenceServiceReconciler) reconcileHPA(ctx context.Context, svc
 		return nil
 	}
 	msg := "HPA scales on CPU utilisation (80%)"
-	if svc.Spec.Autoscaling.TargetGPUUtilization > 0 || svc.Spec.Autoscaling.TargetRequestsPerSecond > 0 {
-		msg = "HPA uses per-pod custom GPU/RPS metrics; a custom.metrics.k8s.io adapter is required"
+	if len(metricSpecs) > 0 && metricSpecs[0].Type == autoscalingv2.PodsMetricSourceType {
+		msg = "HPA uses per-pod custom inference metrics; a custom.metrics.k8s.io adapter is required"
 	}
 	setCondition(&svc.Status.Conditions, svc.Generation, ConditionAutoscalingValid, metav1.ConditionTrue, "Valid", msg)
 	reportHPAMetricStatus(svc, existing, exists)

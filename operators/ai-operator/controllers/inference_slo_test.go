@@ -85,11 +85,12 @@ type fakeSLOProm struct {
 	now    func() time.Time
 	values map[string]float64
 	stale  map[string]bool
+	age map[string]int64
 	server *httptest.Server
 }
 
 func newFakeSLOProm(t *testing.T, now func() time.Time) *fakeSLOProm {
-	f := &fakeSLOProm{now: now, values: map[string]float64{}, stale: map[string]bool{}}
+	f := &fakeSLOProm{now: now, values: map[string]float64{}, stale: map[string]bool{}, age: map[string]int64{}}
 	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -120,7 +121,7 @@ func newFakeSLOProm(t *testing.T, now func() time.Time) *fakeSLOProm {
 		}
 		ts := f.now().Unix()
 		if strings.HasPrefix(q, "min(timestamp(") {
-			v = float64(ts)
+			v = float64(ts - f.age[key])
 			if f.stale[key] {
 				v -= 600
 			}

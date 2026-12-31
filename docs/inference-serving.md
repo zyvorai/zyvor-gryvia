@@ -26,6 +26,53 @@ be rewritten to zero. The adapter and metrics pipeline need your usual access co
 Unknown. It is not proof that every GPU metric is accurate or every desired replica is ready.
 The HPA controls the stable Deployment only; the existing canary replica calculation is retained.
 
+## Token-, cache- and concurrency-aware HPA
+
+Requests-per-second alone cannot distinguish a short prompt from a long-context
+or long-output request. The optional HPA fields below are independent of the
+existing GPU and RPS targets. Zero or omission disables each metric.
+
+| Field in spec.autoscaling | Custom per-pod metric | Unit |
+|---|---|---|
+| targetPromptTokensPerSecond | gryvia_inference_prompt_tokens_per_second | prefill tokens/s |
+| targetGenerationTokensPerSecond | gryvia_inference_generation_tokens_per_second | decode tokens/s |
+| targetConcurrentRequests | gryvia_inference_active_requests | active proxied HTTP requests |
+| targetWaitingRequests | gryvia_inference_waiting_requests | queued engine requests |
+| targetKVCacheUtilization | gryvia_inference_kv_cache_utilization | occupancy percentage, 1–100 |
+
+The native Kubernetes HPA selects the highest recommended replica count
+across enabled metrics, bounded by min/max and the existing SLO floor.
+CPU remains the default only when no custom targets are enabled. The
+generation and prompt rates are **completed engine work**, not incoming token
+demand; saturation can limit achieved throughput, so combine them with queue
+or concurrency pressure rather than relying on token throughput alone.
+
+The [policy example](../examples/inference/token-autoscaling.yaml) combines
+all five signals and the proactive SLO guard. The numbers are illustrative:
+benchmark the specific model, GPU, tensor parallelism, concurrency, and context
+length against your actual latency objectives before selecting targets.
+
+The [adapter example](../examples/inference/prometheus-adapter-values.yaml)
+includes optional vLLM raw-token counters, waiting requests and KV cache
+gauges, plus the Gryvia serving proxy active request metric. Confirm raw metric
+names and semantics for your pinned engine version; not all backends expose
+these series. Configure the adapter only for metrics that are actually scraped.
+The optional [PodMonitor](../examples/inference/engine-podmonitor.yaml) shows
+how to scrape both the raw engine and proxy endpoints where Prometheus
+Operator and the telemetry sidecar are enabled. Without the sidecar, the
+engine's port is named http instead of backend-http; the active request proxy
+metric is unavailable.
+
+Use one trusted scrape per target, with authoritative Kubernetes namespace,
+pod and track labels. Do not combine direct engine pod series with aggregated
+collector job series or duplicate scrapes. Token counters use rate over two
+minutes; queue and active requests are gauges, and raw vLLM cache occupancy
+is converted from ratio to percentage. The adapter examples discard samples
+older than 90 seconds, never translate missing readings to zero, and depend
+on a correctly configured custom metrics API. The HPA's usual missing-metric
+behavior applies. Validate availability through AutoscalingReady and the
+custom metrics API before enabling automatic scaling.
+
 ## Scale to zero
 
 `spec.scaleToZero` scales an idle service down to zero replicas and back up when a request arrives through the
@@ -112,6 +159,58 @@ SLO control needs `spec.autoscaling.enabled` (condition False, `RequiresAutoscal
 at the spec minimum. Disabling it removes the floor on the next reconcile. Unit tests with a fake Prometheus cover the
 decision table, stale and missing samples, the floor rising and falling through the HPA, and the gates
 (`operators/ai-operator/controllers/inference_slo_test.go`). It has not been run against a live vLLM under load.
+
+## Proactive SLO saturation guard
+
+With `spec.slo.proactiveScaleUp: true`, the operator may raise the SLO floor
+before an objective is breached, provided the objective measurements are
+fresh and the request minimum is met. The original breach-plus-overload
+path remains available. Only the HPA writes the Deployment replica count.
+
+```yaml
+spec:
+  slo:
+    enabled: true
+    maxTTFTMilliseconds: 800
+    proactiveScaleUp: true
+    pressureWindows: 2              # 2–10 consecutive windows
+    queuePressureThreshold: 3      # total waiting requests; default 1
+    kvCachePressurePercent: 90     # worst engine occupancy; default 90, 20–100
+    scaleUpStep: 1
+    scaleDownAfterWindows: 10
+```
+
+- A fresh queue at or above the threshold **or** fresh KV occupancy at or
+  above the threshold is pressure. After the configured streak, the floor
+  rises by the normal step, bounded by maxReplicas.
+- `Pressure` and `ProactiveScaledUp` report the observed pressure and the
+  resulting control decision. A missing or stale signal is not proof of
+  pressure; low traffic and missed windows reset streaks.
+- The guard waits for the existing floor and desired replicas to be updated,
+  ready and available under the current Deployment generation before making
+  another floor change (`AwaitingCapacity`). This prevents repeated
+  increases while GPUs are unavailable or the model is still loading.
+- A decrease requires healthy objectives, **both** fresh engine signals,
+  zero waiting requests and KV occupancy at least ten percentage points
+  below the configured threshold (strict inequality), for the configured
+  healthy-window streak. HPA stabilization still applies.
+- Pressure gauges must be newer than the current decision window (and no
+  older than 90 seconds) so a prior scrape is not counted twice. Policy
+  generation changes reset the streaks. A failed telemetry query holds
+  the previous floor.
+- Stable-only collector job labels prevent canary engine samples from
+  driving stable decisions. Previously scraped canary series may persist
+  until the telemetry freshness window expires after upgrade. Use a unique
+  metricsJob value for each stable service in its namespace.
+
+This guard is opt-in; existing policies retain breach-driven behavior.
+It cannot establish future request demand, reserve GPUs, or guarantee SLOs.
+If requests are not completing (for example, during a cold start), the
+minimum-traffic gate may hold the floor; independent HPA queue/concurrency
+metrics can still request scaling. The engine measurements are collector
+aggregates, not per-request predictions, and require the existing
+inference-Prometheus configuration. Custom-metric HPA targets and SLO control
+can be configured separately.
 
 ## Weighted HTTP routing
 
