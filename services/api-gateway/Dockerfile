@@ -20,7 +20,7 @@ COPY services/api-gateway/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy application code
-COPY services/api-gateway/main.py services/api-gateway/spa.py services/api-gateway/gpu_operations_planner.py ./
+COPY services/api-gateway/main.py services/api-gateway/spa.py services/api-gateway/gpu_operations_planner.py services/api-gateway/fleet_planner.py ./
 COPY services/api-gateway/routers/ routers/
 COPY services/api-gateway/intelligence/ intelligence/
 

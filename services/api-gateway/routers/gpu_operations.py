@@ -1,10 +1,16 @@
 """Provider-only, advisory GPU operations API."""
+import asyncio
 import json
 from fastapi import APIRouter, Depends, HTTPException, Request
 import gpu_operations_planner as planner
+import fleet_planner as fleet
+from kubernetes.client import ApiClient
 from .common import Deps, require_admin, run, http_error
 
 OPERATIONS = {
+    "fleet-risk": (fleet.risk, {"samples"}, {"horizon_seconds","thermal_limit_c","max_gap"}),
+    "fleet-forecast": (fleet.forecast, {"samples","capacity"}, {"horizon_seconds","reserve","max_gap"}),
+    "fleet-rebalance": (fleet.rebalance, {"nodes","workloads","now"}, {"checkpoint_max_age","reserve_per_node","max_sources"}),
     "inventory": (planner.inventory, {"nodes"}, set()),
     "doctor": (planner.doctor, {"sample"}, set()),
     "placement": (planner.placement, {"devices","memory_mib","milli_gpu"}, {"vendor"}),
@@ -21,7 +27,7 @@ def build_router(deps: Deps):
                        dependencies=[Depends(deps.verify_auth), Depends(require_admin)])
     @router.get("/capabilities")
     async def capabilities():
-        return {"mode":"advisory", "source":"caller-supplied", "operations":sorted(OPERATIONS)}
+        return {"mode":"advisory", "source":"caller-supplied", "operations":sorted(OPERATIONS), "observedEndpoints":["live-inventory","live-fleet"]}
 
     @router.get("/live-inventory")
     async def live_inventory():
@@ -41,6 +47,42 @@ def build_router(deps: Deps):
             raise
         except Exception as exc:
             raise http_error(exc,"read accelerator inventory") from exc
+
+    @router.get("/live-fleet")
+    async def live_fleet():
+        # Read every page or return an error, never silently report partial capacity.
+        async def listing(method):
+            items, cursor, seen = [], None, set()
+            for _ in range(32):
+                page = await run(method, limit=250, _continue=cursor, _request_timeout=10)
+                # Serialize the generated models into Kubernetes JSON field names.
+                with ApiClient() as serializer:
+                    items.extend(serializer.sanitize_for_serialization(item) for item in page.items)
+                cursor = page.metadata._continue
+                if not cursor:
+                    return items
+                if cursor in seen:
+                    break
+                seen.add(cursor)
+            raise HTTPException(503, "Fleet snapshot exceeds pagination limit")
+
+        try:
+            async def read_snapshot():
+                nodes = await listing(deps.k8s_core.list_node)
+                pods = await listing(deps.k8s_core.list_pod_for_all_namespaces)
+                return nodes, pods
+
+            nodes, pods = await asyncio.wait_for(read_snapshot(), timeout=30)
+            result = fleet.live_fleet(nodes, pods)
+            return {"mode":"observed", "source":"kubernetes", "result":result}
+        except HTTPException:
+            raise
+        except asyncio.TimeoutError:
+            raise HTTPException(503, "Fleet snapshot timed out")
+        except (ValueError, TypeError, KeyError, AttributeError):
+            raise HTTPException(503, "Incomplete or invalid fleet snapshot")
+        except Exception as exc:
+            raise http_error(exc, "read GPU fleet") from exc
 
     @router.post("/{operation}")
     async def analyze(operation: str, request: Request):
