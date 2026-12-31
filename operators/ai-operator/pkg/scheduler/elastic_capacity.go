@@ -66,10 +66,8 @@ func EstimateElasticWorkers(ctx context.Context, c client.Client, job *gryviav1.
 		other = append(other, pod)
 	}
 	usage := calculateResourceUsagePerNode(other, device)
-	if job.Spec.MigProfile == "" {
-		for node, count := range held {
-			usage[node] += count
-		}
+	for node, count := range held {
+		usage[node] += count
 	}
 	// The immutable workload template is authoritative for selectors/tolerations.
 	copy := job.DeepCopy()

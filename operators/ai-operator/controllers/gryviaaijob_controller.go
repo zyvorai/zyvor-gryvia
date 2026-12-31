@@ -131,6 +131,7 @@ type GryviaAIJobReconciler struct {
 //+kubebuilder:rbac:groups=apps,resources=statefulsets,verbs=get;list;watch;create;update;patch;delete
 //+kubebuilder:rbac:groups=batch,resources=jobs,verbs=get;list;watch;create;update;patch;delete
 //+kubebuilder:rbac:groups=batch,resources=jobs/status,verbs=get
+//+kubebuilder:rbac:groups=resource.k8s.io,resources=resourceclaimtemplates,verbs=get
 //+kubebuilder:rbac:groups=gryvia.io,resources=gryviacheckpointguards,verbs=get;list;watch
 //+kubebuilder:rbac:groups="",resources=configmaps,verbs=get;list;watch;create;update
 //+kubebuilder:rbac:groups="",resources=nodes,verbs=get;list;watch
@@ -262,6 +263,15 @@ func (r *GryviaAIJobReconciler) reconcileAIJob(ctx context.Context, job *gryviav
 		return ctrl.Result{}, r.failJob(ctx, job, "InvalidRequiredTopology", err.Error())
 	}
 
+	if job.Status.Phase == PhasePending || job.Status.Phase == PhaseQueued || (job.Status.Phase == PhaseScheduling && !conditionTrue(job, ConditionScheduled)) {
+		if err := scheduler.ValidateAccelerator(job); err != nil {
+			return ctrl.Result{}, r.failJob(ctx, job, "InvalidAccelerator", err.Error())
+		}
+		if err := r.validateAcceleratorBackend(job); err != nil {
+			return ctrl.Result{}, r.failJob(ctx, job, "UnsupportedAcceleratorBackend", err.Error())
+		}
+	}
+
 	if done, res, err := r.nativeQueueGate(ctx, job); done || err != nil { // opt-in native DRF/gang/preemption gate
 		return res, err
 	}
@@ -282,6 +292,9 @@ func (r *GryviaAIJobReconciler) reconcileAIJob(ctx context.Context, job *gryviav
 		if err := validateElastic(job, kind); err != nil {
 			return ctrl.Result{}, r.failJob(ctx, job, "InvalidElasticConfig", err.Error())
 		}
+	}
+	if scheduler.UsesDRA(job) && kind != gryviav1.WorkloadKindJob {
+		return ctrl.Result{}, r.failJob(ctx, job, "UnsupportedAcceleratorBackend", "DRA requires a batch Job")
 	}
 	var queue string
 	if job.Status.Phase == PhasePending || (job.Status.Phase == PhaseScheduling && !conditionTrue(job, ConditionScheduled)) {
@@ -322,7 +335,19 @@ func (r *GryviaAIJobReconciler) reconcileAIJob(ctx context.Context, job *gryviav
 			dsSelectors = dsBind.NodeSelectors
 		}
 
-		if queueManaged {
+		if scheduler.UsesDRA(job) {
+			// The kube-scheduler and DRA driver allocate devices from ResourceSlices.
+			job.Status.NodesAllocated = nil
+			job.Status.PreferredNodes = nil
+			job.Status.PlacementExplanation = nil
+			job.Status.PlacementTopology = ""
+			job.Status.GpusAllocated = 0
+			r.bindDataset(ctx, job, dsBind, dsLocal, dsNamespace, nil)
+			r.updateCondition(job, ConditionScheduled, metav1.ConditionTrue, "DRADelegated", "device allocation delegated to kube-scheduler and DRA driver")
+			if err := r.Status().Update(ctx, job); err != nil {
+				return ctrl.Result{}, err
+			}
+		} else if queueManaged {
 			// Free capacity is Kueue's decision. Checking it here prevents occupied GPUs
 			// from ever producing a Workload, hiding demand and blocking preemption.
 			job.Status.NodesAllocated = nil
@@ -696,7 +721,7 @@ func (r *GryviaAIJobReconciler) ensureStatefulSet(ctx context.Context, job *gryv
 		// Check resource limits (GPU count changes)
 		desiredLimits := desired.Spec.Template.Spec.Containers[0].Resources.Limits
 		currentLimits := sts.Spec.Template.Spec.Containers[0].Resources.Limits
-		gpuResource := corev1.ResourceName("nvidia.com/gpu")
+		gpuResource := scheduler.AcceleratorResource(job)
 		desiredGPU, desiredHas := desiredLimits[gpuResource]
 		currentGPU, currentHas := currentLimits[gpuResource]
 		if desiredHas != currentHas || (desiredHas && !desiredGPU.Equal(currentGPU)) {
@@ -802,7 +827,9 @@ func (r *GryviaAIJobReconciler) buildPodTemplate(job *gryviav1.GryviaAIJob, labe
 		RestartPolicy: corev1.RestartPolicyAlways,
 	}
 
-	if r.NativeQueueScheduler {
+	if scheduler.UsesDRA(job) {
+		attachAcceleratorClaim(job, &podSpec)
+	} else if r.NativeQueueScheduler {
 		applyNativeGPUShare(job, annotations, &podSpec)
 	}
 	podLabels := labels
@@ -1070,15 +1097,19 @@ func (r *GryviaAIJobReconciler) buildResources(job *gryviav1.GryviaAIJob, gpusPe
 	resources := *job.Spec.Resources.DeepCopy() // never mutate the spec's maps
 
 	// Add GPU resource limits (none for CPU-only jobs)
-	if gpusPerPod > 0 {
+	if gpusPerPod > 0 && !scheduler.UsesDRA(job) {
 		if resources.Limits == nil {
 			resources.Limits = corev1.ResourceList{}
 		}
-		name := corev1.ResourceName("nvidia.com/gpu")
-		if job.Spec.MigProfile != "" {
-			name = scheduler.MigResourceName(job.Spec.MigProfile)
+		name := scheduler.AcceleratorResource(job)
+		q := *resource.NewQuantity(int64(gpusPerPod), resource.DecimalSI)
+		resources.Limits[name] = q
+		if job.Annotations[scheduler.AnnotationAcceleratorResource] != "" {
+			if resources.Requests == nil {
+				resources.Requests = corev1.ResourceList{}
+			}
+			resources.Requests[name] = q
 		}
-		resources.Limits[name] = *resource.NewQuantity(int64(gpusPerPod), resource.DecimalSI)
 	}
 
 	return resources

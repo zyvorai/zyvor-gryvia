@@ -21,6 +21,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 
 	gryviav1 "github.com/zyvorai/gryvia/operators/ai-operator/api/v1"
+	"github.com/zyvorai/gryvia/operators/ai-operator/pkg/scheduler"
 )
 
 // Annotations on a GryviaAIJob.
@@ -230,6 +231,14 @@ func Evaluate(in Input, pools []Pool) Result {
 
 // PoolsFromNodes groups GPU nodes by GPU type, GPUs per node, memory, RDMA and interconnect.
 func PoolsFromNodes(nodes []corev1.Node) []Pool {
+	return poolsFromNodes(nodes, scheduler.NVIDIADevice, true)
+}
+
+func PoolsFromNodesForJob(nodes []corev1.Node, job *gryviav1.GryviaAIJob) []Pool {
+	return poolsFromNodes(nodes, scheduler.AcceleratorResource(job), job.Annotations[scheduler.AnnotationAcceleratorResource] == "" && job.Spec.MigProfile == "")
+}
+
+func poolsFromNodes(nodes []corev1.Node, device corev1.ResourceName, legacyLabels bool) []Pool {
 	byKey := map[string]*Pool{}
 	for i := range nodes {
 		n := &nodes[i]
@@ -237,10 +246,10 @@ func PoolsFromNodes(nodes []corev1.Node) []Pool {
 			continue
 		}
 		gpus := int32(0)
-		if q, ok := n.Status.Allocatable["nvidia.com/gpu"]; ok {
+		if q, ok := n.Status.Allocatable[device]; ok {
 			gpus = int32(q.Value())
 		}
-		if v, err := strconv.ParseInt(n.Labels[LabelGPUCount], 10, 32); err == nil && int32(v) > gpus {
+		if v, err := strconv.ParseInt(n.Labels[LabelGPUCount], 10, 32); err == nil && int32(v) > gpus && legacyLabels {
 			gpus = int32(v)
 		}
 		if gpus <= 0 {
@@ -249,7 +258,7 @@ func PoolsFromNodes(nodes []corev1.Node) []Pool {
 		mem := 0.0
 		if v, err := strconv.ParseFloat(n.Labels[LabelGPUMemory], 64); err == nil && v > 0 {
 			mem = v
-		} else if v, err := strconv.ParseFloat(n.Labels[LabelNvidiaMemory], 64); err == nil && v > 0 {
+		} else if v, err := strconv.ParseFloat(n.Labels[LabelNvidiaMemory], 64); err == nil && v > 0 && device == scheduler.NVIDIADevice {
 			mem = v / 1024
 		}
 		inter := "none"

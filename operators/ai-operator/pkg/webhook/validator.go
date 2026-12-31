@@ -23,6 +23,7 @@ import (
 
 	gryviav1 "github.com/zyvorai/gryvia/operators/ai-operator/api/v1"
 	"github.com/zyvorai/gryvia/operators/ai-operator/pkg/preflight"
+	"github.com/zyvorai/gryvia/operators/ai-operator/pkg/scheduler"
 )
 
 // ValidatePath is the URL path the validating handler is served on.
@@ -82,6 +83,18 @@ func (v *GryviaAIJobValidator) Handle(ctx context.Context, req admission.Request
 		return admission.Denied("invalid GryviaAIJob: " + strings.Join(errs, "; "))
 	}
 
+	if req.Operation == admissionv1.Update {
+		old := &gryviav1.GryviaAIJob{}
+		if err := v.decoder.DecodeRaw(req.OldObject, old); err != nil {
+			return admission.Errored(http.StatusBadRequest, err)
+		}
+		for _, annotation := range []string{scheduler.AnnotationAcceleratorResource, scheduler.AnnotationDRAClaimTemplate} {
+			if old.Annotations[annotation] != job.Annotations[annotation] {
+				return admission.Denied("accelerator allocation backend is immutable; submit a new job")
+			}
+		}
+	}
+
 	// Policy (quota and tenant catalog) applies to new jobs only, so a later policy change never blocks an
 	// update to a job that already exists.
 	if req.Operation == admissionv1.Create {
@@ -118,6 +131,7 @@ func ValidateJob(job *gryviav1.GryviaAIJob) []string {
 	}
 	add(validateType(job))
 	add(validateGPUCount(job))
+	add(scheduler.ValidateAccelerator(job))
 	add(validateNetwork(job))
 	add(validateWorkload(job))
 	add(validateImage(job))
@@ -180,7 +194,7 @@ func validateWorkload(job *gryviav1.GryviaAIJob) error {
 // clusterWarnings compares the job with the nodes currently in the cluster.
 // It never denies and swallows all errors.
 func (v *GryviaAIJobValidator) clusterWarnings(ctx context.Context, job *gryviav1.GryviaAIJob) []string {
-	if v.Client == nil {
+	if v.Client == nil || scheduler.UsesDRA(job) {
 		return nil
 	}
 	nodes := &corev1.NodeList{}
@@ -198,10 +212,10 @@ func (v *GryviaAIJobValidator) clusterWarnings(ctx context.Context, job *gryviav
 	types := map[string]bool{}
 	for _, node := range nodes.Items {
 		nodeGPUs := int32(0)
-		if gpuAlloc, ok := node.Status.Allocatable["nvidia.com/gpu"]; ok {
+		if gpuAlloc, ok := node.Status.Allocatable[scheduler.AcceleratorResource(job)]; ok {
 			nodeGPUs = int32(gpuAlloc.Value())
 		}
-		if countStr, exists := node.Labels["gryvia.io/gpu-count"]; exists {
+		if countStr, exists := node.Labels["gryvia.io/gpu-count"]; exists && job.Annotations[scheduler.AnnotationAcceleratorResource] == "" && job.Spec.MigProfile == "" {
 			if count, err := strconv.ParseInt(countStr, 10, 32); err == nil && int32(count) > nodeGPUs {
 				nodeGPUs = int32(count)
 			}
@@ -221,7 +235,7 @@ func (v *GryviaAIJobValidator) clusterWarnings(ctx context.Context, job *gryviav
 		warnings = append(warnings, fmt.Sprintf("no node currently carries GPU type %q (label gryvia.io/gpu)", t))
 	}
 	if in, ok, errs := preflight.FromJob(job); ok && len(errs) == 0 {
-		if r := preflight.Evaluate(in, preflight.PoolsFromNodes(nodes.Items)); r.State != preflight.StateCandidate {
+		if r := preflight.Evaluate(in, preflight.PoolsFromNodesForJob(nodes.Items, job)); r.State != preflight.StateCandidate {
 			warnings = append(warnings, r.Summary())
 		}
 	}

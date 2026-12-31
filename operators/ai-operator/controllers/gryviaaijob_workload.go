@@ -181,6 +181,9 @@ func (r *GryviaAIJobReconciler) reconcileBatchJob(ctx context.Context, job *gryv
 	key := types.NamespacedName{Namespace: job.Namespace, Name: job.Name}
 	err := r.Get(ctx, key, bj)
 	if errors.IsNotFound(err) {
+		if err := r.checkAcceleratorClaimTemplate(ctx, job); err != nil {
+			return err
+		}
 		bj, err = r.buildJob(job)
 		if err != nil {
 			return err

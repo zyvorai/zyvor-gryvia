@@ -51,7 +51,8 @@ func (r *GryviaAIJobReconciler) nativeVictim(ctx context.Context, v scheduler.Pr
 		return nil, err
 	}
 	if !active || !a.Preemptible || a.Queue != v.Queue || a.GPU != v.GPU ||
-		a.Priority != v.Priority || a.Priority >= by.Spec.Priority || !victim.DeletionTimestamp.IsZero() ||
+		scheduler.NativeDeviceKey(a.DeviceResource) != scheduler.NativeDeviceKey(v.DeviceResource) ||
+		scheduler.NativeDeviceKey(a.DeviceResource) != string(scheduler.AcceleratorResource(by)) || a.Priority != v.Priority || a.Priority >= by.Spec.Priority || !victim.DeletionTimestamp.IsZero() ||
 		victim.Annotations[AnnotationCancel] == "true" {
 		return nil, fmt.Errorf("native preemption victim %s changed; replan", v.WorkloadID)
 	}

@@ -123,3 +123,14 @@ reservation. Job start delays, suspension, edits, retries, termination delays,
 and concurrent reconciles can invalidate estimates. It is not a hard start-time
 guarantee. Capacity and quotas are always checked again on each reconcile.
 Both options default to false; no CRD migration is needed.
+
+## Multi-vendor device pools
+
+Set `gryvia.io/accelerator-resource` to `nvidia.com/gpu`, `amd.com/gpu`,
+`gpu.intel.com/i915` or `gpu.intel.com/xe` for exact whole-device allocation.
+Native capacity, preemption and placement holds are scoped to the selected
+resource; quotas remain shared across device pools. Explicit MIG profiles use
+their advertised slice resource. DRA claim-template allocation is available
+for built-in Kubernetes batch scheduling, not the native queue engine.
+See [accelerator allocation](https://github.com/zyvorai/zyvor-gryvia/blob/main/docs/accelerator-allocation.md)
+for setup, compatibility restrictions and examples.

@@ -383,7 +383,7 @@ func (g *Gate) Preflight(ctx context.Context, job *gryviav1.GryviaAIJob) (Decisi
 	if err := g.Client.List(ctx, nodes); err != nil {
 		return Decision{}, fmt.Errorf("node lookup: %w", err)
 	}
-	r := preflight.Evaluate(in, preflight.PoolsFromNodes(nodes.Items))
+	r := preflight.Evaluate(in, preflight.PoolsFromNodesForJob(nodes.Items, job))
 	switch r.State {
 	case preflight.StateBlocked:
 		return Decision{Code: CodePreflight, Reasons: []string{r.Summary()}}, nil

@@ -37,6 +37,13 @@ const (
 // NativeWorkloadFromAIJob converts the existing GryviaAIJob into the native
 // fair-share/gang scheduler model without creating another workload CRD.
 func NativeWorkloadFromAIJob(job *gryviav1.GryviaAIJob) (scheduler.NativeWorkload, error) {
+	if err := scheduler.ValidateAccelerator(job); err != nil {
+		return scheduler.NativeWorkload{}, err
+	}
+	device := string(scheduler.AcceleratorResource(job))
+	if scheduler.UsesDRA(job) {
+		device = "dra" // unknown extended-resource capacity; never a preemption victim
+	}
 	queue := job.Annotations[AnnotationNativeQueue]
 	if queue == "" {
 		queue = job.Spec.QueueName
@@ -69,6 +76,7 @@ func NativeWorkloadFromAIJob(job *gryviav1.GryviaAIJob) (scheduler.NativeWorkloa
 	}
 	return scheduler.NativeWorkload{
 		ID:              job.Namespace + "/" + job.Name,
+		DeviceResource: device,
 		Queue:           queue,
 		Priority:        job.Spec.Priority,
 		CreatedAt:       job.CreationTimestamp.Time,
@@ -157,7 +165,7 @@ func NativeAllocationFromAIJob(job *gryviav1.GryviaAIJob) (scheduler.NativeAlloc
 		return scheduler.NativeAllocation{}, false, err
 	}
 	return scheduler.NativeAllocation{
-		WorkloadID: w.ID, Queue: w.Queue, Priority: w.Priority, GPU: int64(w.Replicas) * w.GPUPerPod, Preemptible: w.Preemptible && job.Status.Phase != PhasePreempted,
+		WorkloadID: w.ID, DeviceResource: w.DeviceResource, Queue: w.Queue, Priority: w.Priority, GPU: int64(w.Replicas) * w.GPUPerPod, Preemptible: w.Preemptible && job.Status.Phase != PhasePreempted && !scheduler.UsesDRA(job),
 		Resources: resources,
 	}, true, nil
 }
@@ -330,20 +338,36 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 	if err := r.List(ctx, &nodes); err != nil {
 		return fail("NativeListFailed", err)
 	}
-	total := int64(0)
+	totals := map[string]int64{}
 	for _, n := range nodes.Items {
-		if q, ok := n.Status.Allocatable[gpuResource]; ok {
-			total += q.Value() * scheduler.MilliGPU
+		for device, q := range n.Status.Allocatable {
+			if !scheduler.IsAcceleratorResource(device) {
+				continue
+			}
+			count := q.Value()
+			if count < 0 || count > (math.MaxInt64-totals[string(device)])/scheduler.MilliGPU {
+				return fail("NativeAccountingInvalid", fmt.Errorf("invalid capacity for %s", device))
+			}
+			totals[string(device)] += count * scheduler.MilliGPU
 		}
 	}
-	used := int64(0)
+	usedByDevice := map[string]int64{}
 	for _, a := range allocs {
-		used += a.GPU
+		key := scheduler.NativeDeviceKey(a.DeviceResource)
+		if a.GPU < 0 || a.GPU > math.MaxInt64-usedByDevice[key] {
+			return fail("NativeAccountingInvalid", fmt.Errorf("invalid allocation for %s", key))
+		}
+		usedByDevice[key] += a.GPU
 	}
-	free := total - used
-	if free < 0 {
-		free = 0
+	freeFor := func(w scheduler.NativeWorkload) int64 {
+		key := scheduler.NativeDeviceKey(w.DeviceResource)
+		free := totals[key] - usedByDevice[key]
+		if free < 0 {
+			return 0
+		}
+		return free
 	}
+	free := freeFor(w)
 
 	// Order all waiting jobs before admitting the current reconcile. Skip blocked
 	// heads; already-admitted Pending jobs retain their reservation while placing.
@@ -362,6 +386,9 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 			}
 			if meta.IsStatusConditionTrue(j.Status.Conditions, ConditionNativeAdmitted) {
 				continue
+			}
+			if scheduler.UsesDRA(j) {
+				continue // claims require kube-scheduler, not native pool admission
 			}
 			other, err := NativeWorkloadFromAIJob(j)
 			if err != nil || other.GPUPerPod <= 0 {
@@ -384,10 +411,12 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 		var protectedStart time.Time
 		var protectedID string
 		for _, candidate := range ordered {
-			candidatePlan, candidateErr := engine.PlanAdmission(candidate, allocs, free)
+			candidateFree := freeFor(candidate)
+			candidateTotal := totals[scheduler.NativeDeviceKey(candidate.DeviceResource)]
+			candidatePlan, candidateErr := engine.PlanAdmission(candidate, allocs, candidateFree)
 			if candidateErr != nil || !candidatePlan.Allow || candidatePlan.NeedGPU < int64(candidate.Replicas)*candidate.GPUPerPod || (len(candidatePlan.Victims) > 0 && (draining || (r.CheckpointGuard && !checkpointPreemption))) {
 				if protectedStart.IsZero() {
-					if at, ok := engine.PredictStart(candidate, allocs, total, now); ok {
+					if at, ok := engine.PredictStart(candidate, allocs, candidateTotal, now); ok {
 						if candidate.ID == w.ID {
 							break
 						}
@@ -395,7 +424,7 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 						continue
 					}
 				}
-				if engine.HoldForBackfill(candidate, allocs, free, total, now) {
+				if engine.HoldForBackfill(candidate, allocs, candidateFree, candidateTotal, now) {
 					if candidate.ID != w.ID {
 						return queue("BackfillCapacityHeld", "holding GPU capacity for aged workload "+candidate.ID)
 					}
@@ -517,7 +546,7 @@ func (r *GryviaAIJobReconciler) nativePreempt(ctx context.Context, v scheduler.P
 		return err
 	}
 	if fresh.Queue != planned.Queue || fresh.Priority != planned.Priority || fresh.Replicas != planned.Replicas ||
-		fresh.MinAvailable != planned.MinAvailable || fresh.GPUPerPod != planned.GPUPerPod {
+		fresh.MinAvailable != planned.MinAvailable || fresh.GPUPerPod != planned.GPUPerPod || fresh.DeviceResource != planned.DeviceResource {
 		return fmt.Errorf("native preemption requester allocation changed; replan")
 	}
 	if checkpointRequired {
