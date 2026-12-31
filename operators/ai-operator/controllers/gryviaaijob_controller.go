@@ -276,6 +276,15 @@ func (r *GryviaAIJobReconciler) reconcileAIJob(ctx context.Context, job *gryviav
 		}
 	}
 
+	var historical historicalPlacement
+	if job.Status.Phase == PhasePending || job.Status.Phase == PhaseQueued || (job.Status.Phase == PhaseScheduling && !conditionTrue(job, ConditionScheduled)) {
+		var err error
+		historical, err = r.refreshWorkloadHistory(ctx, job, time.Now())
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+	}
+
 	if done, res, err := r.nativeQueueGate(ctx, job); done || err != nil { // opt-in native DRF/gang/preemption gate
 		return res, err
 	}
@@ -394,6 +403,7 @@ func (r *GryviaAIJobReconciler) reconcileAIJob(ctx context.Context, job *gryviav
 			}
 		} else {
 			// Use GPU-aware scheduler to find optimal nodes
+			schedulingJob := historical.placementJob(job)
 			var nodes []string
 			var err error
 			held := r.placementHeld(job) // GPUs other jobs hold and have not bound yet (nil when off)
@@ -403,7 +413,7 @@ func (r *GryviaAIJobReconciler) reconcileAIJob(ctx context.Context, job *gryviav
 			}
 			if scheduler.FabricEnabled(job, r.FabricAware) {
 				var p scheduler.Placement
-				p, err = scheduler.FindOptimalNodesFabricHeld(schedCtx, r.Client, job, scheduler.FabricOptions{
+				p, err = scheduler.FindOptimalNodesFabricHeld(schedCtx, r.Client, schedulingJob, scheduler.FabricOptions{
 					MaxPenalty: r.FabricMaxPenalty,
 					OnError: func(e error) {
 						log.Info("fabric-aware scheduling: node signals unavailable, ranking unchanged", "reason", e.Error())
@@ -415,7 +425,7 @@ func (r *GryviaAIJobReconciler) reconcileAIJob(ctx context.Context, job *gryviav
 					r.recordFabricPlacement(job, p)
 				}
 			} else {
-				nodes, err = scheduler.FindOptimalNodesHeld(schedCtx, r.Client, job, held)
+				nodes, err = scheduler.FindOptimalNodesHeld(schedCtx, r.Client, schedulingJob, held)
 			}
 			if err != nil {
 				log.Error(err, "Failed to schedule job")
