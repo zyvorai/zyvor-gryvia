@@ -229,6 +229,47 @@ the scheduler replans. A non-reporting trainer can delay ordered admissions;
 operators can cancel the requester or disable guarded preemption (which
 disables preemption while the guard remains active). No hardware validation yet.
 
+
+## Deadline ordering and predictive backfill (opt-in)
+
+In the native scheduler ConfigMap's `policy.yaml`, optionally set:
+
+```yaml
+deadlineOrdering: true
+predictiveBackfill: true
+backfillSafetyMargin: 5m
+backfillHoldAfter: 30m
+```
+
+Keep the existing queues in the same policy. Set
+`gryvia.io/queue-deadline: "2027-01-01T12:00:00Z"` on a pending
+GryviaAIJob to request a desired **start** time. When deadline ordering is
+enabled, priority remains first; within a priority, dated work sorts by earliest
+deadline before undated work, then ordinary fair share and FIFO break ties.
+This changes fairness ordering only when enabled; it does not raise priority,
+cancel late jobs, or guarantee an SLA. A malformed timestamp queues only
+that workload as invalid.
+
+Predictive backfill forecasts the first full, non-preempting admission of a
+blocked head using actual owned, running Kubernetes Jobs' start times and
+activeDeadlineSeconds. It includes the configured safety margin (default 5m).
+Unknown, suspended, overdue, and draining allocations remain occupied in
+the forecast. Releases at the same instant are accounted together and ancestor
+queue caps are rechecked. The predictor never frees actual allocations.
+
+When a head has a forecast, later work may pass only if its full admission
+needs no eviction and it is a new, unsuspended batch Job with a finite
+`spec.timeout` whose nominal runtime plus the margin fits the window.
+Services, existing Jobs, and unknown runtimes cannot pass that forecast;
+`PredictiveBackfillHeld` explains an excluded job. If no forecast is possible,
+the ordinary queue rules (including the optional aged-head hold) apply.
+
+This is advisory, aggregate GPU/quota estimation, not a node or topology
+reservation. Job start delays, suspension, edits, retries, termination delays,
+and concurrent reconciles can invalidate estimates. It is not a hard start-time
+guarantee. Capacity and quotas are always checked again on each reconcile.
+Both options default to false; no CRD migration is needed.
+
 ## Fractional GPUs
 
 The scheduler accounts `0.25 GPU` as 250 milli-GPU, but isolation is delegated to the runtime:
