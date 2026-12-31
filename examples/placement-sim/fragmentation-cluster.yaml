@@ -1,0 +1,13 @@
+# Two homogeneous GPU nodes and a wide job arriving behind small jobs.
+cluster:
+  nodes:
+    - id: gpu-a
+      accelerator_resource: nvidia.com/gpu
+      rack: rack-a
+      gpus: [{profile: demo-gpu}, {profile: demo-gpu}, {profile: demo-gpu}, {profile: demo-gpu}]
+    - id: gpu-b
+      accelerator_resource: nvidia.com/gpu
+      rack: rack-a
+      gpus: [{profile: demo-gpu}, {profile: demo-gpu}, {profile: demo-gpu}, {profile: demo-gpu}]
+workload:
+  path: fragmentation-workload.yaml

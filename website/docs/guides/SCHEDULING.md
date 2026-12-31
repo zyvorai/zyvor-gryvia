@@ -265,3 +265,38 @@ kubectl describe gryviaaijob my-job
 | Priority preemption | Kueue-backed, opt-in: evicted jobs are requeued, no checkpointing. Off without the integration |
 
 See also [GPU nodes](GPU_NODES.md), [GPU as a service](GPU_AS_A_SERVICE.md) for quota and tenancy, and [Operations](OPERATIONS.md).
+
+### Demand-weighted fragmentation placement
+
+Opt in on a whole-device or explicit MIG-profile job:
+
+```yaml
+metadata:
+  annotations:
+    gryvia.io/placement-strategy: fragmentation
+    gryvia.io/fragmentation-profile: "2:1,4:2,8:4"
+    gryvia.io/live-telemetry: "true"
+```
+
+The profile is a per-node demand width and relative weight. The default is
+`2:1,4:2,8:4,16:8`. Each width must be unique (2–1024), each weight 1–1000,
+with at most 16 entries. The scheduler minimizes the weighted loss of future
+whole-width slots caused by the incoming request. For example, a 1-GPU job
+can prefer a node with 3 free GPUs over one with 2 if preserving two-GPU
+slots matters. Widths are overlapping alternatives, not a capacity promise.
+
+When live telemetry is enabled, observations with valid 0–100 metrics and
+timestamps within 60 seconds break equal-cost ties; unobserved or ambiguous
+nodes are neutral. On mixed-resource nodes publish
+`gryvia.io/telemetry-resource` identifying the exact measured resource.
+Remaining free capacity and existing score order resolve later ties.
+Telemetry cannot make an ineligible node eligible.
+
+Dataset locality and topology group size/level still have precedence.
+Equal-size topology groups use the final placement ranking. The operator
+adds soft node affinity toward its recommended nodes (or required affinity
+if existing pin placement is explicitly enabled), preserving user affinity.
+Distributed jobs must declare GPUs per node. DRA, fractional shares and
+external queue schedulers are excluded; the default strategy is unchanged.
+The profile is administrator/user-specified, not learned from observed
+workloads, and no future-runtime or hardware improvement is guaranteed.

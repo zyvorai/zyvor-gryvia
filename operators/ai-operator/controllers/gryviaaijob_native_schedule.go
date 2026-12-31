@@ -38,6 +38,9 @@ const (
 // NativeWorkloadFromAIJob converts the existing GryviaAIJob into the native
 // fair-share/gang scheduler model without creating another workload CRD.
 func NativeWorkloadFromAIJob(job *gryviav1.GryviaAIJob) (scheduler.NativeWorkload, error) {
+	if err := scheduler.ValidateFragmentation(job); err != nil {
+		return scheduler.NativeWorkload{}, err
+	}
 	if err := scheduler.ValidateAccelerator(job); err != nil {
 		return scheduler.NativeWorkload{}, err
 	}

@@ -87,9 +87,19 @@ const AnnotationTelemetryObservedAt = "gryvia.io/telemetry-observed-at"
 // FreshLiveTelemetryScore ignores missing, malformed, future or stale observations.
 // Require both demand measurements; optional health values must be valid if supplied.
 func FreshLiveTelemetryScore(labels, annotations map[string]string, now time.Time, multiGPU, needsRDMA bool) int {
+	t, ok := FreshNodeTelemetry(labels, annotations, now)
+	if !ok {
+		return 0
+	}
+	return LiveTelemetryScore(t, multiGPU, needsRDMA) / 4
+}
+
+// FreshNodeTelemetry exposes the validity separately so an unknown observation
+// can be treated neutrally by other ranking strategies.
+func FreshNodeTelemetry(labels, annotations map[string]string, now time.Time) (LiveNodeTelemetry, bool) {
 	observed, err := time.Parse(time.RFC3339, annotations[AnnotationTelemetryObservedAt])
 	if err != nil || observed.After(now) || now.Sub(observed) > time.Minute {
-		return 0
+		return LiveNodeTelemetry{}, false
 	}
 	for _, key := range []string{LabelGPUUtilization, LabelGPUMemoryUsed, LabelNVLinkHealth, LabelRDMAHealth, LabelStorageHealth} {
 		raw := strings.TrimSuffix(strings.TrimSpace(labels[key]), "%")
@@ -98,8 +108,8 @@ func FreshLiveTelemetryScore(labels, annotations map[string]string, now time.Tim
 		}
 		value, err := strconv.ParseFloat(raw, 64)
 		if err != nil || math.IsNaN(value) || math.IsInf(value, 0) || value < 0 || value > 100 {
-			return 0
+			return LiveNodeTelemetry{}, false
 		}
 	}
-	return LiveTelemetryScore(TelemetryFromLabels(labels), multiGPU, needsRDMA) / 4
+	return TelemetryFromLabels(labels), true
 }
