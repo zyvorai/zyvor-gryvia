@@ -21,6 +21,9 @@ func (r *GryviaHealthCheckReconciler) quarantine(ctx context.Context, hc *gryvia
 	if err := r.Get(ctx, types.NamespacedName{Name: name}, node); err != nil {
 		return err
 	}
+	if node.Annotations[maintenanceOwner] != "" {
+		return fmt.Errorf("node %s is controlled by maintenance", name)
+	}
 	if owner := node.Annotations[quarantineOwner]; owner != "" && owner != string(hc.UID) {
 		return fmt.Errorf("node %s is quarantined by another health check", name)
 	}
