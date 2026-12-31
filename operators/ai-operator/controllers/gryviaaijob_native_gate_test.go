@@ -222,3 +222,54 @@ func TestNativeGateDepartmentQuota(t *testing.T) {
 		t.Fatalf("department quota not enforced: %+v", current.Status)
 	}
 }
+
+func TestNativeGateAgedBackfillHold(t *testing.T) {
+	head := gateJob("head", 100)
+	head.Spec.GPUs = 4
+	head.CreationTimestamp = metav1.NewTime(time.Now().Add(-2 * time.Hour))
+	running := gateJob("running", 1)
+	running.Spec.GPUs = 6
+	running.Status.Phase = PhaseRunning
+	small := gateJob("small", 1)
+	r, c := newAIJobReconciler(head, running, small, gateNode(), gatePolicy(validGatePolicy+"backfillHoldAfter: 1h\n"))
+	r.NativeQueueScheduler = true
+	// The queue max is 8, so head cannot fit even with free capacity while the
+	// running job owns 6 GPUs: this is quota blocked and must not reserve.
+	done, job := callGate(t, r, c, small.Name)
+	if done || !meta.IsStatusConditionTrue(job.Status.Conditions, ConditionNativeAdmitted) {
+		t.Fatalf("quota-blocked head stalled queue: %+v", job.Status)
+	}
+}
+
+func TestNativeGateCapacityHoldAcrossQueues(t *testing.T) {
+	head := gateJob("head", 100)
+	head.Spec.GPUs = 4
+	head.CreationTimestamp = metav1.NewTime(time.Now().Add(-2 * time.Hour))
+	head.Annotations = map[string]string{AnnotationNativeQueue: "large"}
+	running := gateJob("running", 1)
+	running.Spec.GPUs = 6
+	running.Status.Phase = PhaseRunning
+	small := gateJob("small", 1)
+	policy := validGatePolicy + "- name: large\n  maxGPU: 8000\n  borrow: true\nbackfillHoldAfter: 1h\n"
+	r, c := newAIJobReconciler(head, running, small, gateNode(), gatePolicy(policy))
+	r.NativeQueueScheduler = true
+	done, job := callGate(t, r, c, small.Name)
+	if !done || job.Status.Phase != PhaseQueued || !isNativeQueued(job) {
+		t.Fatalf("aged head was bypassed: %+v", job.Status)
+	}
+}
+
+func TestNativeAllocationDeclaredResources(t *testing.T) {
+	job := gateJob("resources", 1)
+	job.Status.Phase = PhaseRunning
+	job.Spec.Resources = corev1.ResourceRequirements{
+		Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1500m")},
+		Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("2Gi")},
+	}
+	job.Annotations = map[string]string{"gryvia.io/gpu-memory": "4096"}
+	a, active, err := NativeAllocationFromAIJob(job)
+	if err != nil || !active || a.Resources.CPUMilli != 1500 ||
+		a.Resources.MemoryMiB != 2048 || a.Resources.VRAMMiB != 4096 {
+		t.Fatalf("declared resource accounting=%+v active=%v err=%v", a, active, err)
+	}
+}

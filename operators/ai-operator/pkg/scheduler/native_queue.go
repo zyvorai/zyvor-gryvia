@@ -31,14 +31,15 @@ type NativeQueuePolicy struct {
 }
 
 type NativeWorkload struct {
-	ID           string
-	Queue        string
-	Priority     int32
-	CreatedAt    time.Time
-	Replicas     int
-	MinAvailable int
-	GPUPerPod    int64 // milli-GPU
-	Preemptible  bool
+	ID              string
+	Queue           string
+	Priority        int32
+	CreatedAt       time.Time
+	Replicas        int
+	MinAvailable    int
+	GPUPerPod       int64 // milli-GPU
+	ResourcesPerPod NativeResources
+	Preemptible     bool
 }
 
 type NativeAllocation struct {
@@ -46,11 +47,13 @@ type NativeAllocation struct {
 	Queue       string
 	Priority    int32
 	GPU         int64
+	Resources   NativeResources // declared non-GPU resources for the entire allocation
 	Preemptible bool
 }
 
 type QueueUsage struct {
 	UsedGPU       int64
+	Resources     NativeResources
 	GuaranteedGPU int64
 	MaxGPU        int64
 	Weight        float64
@@ -73,9 +76,11 @@ type AdmissionPlan struct {
 }
 
 type NativeQueueEngine struct {
-	Policies map[string]NativeQueuePolicy
-	paths    map[string][]string // root to leaf
-	parents  map[string]bool
+	Policies          map[string]NativeQueuePolicy
+	paths             map[string][]string // root to leaf
+	parents           map[string]bool
+	FairShareCapacity NativeResources
+	BackfillHoldAfter time.Duration
 }
 
 func NewNativeQueueEngine(policies []NativeQueuePolicy) (*NativeQueueEngine, error) {
@@ -134,6 +139,9 @@ func normalizeNativeWorkload(w NativeWorkload) (NativeWorkload, error) {
 	if int64(w.Replicas) > math.MaxInt64/w.GPUPerPod {
 		return w, fmt.Errorf("%w: GPU request overflows", ErrQueuePolicy)
 	}
+	if _, err := w.ResourcesPerPod.Scale(int64(w.Replicas)); err != nil {
+		return w, err
+	}
 	if w.MinAvailable == 0 {
 		w.MinAvailable = w.Replicas
 	}
@@ -181,14 +189,14 @@ func (e *NativeQueueEngine) ValidateQueue(name string) error {
 	return nil
 }
 
-func (e *NativeQueueEngine) compareShare(a, b string, used map[string]int64) int {
+func (e *NativeQueueEngine) compareShare(a, b string, used map[string]int64, resources map[string]NativeResources) int {
 	pa, pb := e.paths[a], e.paths[b]
 	for i := 0; i < len(pa) && i < len(pb); i++ {
 		if pa[i] == pb[i] {
 			continue
 		}
-		sa := dominantShare(e.Policies[pa[i]], used[pa[i]])
-		sb := dominantShare(e.Policies[pb[i]], used[pb[i]])
+		sa := e.share(pa[i], used, resources)
+		sb := e.share(pb[i], used, resources)
 		if sa < sb {
 			return -1
 		}
@@ -232,11 +240,15 @@ func (e *NativeQueueEngine) Snapshot(allocs []NativeAllocation) map[string]Queue
 	if err != nil {
 		return nil
 	}
+	resources, err := e.resourceUsage(allocs)
+	if err != nil {
+		return nil
+	}
 	out := make(map[string]QueueUsage, len(e.Policies))
 	for name, p := range e.Policies {
 		out[name] = QueueUsage{
 			UsedGPU: used[name], GuaranteedGPU: p.GuaranteeGPU, MaxGPU: p.MaxGPU,
-			Weight: p.Weight, DominantShare: dominantShare(p, used[name]),
+			Resources: resources[name], Weight: p.Weight, DominantShare: e.share(name, used, resources),
 		}
 	}
 	return out
@@ -246,6 +258,10 @@ func (e *NativeQueueEngine) Snapshot(allocs []NativeAllocation) map[string]Queue
 // This is deliberately deterministic so the controller can recompute after restarts.
 func (e *NativeQueueEngine) Order(pending []NativeWorkload, allocs []NativeAllocation) ([]NativeWorkload, error) {
 	used, err := e.usageByQueue(allocs)
+	if err != nil {
+		return nil, err
+	}
+	resources, err := e.resourceUsage(allocs)
 	if err != nil {
 		return nil, err
 	}
@@ -264,7 +280,7 @@ func (e *NativeQueueEngine) Order(pending []NativeWorkload, allocs []NativeAlloc
 		if out[i].Priority != out[j].Priority {
 			return out[i].Priority > out[j].Priority
 		}
-		if cmp := e.compareShare(out[i].Queue, out[j].Queue, used); cmp != 0 {
+		if cmp := e.compareShare(out[i].Queue, out[j].Queue, used, resources); cmp != 0 {
 			return cmp < 0
 		}
 		if out[i].CreatedAt.Equal(out[j].CreatedAt) {
@@ -288,6 +304,10 @@ func (e *NativeQueueEngine) PlanAdmission(w NativeWorkload, allocs []NativeAlloc
 	}
 	p := e.Policies[w.Queue]
 	used, err := e.usageByQueue(allocs)
+	if err != nil {
+		return AdmissionPlan{}, err
+	}
+	resources, err := e.resourceUsage(allocs)
 	if err != nil {
 		return AdmissionPlan{}, err
 	}
@@ -350,7 +370,7 @@ func (e *NativeQueueEngine) PlanAdmission(w NativeWorkload, allocs []NativeAlloc
 		if candidates[i].Priority != candidates[j].Priority {
 			return candidates[i].Priority < candidates[j].Priority
 		}
-		if cmp := e.compareShare(candidates[i].Queue, candidates[j].Queue, used); cmp != 0 {
+		if cmp := e.compareShare(candidates[i].Queue, candidates[j].Queue, used, resources); cmp != 0 {
 			return cmp > 0
 		}
 		return candidates[i].WorkloadID < candidates[j].WorkloadID

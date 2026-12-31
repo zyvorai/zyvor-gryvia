@@ -7,11 +7,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"strconv"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -55,16 +59,72 @@ func NativeWorkloadFromAIJob(job *gryviav1.GryviaAIJob) (scheduler.NativeWorkloa
 	if share.MilliGPU == 0 {
 		share.MilliGPU = int64(scheduler.GPUsPerPlacedNode(job)) * scheduler.MilliGPU
 	}
+	resources, err := nativeJobResources(job, share.MemoryMiB)
+	if err != nil {
+		return scheduler.NativeWorkload{}, err
+	}
+	if _, err := resources.Scale(int64(replicas)); err != nil {
+		return scheduler.NativeWorkload{}, err
+	}
 	return scheduler.NativeWorkload{
-		ID:           job.Namespace + "/" + job.Name,
-		Queue:        queue,
-		Priority:     job.Spec.Priority,
-		CreatedAt:    job.CreationTimestamp.Time,
-		Replicas:     replicas,
-		MinAvailable: minAvailable,
-		GPUPerPod:    share.MilliGPU,
-		Preemptible:  job.Annotations[AnnotationNativePreemptible] == "true",
+		ID:              job.Namespace + "/" + job.Name,
+		Queue:           queue,
+		Priority:        job.Spec.Priority,
+		CreatedAt:       job.CreationTimestamp.Time,
+		Replicas:        replicas,
+		MinAvailable:    minAvailable,
+		GPUPerPod:       share.MilliGPU,
+		ResourcesPerPod: resources,
+		Preemptible:     job.Annotations[AnnotationNativePreemptible] == "true",
 	}, nil
+}
+
+// nativeJobResources accounts declared trainer requests, not live utilization,
+// injected sidecars, or inferred GPU memory. A limit acts as the request if
+// the request is omitted, as it does when Kubernetes defaults the pod.
+func nativeJobResources(job *gryviav1.GryviaAIJob, vram int64) (scheduler.NativeResources, error) {
+	spec := job.Spec.Resources
+	request := func(name corev1.ResourceName) (int64, error) {
+		q, ok := spec.Requests[name]
+		if !ok {
+			q = spec.Limits[name]
+		}
+		if q.Sign() < 0 {
+			return 0, fmt.Errorf("negative native resource request %s", name)
+		}
+		if name == corev1.ResourceCPU {
+			if q.Cmp(*resource.NewMilliQuantity(math.MaxInt64, resource.DecimalSI)) > 0 {
+				return 0, fmt.Errorf("native CPU request overflows")
+			}
+			return q.MilliValue(), nil
+		}
+		if q.Cmp(*resource.NewQuantity(math.MaxInt64, resource.BinarySI)) > 0 {
+			return 0, fmt.Errorf("native memory request overflows")
+		}
+		bytes := q.Value()
+		mib := bytes / (1 << 20)
+		if bytes % (1 << 20) != 0 {
+			mib++
+		}
+		return mib, nil
+	}
+	cpu, err := request(corev1.ResourceCPU)
+	if err != nil {
+		return scheduler.NativeResources{}, err
+	}
+	memory, err := request(corev1.ResourceMemory)
+	if err != nil {
+		return scheduler.NativeResources{}, err
+	}
+	// Full-GPU requests can declare a VRAM estimate too; ParseGPUShare only
+	// reads it for fractional requests.
+	if raw := job.Annotations[scheduler.AnnotationGPUMemory]; raw != "" && job.Annotations[AnnotationGPUShare] == "" {
+		vram, err = strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+		if err != nil || vram < 0 {
+			return scheduler.NativeResources{}, fmt.Errorf("invalid GPU memory MiB %q", raw)
+		}
+	}
+	return scheduler.NativeResources{CPUMilli: cpu, MemoryMiB: memory, VRAMMiB: vram}, nil
 }
 
 // NativeAllocationFromAIJob converts active Gryvia jobs into scheduler accounting.
@@ -84,8 +144,16 @@ func NativeAllocationFromAIJob(job *gryviav1.GryviaAIJob) (scheduler.NativeAlloc
 	if err != nil {
 		return scheduler.NativeAllocation{}, false, err
 	}
+	if w.Replicas <= 0 || w.GPUPerPod < 0 || (w.GPUPerPod > 0 && int64(w.Replicas) > math.MaxInt64/w.GPUPerPod) {
+		return scheduler.NativeAllocation{}, false, fmt.Errorf("invalid native allocated GPU shape")
+	}
+	resources, err := w.ResourcesPerPod.Scale(int64(w.Replicas))
+	if err != nil {
+		return scheduler.NativeAllocation{}, false, err
+	}
 	return scheduler.NativeAllocation{
 		WorkloadID: w.ID, Queue: w.Queue, Priority: w.Priority, GPU: int64(w.Replicas) * w.GPUPerPod, Preemptible: w.Preemptible,
+		Resources: resources,
 	}, true, nil
 }
 
@@ -103,6 +171,8 @@ const (
 )
 
 type nativePolicyFile struct {
+	DominantCapacity  scheduler.NativeResources `json:"dominantCapacity"`
+	BackfillHoldAfter string                    `json:"backfillHoldAfter"`
 	Queues []struct {
 		Name         string  `json:"name"`
 		Parent       string  `json:"parent"`
@@ -132,7 +202,21 @@ func (r *GryviaAIJobReconciler) nativeEngine(ctx context.Context) (*scheduler.Na
 		pols = append(pols, scheduler.NativeQueuePolicy{Name: q.Name, Parent: q.Parent, GuaranteeGPU: q.GuaranteeGPU,
 			MaxGPU: q.MaxGPU, Weight: q.Weight, Borrow: q.Borrow, Preemptible: q.Preemptible})
 	}
-	return scheduler.NewNativeQueueEngine(pols)
+	engine, err := scheduler.NewNativeQueueEngine(pols)
+	if err != nil {
+		return nil, err
+	}
+	var hold time.Duration
+	if f.BackfillHoldAfter != "" {
+		hold, err = time.ParseDuration(f.BackfillHoldAfter)
+		if err != nil {
+			return nil, fmt.Errorf("backfillHoldAfter: %w", err)
+		}
+	}
+	if err := engine.ConfigureFairShare(f.DominantCapacity, hold); err != nil {
+		return nil, err
+	}
+	return engine, nil
 }
 
 // nativeQueueGate runs the native DRF/gang/preemption admission for a Pending (or native-Queued) job.
@@ -251,9 +335,16 @@ func (r *GryviaAIJobReconciler) nativeQueueGate(ctx context.Context, job *gryvia
 		if err != nil {
 			return fail("NativeOrderInvalid", err)
 		}
+		now := time.Now()
 		for _, candidate := range ordered {
 			candidatePlan, candidateErr := engine.PlanAdmission(candidate, allocs, free)
 			if candidateErr != nil || !candidatePlan.Allow || candidatePlan.NeedGPU < int64(candidate.Replicas)*candidate.GPUPerPod || (r.CheckpointGuard && len(candidatePlan.Victims) > 0) {
+				if engine.HoldForBackfill(candidate, allocs, free, total, now) {
+					if candidate.ID != w.ID {
+						return queue("BackfillCapacityHeld", "holding GPU capacity for aged workload "+candidate.ID)
+					}
+					break
+				}
 				continue
 			}
 			if candidate.ID != w.ID {
