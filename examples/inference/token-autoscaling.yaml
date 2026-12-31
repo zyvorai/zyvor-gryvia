@@ -1,0 +1,34 @@
+# Opt-in inference scaling policy. Replace model/image and benchmark targets
+# on the intended device type before using in production.
+apiVersion: gryvia.io/v1alpha1
+kind: GryviaInferenceService
+metadata:
+  name: token-aware-chat
+  annotations:
+    gryvia.io/inference-telemetry: "true"
+spec:
+  backend: vllm
+  modelRef: llama-model
+  gpuCount: 1
+  replicas: 2
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 8
+    targetPromptTokensPerSecond: 400
+    targetGenerationTokensPerSecond: 100
+    targetConcurrentRequests: 12
+    targetWaitingRequests: 2
+    targetKVCacheUtilization: 75
+  slo:
+    enabled: true
+    maxTTFTMilliseconds: 800
+    maxInterTokenMilliseconds: 60
+    windowSeconds: 60
+    minRequests: 100
+    proactiveScaleUp: true
+    pressureWindows: 2
+    queuePressureThreshold: 3
+    kvCachePressurePercent: 90
+    scaleUpStep: 1
+    scaleDownAfterWindows: 10

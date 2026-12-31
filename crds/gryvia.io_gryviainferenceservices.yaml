@@ -80,6 +80,32 @@ spec:
                       percentage for scaling
                     format: int32
                     type: integer
+                  targetConcurrentRequests:
+                    description: Target number of active requests per pod.
+                    format: int32
+                    minimum: 0
+                    type: integer
+                  targetGenerationTokensPerSecond:
+                    description: Target per-pod decode token rate.
+                    format: int32
+                    minimum: 0
+                    type: integer
+                  targetKVCacheUtilization:
+                    description: Target per-pod KV cache occupancy percentage.
+                    format: int32
+                    maximum: 100
+                    minimum: 0
+                    type: integer
+                  targetPromptTokensPerSecond:
+                    description: Target per-pod prefill token rate.
+                    format: int32
+                    minimum: 0
+                    type: integer
+                  targetWaitingRequests:
+                    description: Target engine queue depth per pod.
+                    format: int32
+                    minimum: 0
+                    type: integer
                   targetRequestsPerSecond:
                     description: TargetRequestsPerSecond is the target request rate
                       per replica for scaling
@@ -195,7 +221,7 @@ spec:
               slo:
                 description: |-
                   SLO keeps latency and error objectives by raising the HPA's minimum replicas while an objective is breached
-                  and the engine is overloaded, and lowering it again after a run of healthy windows. Needs autoscaling
+                  and the engine is overloaded, or after sustained pressure with proactiveScaleUp. Needs autoscaling
                   enabled and the operator's inference Prometheus URL; not used together with scale-to-zero.
                 properties:
                   enabled:
@@ -232,6 +258,26 @@ spec:
                     format: int32
                     minimum: 1
                     type: integer
+                  pressureWindows:
+                    description: Consecutive saturated windows required for proactive scaling. Default 2.
+                    format: int32
+                    maximum: 10
+                    minimum: 2
+                    type: integer
+                  queuePressureThreshold:
+                    description: Total waiting request threshold. Default 1.
+                    format: int32
+                    minimum: 1
+                    type: integer
+                  kvCachePressurePercent:
+                    description: Worst engine KV cache occupancy threshold. Default 90.
+                    format: int32
+                    maximum: 100
+                    minimum: 20
+                    type: integer
+                  proactiveScaleUp:
+                    description: Raise the floor after sustained saturation before a latency breach.
+                    type: boolean
                   scaleDownAfterWindows:
                     description: ScaleDownAfterWindows is how many consecutive healthy
                       windows lower the floor by one. Default 10.
@@ -406,6 +452,10 @@ spec:
                       currently sets (0 while it sets none).
                     format: int32
                     type: integer
+                  pressureWindows:
+                    description: Consecutive saturated windows for proactive control.
+                    format: int32
+                    type: integer
                   healthyWindows:
                     description: HealthyWindows is the run of consecutive healthy
                       windows.
@@ -420,8 +470,7 @@ spec:
                       values.
                     type: string
                   state:
-                    description: State is Healthy, Breached, ScaledUp, ScaledDown,
-                      InsufficientTraffic or Unknown.
+                    description: State describes current control, including Pressure, ProactiveScaledUp and AwaitingCapacity.
                     type: string
                 type: object
             type: object

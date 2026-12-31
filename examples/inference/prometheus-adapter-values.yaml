@@ -22,3 +22,51 @@ rules:
         matches: '^gryvia_inference_requests_total$'
         as: gryvia_inference_requests_per_second
       metricsQuery: 'sum(rate(<<.Series>>{<<.LabelMatchers>>}[2m])) by (<<.GroupBy>>)'
+    # The following rules require one authoritative scrape per serving pod
+    # with trusted namespace, pod and track labels. Keep missing/stale data
+    # absent; do not turn a broken metrics pipeline into a scale-down signal.
+    - seriesQuery: 'vllm:prompt_tokens_total{namespace!="",pod!="",track="stable"}'
+      resources:
+        overrides:
+          namespace: {resource: namespace}
+          pod: {resource: pod}
+      name:
+        matches: '^vllm:prompt_tokens_total$'
+        as: gryvia_inference_prompt_tokens_per_second
+      metricsQuery: 'sum(rate(<<.Series>>{<<.LabelMatchers>>,track="stable"}[2m]) and (time() - timestamp(<<.Series>>{<<.LabelMatchers>>,track="stable"}) < 90)) by (<<.GroupBy>>)'
+    - seriesQuery: 'vllm:generation_tokens_total{namespace!="",pod!="",track="stable"}'
+      resources:
+        overrides:
+          namespace: {resource: namespace}
+          pod: {resource: pod}
+      name:
+        matches: '^vllm:generation_tokens_total$'
+        as: gryvia_inference_generation_tokens_per_second
+      metricsQuery: 'sum(rate(<<.Series>>{<<.LabelMatchers>>,track="stable"}[2m]) and (time() - timestamp(<<.Series>>{<<.LabelMatchers>>,track="stable"}) < 90)) by (<<.GroupBy>>)'
+    - seriesQuery: 'gryvia_inference_active_requests{namespace!="",pod!="",track="stable"}'
+      resources:
+        overrides:
+          namespace: {resource: namespace}
+          pod: {resource: pod}
+      name:
+        matches: '^gryvia_inference_active_requests$'
+        as: gryvia_inference_active_requests
+      metricsQuery: 'sum(<<.Series>>{<<.LabelMatchers>>,track="stable"} and (time() - timestamp(<<.Series>>{<<.LabelMatchers>>,track="stable"}) < 90)) by (<<.GroupBy>>)'
+    - seriesQuery: 'vllm:num_requests_waiting{namespace!="",pod!="",track="stable"}'
+      resources:
+        overrides:
+          namespace: {resource: namespace}
+          pod: {resource: pod}
+      name:
+        matches: '^vllm:num_requests_waiting$'
+        as: gryvia_inference_waiting_requests
+      metricsQuery: 'sum(<<.Series>>{<<.LabelMatchers>>,track="stable"} and (time() - timestamp(<<.Series>>{<<.LabelMatchers>>,track="stable"}) < 90)) by (<<.GroupBy>>)'
+    - seriesQuery: 'vllm:kv_cache_usage_perc{namespace!="",pod!="",track="stable"}'
+      resources:
+        overrides:
+          namespace: {resource: namespace}
+          pod: {resource: pod}
+      name:
+        matches: '^vllm:kv_cache_usage_perc$'
+        as: gryvia_inference_kv_cache_utilization
+      metricsQuery: '100 * max(<<.Series>>{<<.LabelMatchers>>,track="stable"} and (time() - timestamp(<<.Series>>{<<.LabelMatchers>>,track="stable"}) < 90)) by (<<.GroupBy>>)'
