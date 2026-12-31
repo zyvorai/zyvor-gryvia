@@ -6,6 +6,7 @@ package controllers
 import (
 	"context"
 	"fmt"
+	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -54,6 +55,12 @@ func initialJobSize(job *gryviav1.GryviaAIJob, nodes int32) int32 {
 		return nodes
 	}
 	if n, ok := job.Spec.Distributed.DesiredWorkers(); ok {
+		if elasticAutoscale(job) {
+			min, _, _ := job.Spec.Distributed.ElasticBounds()
+			if picked := int32(len(job.Status.NodesAllocated)); picked >= min && picked < n {
+				return picked
+			}
+		}
 		return n
 	}
 	return nodes
@@ -71,7 +78,7 @@ const (
 // Kueue owns the size of a job it manages, so such a job is not resized.
 func (r *GryviaAIJobReconciler) reconcileElasticResize(ctx context.Context, job *gryviav1.GryviaAIJob, bj *batchv1.Job) error {
 	want, ok := job.Spec.Distributed.DesiredWorkers()
-	if !ok || bj.Spec.Parallelism == nil || isTerminalPhase(job.Status.Phase) || jobFinished(bj) {
+	if !ok || bj.Spec.Parallelism == nil || isTerminalPhase(job.Status.Phase) || job.Status.Phase == PhasePreempted || jobFinished(bj) {
 		return nil
 	}
 	current := *bj.Spec.Parallelism
@@ -81,6 +88,14 @@ func (r *GryviaAIJobReconciler) reconcileElasticResize(ctx context.Context, job 
 		job.Status.Elastic = st
 	}
 	st.CurrentNodes, st.DesiredNodes = current, want
+	if elasticAutoscale(job) {
+		target, viable := r.resizeTarget(ctx, job, bj, current)
+		st.DesiredNodes = target
+		if !viable {
+			return nil
+		}
+		want = target
+	}
 	if want == current {
 		return nil
 	}
@@ -94,6 +109,12 @@ func (r *GryviaAIJobReconciler) reconcileElasticResize(ctx context.Context, job 
 	if err := validateDesiredNodes(job); err != nil {
 		r.updateCondition(job, ConditionResizeBlocked, metav1.ConditionTrue, "OutOfBounds", err.Error())
 		return nil
+	}
+	if job.Annotations[AnnotationElasticAutoscale] == "true" || job.Annotations[AnnotationResizeCheckpoint] == "required" {
+		ready, err := r.awaitResizeCheckpoint(ctx, job, bj, current, want, time.Now())
+		if err != nil || !ready {
+			return err
+		}
 	}
 	n := want
 	bj.Spec.Parallelism, bj.Spec.Completions = &n, &n
