@@ -8,9 +8,9 @@
 # Needs the `setura` CLI on PATH (https://github.com/zyvorai/zyvor-setura-gateway/releases).
 #
 #   ./scripts/install-setura-gateway.sh          # install if missing
-#   SETURA_IMAGE=ghcr.io/zyvorai/zyvor-setura-gateway:0.7.0 ./scripts/install-setura-gateway.sh
+#   SETURA_IMAGE=ghcr.io/zyvorai/zyvor-setura-gateway:0.10.0 ./scripts/install-setura-gateway.sh
 set -euo pipefail
-IMAGE="${SETURA_IMAGE:-ghcr.io/zyvorai/zyvor-setura-gateway:0.7.0}"
+IMAGE="${SETURA_IMAGE:-ghcr.io/zyvorai/zyvor-setura-gateway:0.10.0}"
 GATEWAY_API_VERSION="${GATEWAY_API_VERSION:-v1.4.0}"
 
 for tool in kubectl setura; do

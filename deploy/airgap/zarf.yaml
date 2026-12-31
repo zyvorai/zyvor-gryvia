@@ -99,13 +99,13 @@ components:
     localPath: ../../helm/sovereign-aios
   images:
   - docker.io/alpine/openssl:3.3.2
-  - ghcr.io/zyvorai/gryvia-agent-runtime:1.0.0
-  - ghcr.io/zyvorai/gryvia-ai-operator:1.0.0
-  - ghcr.io/zyvorai/gryvia-api-gateway:1.0.0
-  - ghcr.io/zyvorai/gryvia-gpu-operator:1.0.0
-  - ghcr.io/zyvorai/gryvia-quota-operator:1.0.0
-  - ghcr.io/zyvorai/netra-agent:0.29.0
-  - ghcr.io/zyvorai/netra:0.29.0
+  - ghcr.io/zyvorai/gryvia-agent-runtime:0.1.0
+  - ghcr.io/zyvorai/gryvia-ai-operator:0.1.0
+  - ghcr.io/zyvorai/gryvia-api-gateway:0.1.0
+  - ghcr.io/zyvorai/gryvia-gpu-operator:0.1.0
+  - ghcr.io/zyvorai/gryvia-quota-operator:0.1.0
+  - ghcr.io/zyvorai/netra-agent:0.35.0
+  - ghcr.io/zyvorai/netra:0.35.0
   - ghcr.io/zyvorai/zyntra:0.4.0-dev
   - nvcr.io/nvidia/k8s-device-plugin:v0.17.0
   - nvcr.io/nvidia/k8s/dcgm-exporter:3.3.9-3.6.1-ubuntu22.04

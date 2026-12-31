@@ -9,7 +9,7 @@ global:
 gryvia:
   aiOperator:
     agents:
-      image: harbor.sovereign.internal/zyvorai/gryvia-agent-runtime:1.0.0
+      image: harbor.sovereign.internal/zyvorai/gryvia-agent-runtime:0.1.0
   nvidiaDevicePlugin:
     image:
       repository: harbor.sovereign.internal/nvidia/k8s-device-plugin

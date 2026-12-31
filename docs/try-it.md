@@ -25,9 +25,9 @@ checks that prove it works.
 |---|---|---|
 | A laptop, no GPUs | `./scripts/kind-demo.sh` (needs kind and docker or podman) | about 5 minutes |
 | Any Kubernetes 1.30+ cluster and Helm | `helm install gryvia oci://ghcr.io/zyvorai/charts/gryvia ...` ([README](../README.md#install-on-your-cluster)) | about 3 minutes |
-| A fresh Ubuntu server | install [Kubeza](https://github.com/zyvorai/zyvor-kubeza) (`zkube up`), then `sudo env GRYVIA_API_KEY=... ./scripts/install.sh` | about 10 minutes |
+| A fresh Ubuntu server | install [K3s](https://k3s.io) (`curl -sfL https://get.k3s.io \| sh -`), then `sudo env GRYVIA_API_KEY=... ./scripts/install.sh` | about 10 minutes |
 
-On a Kubeza or K3s node, expose the dashboard with `GRYVIA_NODEPORT=32443` and open `https://<node-ip>:32443`
+On a K3s node, expose the dashboard with `GRYVIA_NODEPORT=32443` and open `https://<node-ip>:32443`
 (self-signed certificate: accept the browser warning once). Anywhere else:
 `kubectl -n gryvia-system port-forward svc/gryvia-ui 8443:443`, then open https://localhost:8443.
 

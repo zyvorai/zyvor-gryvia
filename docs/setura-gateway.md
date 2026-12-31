@@ -20,7 +20,7 @@ uses to verify the dashboard's HTTPS backend.
 The script needs the `setura` CLI on PATH and runs the equivalent of:
 
 ```bash
-setura gateway install --image ghcr.io/zyvorai/zyvor-setura-gateway:0.7.0 --namespace setura-system | kubectl apply -f -
+setura gateway install --image ghcr.io/zyvorai/zyvor-setura-gateway:0.10.0 --namespace setura-system | kubectl apply -f -
 ```
 
 It also applies the standard Gateway API CRDs (`GATEWAY_API_VERSION`, default v1.4.0) when the cluster has none.
