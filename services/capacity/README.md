@@ -86,3 +86,11 @@ It does not guarantee future supply, dispatch or migrate jobs, enforce cloud
 sovereignty outside the ledger, provision cloud GPUs, or offer multi-writer HA.
 It intentionally does not expose tenant policy mutation or active hold release;
 those require an explicit scheduler-safe lifecycle.
+
+## Cloud bursting
+
+See [BURSTING.md](BURSTING.md) for the durable, admin-approved cloud burst
+workflow, full-gang deficit forecasts, tenant-scoped provider pools, spot
+interruption fencing, and guarded reclamation. Provider commands are durable
+but require external cloud and scheduler adapters; cloud calls and live
+workload migration are not implemented.

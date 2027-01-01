@@ -1,0 +1,277 @@
+"""Durable cloud-burst command and reconciliation ledger.
+
+Provider adapters must deduplicate by command id, independently attest actual
+allocation and drained workloads, and reconcile unknown cloud call outcomes.
+No provider credentials, network calls or cloud SDKs belong in this module.
+"""
+import hashlib
+import json
+
+from capacity import integer
+from federated import FederatedCapacity, MAX_TIME, label, labels
+from placement import RESOURCE
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(',', ':'))
+
+
+class Bursting:
+    def __init__(self, store):
+        self.store = store
+        self.federation = FederatedCapacity(store)
+        with store.tx() as c:
+            c.execute("""CREATE TABLE IF NOT EXISTS burst_offer(
+                id TEXT PRIMARY KEY, provider TEXT NOT NULL, region TEXT NOT NULL,
+                resource TEXT NOT NULL, sku TEXT NOT NULL, memory INTEGER NOT NULL,
+                rate INTEGER NOT NULL, max_count INTEGER NOT NULL, lead INTEGER NOT NULL,
+                spot INTEGER NOT NULL, datasets TEXT NOT NULL)""")
+            c.execute("""CREATE TABLE IF NOT EXISTS burst_intent(
+                tenant TEXT NOT NULL, id TEXT NOT NULL, offer TEXT NOT NULL REFERENCES burst_offer(id),
+                request TEXT NOT NULL, count INTEGER NOT NULL, state TEXT NOT NULL,
+                created INTEGER NOT NULL, updated INTEGER NOT NULL, instance TEXT,
+                cluster TEXT, pool TEXT, notice_deadline INTEGER, estimate TEXT NOT NULL,
+                PRIMARY KEY(tenant,id), UNIQUE(cluster,pool))""")
+            c.execute('CREATE TABLE IF NOT EXISTS burst_retired_offer(id TEXT PRIMARY KEY REFERENCES burst_offer(id))')
+            c.execute('CREATE INDEX IF NOT EXISTS burst_offer_state ON burst_intent(offer,state)')
+            c.execute('CREATE UNIQUE INDEX IF NOT EXISTS burst_provider_instance ON burst_intent(instance) WHERE instance IS NOT NULL')
+
+    def offer(self, id, provider, region, resource, sku, memory, rate, max_count,
+              lead, spot, datasets):
+        id, provider, region, sku = map(label, (id,provider,region,sku))
+        if not isinstance(resource,str) or not RESOURCE.fullmatch(resource) or type(spot) is not bool:
+            raise ValueError('invalid resource or spot flag')
+        record = (id,provider,region,resource,sku,integer(memory),integer(rate,0),
+                  integer(max_count,1,100000),integer(lead,1,86400),int(spot),
+                  canonical(labels(datasets)))
+        with self.store.tx() as c:
+            old = c.execute('SELECT * FROM burst_offer WHERE id=?',(id,)).fetchone()
+            if old:
+                if tuple(old) != record:
+                    raise ValueError('offer immutable; create a new offer identity')
+                return
+            c.execute('INSERT INTO burst_offer VALUES (?,?,?,?,?,?,?,?,?,?,?)',record)
+
+    def retire(self,id):
+        with self.store.tx() as c:
+            c.execute('INSERT OR IGNORE INTO burst_retired_offer VALUES (?)',(label(id),))
+
+    @staticmethod
+    def _request(allow_spot, **request):
+        if type(allow_spot) is not bool:
+            raise ValueError('invalid spot preference')
+        return dict(FederatedCapacity._request(**request),allow_spot=allow_spot)
+
+    def _forecast(self,c,tenant,req,now):
+        placement = {k:v for k,v in req.items() if k != 'allow_spot'}
+        local = self.federation._plan(c,tenant,placement,now,30)
+        result = dict(local=local, deficit=max(0,req['count']-local.get('max_eligible_capacity',0)),offers=[])
+        if local['reason'] != 'no_eligible_capacity':
+            return result
+        policy = c.execute('SELECT * FROM federation_policy WHERE tenant=?',(tenant,)).fetchone()
+        regions = set(json.loads(policy['regions']))
+        if req['regions']:
+            regions &= set(req['regions'])
+        # Pending intents consume tenant quota even before a pool appears.
+        # Conservatively count all in-flight, not just overlapping intents,
+        # until ready, failed (no allocation), or terminated.
+        inflight = c.execute("""SELECT COALESCE(SUM(count),0) FROM burst_intent
+            WHERE tenant=? AND state IN ('pending','draining','terminating')""",(tenant,)).fetchone()[0]
+        if req['count']+inflight > local['quota_remaining']:
+            result['reason'] = 'pending_tenant_quota'
+            return result
+        for o in c.execute('''SELECT * FROM burst_offer o WHERE NOT EXISTS
+            (SELECT 1 FROM burst_retired_offer r WHERE r.id=o.id) ORDER BY id''').fetchall():
+            if (o['region'] not in regions or o['resource'] != req['resource']
+                or o['sku'] != req['sku'] or o['memory'] < req['memory']
+                or (o['spot'] and not req['allow_spot'])
+                or not set(req['datasets']).issubset(json.loads(o['datasets']))
+                or now+o['lead'] > req['start']):
+                continue
+            # Full gang, not the scalar deficit: cross-pool gangs are not
+            # supported. Include provisioning lead time in estimated spend.
+            # This is an estimate, not a provider billing guarantee.
+            charge = o['rate']*req['count']*(req['end']-now)
+            used = c.execute("""SELECT COALESCE(SUM(count),0) FROM burst_intent
+                WHERE offer=? AND state NOT IN ('failed','terminated')""",(o['id'],)).fetchone()[0]
+            if used+req['count'] <= o['max_count'] and charge <= req['max_charge']:
+                result['offers'].append(dict(offer=o['id'],provider=o['provider'],region=o['region'],
+                    spot=bool(o['spot']),count=req['count'],estimated_charge=charge,ready_by=now+o['lead']))
+        result['offers'].sort(key=lambda x:(x['estimated_charge'],x['spot'],x['ready_by'],x['offer']))
+        return result
+
+    def forecast(self,tenant,*,now,**request):
+        tenant=label(tenant); integer(now,0,MAX_TIME)
+        with self.store.tx() as c:
+            return self._forecast(c,tenant,self._request(**request),now)
+
+    def create(self,tenant,id,*,now,**request):
+        tenant,id=label(tenant),label(id); integer(now,0,MAX_TIME)
+        req=self._request(**request)
+        spec=canonical(req)
+        with self.store.tx() as c:
+            old=c.execute('SELECT * FROM burst_intent WHERE tenant=? AND id=?',(tenant,id)).fetchone()
+            if old:
+                if old['request'] != spec:
+                    raise ValueError('idempotency conflict')
+                return self._result(old)
+            plan=self._forecast(c,tenant,req,now)
+            if not plan['offers']:
+                raise ValueError('no feasible burst offer')
+            selected=plan['offers'][0]
+            c.execute("""INSERT INTO burst_intent
+                (tenant,id,offer,request,count,state,created,updated,estimate)
+                VALUES (?,?,?,?,?,'pending',?,?,?)""",
+                (tenant,id,selected['offer'],spec,req['count'],now,now,str(selected['estimated_charge'])))
+            return self._result(self._row(c,tenant,id))
+
+    @staticmethod
+    def _row(c,tenant,id):
+        row=c.execute('SELECT * FROM burst_intent WHERE tenant=? AND id=?',(label(tenant),label(id))).fetchone()
+        if not row:
+            raise ValueError('unknown burst')
+        return row
+
+    @staticmethod
+    def _result(row):
+        result=dict(row)
+        result['request']=json.loads(result['request'])
+        result['estimate']=int(result['estimate'])
+        return result
+
+    def get(self,tenant,id):
+        with self.store.tx() as c:
+            return self._result(self._row(c,tenant,id))
+
+    def commands(self,*,now,limit=100,action=None):
+        integer(limit,1,1000); integer(now,0,MAX_TIME)
+        states={'provision':'pending','checkpoint-and-drain':'draining','terminate':'terminating'}
+        if action is not None and action not in states:
+            raise ValueError('invalid command action')
+        with self.store.tx() as c:
+            rows=c.execute("""SELECT b.*,o.provider,o.region,o.resource,o.sku,o.memory,o.rate,o.spot,o.lead
+                FROM burst_intent b JOIN burst_offer o ON o.id=b.offer
+                WHERE b.state IN ('pending','draining','terminating') AND (? IS NULL OR b.state=?)
+                ORDER BY CASE b.state WHEN 'draining' THEN 0 WHEN 'terminating' THEN 1 ELSE 2 END,
+                COALESCE(b.notice_deadline,1000000000000),b.created,b.tenant,b.id LIMIT ?""",
+                (action,states.get(action),limit))
+            commands=[]
+            for r in rows:
+                verb={'pending':'provision','draining':'checkpoint-and-drain','terminating':'terminate'}[r['state']]
+                key=hashlib.sha256(canonical([r['tenant'],r['id'],verb]).encode()).hexdigest()
+                command=dict(command_id=key,action=verb,**self._result(r))
+                if verb=='provision':
+                    command['create_by']=command['request']['start']-r['lead']
+                    command['allow_create']=now<=command['create_by']
+                commands.append(command)
+            return commands
+
+    def ready(self,tenant,id,*,instance,cluster,pool,observed,now):
+        instance,cluster,pool=map(label,(instance,cluster,pool))
+        integer(now,0,MAX_TIME); integer(observed,max(0,now-30),now)
+        with self.store.tx() as c:
+            r=self._row(c,tenant,id)
+            if r['state'] != 'pending':
+                if (r['instance'],r['cluster'],r['pool']) == (instance,cluster,pool):
+                    return self._result(r)
+                raise ValueError('not pending')
+            req=json.loads(r['request'])
+            # Never adopt an existing pool, even if its capacity is identical.
+            if c.execute('SELECT 1 FROM federation_pool WHERE cluster=? AND pool=?',(cluster,pool)).fetchone():
+                raise ValueError('pool already registered')
+            o=c.execute('SELECT * FROM burst_offer WHERE id=?',(r['offer'],)).fetchone()
+            # Adapter is trusted to verify provider allocation and device-plugin
+            # count, shape, region, readiness and dataset staging before reporting.
+            record=(cluster,pool,o['region'],o['provider'],o['resource'],o['sku'],
+                    r['count'],o['memory'],o['rate'],observed,1,json.dumps(json.loads(o['datasets'])))
+            self.federation._observe(c,record)
+            c.execute('INSERT INTO federation_pool_scope VALUES (?,?,?,?)',(cluster,pool,tenant,req['end']))
+            state='ready' if now < req['end'] and cluster not in req['exclude_clusters'] else 'draining'
+            if state=='draining':
+                c.execute('INSERT INTO federation_pool_fence VALUES (?,?)',(cluster,pool))
+            c.execute("""UPDATE burst_intent SET instance=?,cluster=?,pool=?,state=?,updated=?
+                WHERE tenant=? AND id=?""",(instance,cluster,pool,state,now,tenant,id))
+            return self._result(self._row(c,tenant,id))
+
+    def allocated_unready(self,tenant,id,*,instance,now):
+        """Track a partially provisioned or unusable allocation for cleanup."""
+        label(instance); integer(now,0,MAX_TIME)
+        with self.store.tx() as c:
+            r=self._row(c,tenant,id)
+            if r['state'] in ('draining','terminating','terminated') and r['instance']==instance and r['pool'] is None:
+                return self._result(r)
+            if r['state']!='pending':
+                raise ValueError('not pending')
+            c.execute("UPDATE burst_intent SET instance=?,state='draining',updated=? WHERE tenant=? AND id=?",(instance,now,tenant,id))
+            return self._result(self._row(c,tenant,id))
+
+    def failed(self,tenant,id,*,confirmed_no_allocation,now):
+        if confirmed_no_allocation is not True:
+            raise ValueError('provider must confirm no allocation exists')
+        integer(now,0,MAX_TIME)
+        with self.store.tx() as c:
+            r=self._row(c,tenant,id)
+            if r['state']=='failed':
+                return self._result(r)
+            if r['state']!='pending':
+                raise ValueError('not pending')
+            c.execute("UPDATE burst_intent SET state='failed',updated=? WHERE tenant=? AND id=?",(now,tenant,id))
+            return self._result(self._row(c,tenant,id))
+
+    def drain(self,tenant,id,*,now,notice_deadline=None):
+        integer(now,0,MAX_TIME)
+        if notice_deadline is not None:
+            integer(notice_deadline,now,MAX_TIME)
+        with self.store.tx() as c:
+            r=self._row(c,tenant,id)
+            if r['state'] not in ('ready','draining'):
+                raise ValueError('not drainable')
+            old=r['notice_deadline']
+            if old is not None:
+                notice_deadline=old if notice_deadline is None else min(old,notice_deadline)
+            if r['pool'] is not None:
+                c.execute('INSERT OR IGNORE INTO federation_pool_fence VALUES (?,?)',(r['cluster'],r['pool']))
+            c.execute("""UPDATE burst_intent SET state='draining',updated=?,notice_deadline=?
+                WHERE tenant=? AND id=?""",(now,notice_deadline,tenant,id))
+            return self._result(self._row(c,tenant,id))
+
+    def drained(self,tenant,id,*,confirmed_no_workloads,now):
+        if confirmed_no_workloads is not True:
+            raise ValueError('workload drain must be independently confirmed')
+        integer(now,0,MAX_TIME)
+        with self.store.tx() as c:
+            r=self._row(c,tenant,id)
+            if r['state']=='terminating':
+                return self._result(r)
+            if r['state']!='draining':
+                raise ValueError('not draining')
+            if c.execute("""SELECT 1 FROM federation_hold WHERE cluster=? AND pool=?
+                AND state='held' AND end>? LIMIT 1""",(r['cluster'],r['pool'],now)).fetchone():
+                raise ValueError('unexpired reservation prevents termination')
+            c.execute("UPDATE burst_intent SET state='terminating',updated=? WHERE tenant=? AND id=?",(now,tenant,id))
+            return self._result(self._row(c,tenant,id))
+
+    def terminated(self,tenant,id,*,instance,confirmed_absent,now):
+        if confirmed_absent is not True:
+            raise ValueError('provider must confirm resource absence')
+        label(instance); integer(now,0,MAX_TIME)
+        with self.store.tx() as c:
+            r=self._row(c,tenant,id)
+            if r['instance']!=instance or r['state'] not in ('terminating','terminated'):
+                raise ValueError('invalid termination')
+            if r['state']!='terminated':
+                c.execute("UPDATE burst_intent SET state='terminated',updated=? WHERE tenant=? AND id=?",(now,tenant,id))
+            return self._result(self._row(c,tenant,id))
+
+    def reclaim(self,*,now):
+        """Fence expired ready intents, without issuing destructive commands."""
+        integer(now,0,MAX_TIME)
+        with self.store.tx() as c:
+            reclaimed=[]
+            for r in c.execute("SELECT * FROM burst_intent WHERE state='ready'").fetchall():
+                if json.loads(r['request'])['end'] > now:
+                    continue
+                c.execute('INSERT OR IGNORE INTO federation_pool_fence VALUES (?,?)',(r['cluster'],r['pool']))
+                c.execute("UPDATE burst_intent SET state='draining',updated=? WHERE tenant=? AND id=?",(now,r['tenant'],r['id']))
+                reclaimed.append(self._result(self._row(c,r['tenant'],r['id'])))
+            return reclaimed

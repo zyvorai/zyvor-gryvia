@@ -58,6 +58,26 @@ class APITest(unittest.TestCase):
         self.assertEqual(self.post('federation/reserve',request,'alice-secret')[0],200)
         self.assertEqual(self.post('federation/get',{'id':'hold'},'alice-secret')[1]['state'],'held')
         self.assertEqual(self.post('federation/cancel',{'id':'hold'},'alice-secret')[1]['state'],'cancelled')
+    def test_burst_api(self):
+        now=int(time.time())
+        offer=dict(id='offer',provider='cloud',region='eu',resource='nvidia.com/gpu',
+                   sku='H100',memory=80000,rate=2,max_count=4,lead=10,spot=False,datasets=[])
+        req=dict(id='burst',resource='nvidia.com/gpu',sku='H100',count=2,memory=80000,
+                 start=now+60,end=now+120,max_charge=10000)
+        self.assertEqual(self.post('federation/policies',dict(tenant='alice',gpu_limit=4,regions=['eu']),'admin')[0],201)
+        self.assertEqual(self.post('burst/offer',offer,'alice-secret')[0],403)
+        self.assertEqual(self.post('burst/offer',offer,'admin')[0],201)
+        self.assertEqual(self.post('burst/forecast',req,'alice-secret')[1]['offers'][0]['offer'],'offer')
+        self.assertEqual(self.post('burst/create',req,'alice-secret')[0],403)
+        self.assertEqual(self.post('burst/create',dict(req,tenant='alice'),'admin')[1]['state'],'pending')
+        self.assertEqual(self.post('burst/commands',{},'alice-secret')[0],403)
+        self.assertEqual(self.post('burst/commands',{},'admin')[1]['commands'][0]['action'],'provision')
+        self.assertEqual(self.post('burst/ready',dict(tenant='alice',id='burst',instance='inst',cluster='cloud1',
+                               pool='p1',observed=int(time.time())),'admin')[1]['state'],'ready')
+        self.assertEqual(self.post('burst/get',{'id':'burst'},'alice-secret')[1]['state'],'ready')
+        self.assertEqual(self.post('federation/reserve',req,'alice-secret')[0],200)
+        self.assertEqual(self.post('burst/drain',{'tenant':'alice','id':'burst'},'admin')[1]['state'],'draining')
+        self.assertEqual(self.post('burst/drained',{'tenant':'alice','id':'burst','confirmed_no_workloads':True},'admin')[0],400)
     def test_malformed(self):
         self.assertEqual(self.post('reservations',{'id':'a'},'alice-secret')[0],400)
 
