@@ -113,6 +113,14 @@ class ExecutorTest(unittest.TestCase):
             c.execute('INSERT INTO federation_pool_fence VALUES (?,?)',('local','pool'))
         self.assertEqual(self.e.tick(),{'stopping':1})
 
+    def test_quarantine_stops_enrolled_workload(self):
+        from recovery import Recovery
+        self.enroll()
+        self.e.tick()
+        Recovery(self.store).quarantine('local','pool','ecc1','ecc',110,now=110)
+        self.assertEqual(self.e.tick(),{'stopping':1})
+        self.assertEqual(self.k.deletes[0][2],'uid-1')
+
     def test_fence_prevents_first_post(self):
         self.enroll()
         with self.store.tx() as c:

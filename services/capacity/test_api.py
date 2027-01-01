@@ -135,6 +135,23 @@ class APITest(unittest.TestCase):
                     device_memory=80000,duration=120,success=True),'admin')[0],200)
         self.assertEqual(self.post('elasticity/rightsize',dict(profile='train',current=4,
                          min_throughput=100,max_latency=20,max_memory_bps=8000),'alice-secret')[1]['recommendation'],2)
+    def test_quarantine_api(self):
+        now=int(time.time())
+        pool=dict(cluster='local',pool='p1',region='eu',provider='onprem',
+                  resource='nvidia.com/gpu',sku='H100',count=2,memory=80000,
+                  rate=1,observed=now-2,ready=True,datasets=[])
+        self.assertEqual(self.post('federation/pools',pool,'admin')[0],201)
+        incident=dict(cluster='local',pool='p1',incident='ecc1',reason='ecc',observed=now-1)
+        self.assertEqual(self.post('recovery/quarantine',incident,'alice-secret')[0],403)
+        self.assertEqual(self.post('recovery/quarantine',incident,'admin')[0],200)
+        self.assertEqual(self.post('recovery/incidents',{},'admin')[1]['incidents'][0]['incident'],'ecc1')
+        self.assertEqual(self.post('recovery/incidents',{},'alice-secret')[0],403)
+        clear=dict(cluster='local',pool='p1',incident='ecc1',diagnostics_passed=True,confirmed_no_workloads=True)
+        self.assertEqual(self.post('recovery/clear',clear,'admin')[0],400)
+        pool['observed']=now
+        self.assertEqual(self.post('federation/pools',pool,'admin')[0],201)
+        self.assertEqual(self.post('recovery/clear',clear,'admin')[0],200)
+        self.assertEqual(self.post('recovery/recover',{},'admin')[0],404)
     def test_malformed(self):
         self.assertEqual(self.post('reservations',{'id':'a'},'alice-secret')[0],400)
 

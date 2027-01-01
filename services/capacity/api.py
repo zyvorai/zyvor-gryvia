@@ -12,6 +12,7 @@ from federated import FederatedCapacity
 from bursting import Bursting
 from workload_binding import WorkloadBinding
 from elasticity import Elasticity
+from recovery import Recovery
 
 
 def identifier(value):
@@ -26,6 +27,7 @@ def handler(store, admin, tenants):
     bursting = Bursting(store)
     binding = WorkloadBinding(store)
     elasticity = Elasticity(store)
+    recovery = Recovery(store)
     class API(BaseHTTPRequestHandler):
         def reply(self, status, payload):
             data = json.dumps(payload, separators=(',', ':')).encode()
@@ -72,6 +74,22 @@ def handler(store, admin, tenants):
                     else:
                         federation.policy(**body)
                     return self.reply(201, {'registered': True})
+                if self.path.startswith('/v1/recovery/'):
+                    if not is_admin:
+                        return self.reply(403, {'error': 'forbidden'})
+                    action = self.path.rsplit('/',1)[-1]
+                    if action == 'incidents':
+                        return self.reply(200, {'incidents': recovery.incidents()})
+                    if action == 'quarantine':
+                        return self.reply(200, recovery.quarantine(now=int(time.time()),**body))
+                    if action == 'clear':
+                        return self.reply(200, recovery.clear(now=int(time.time()),**body))
+                    if action == 'register':
+                        recovery.register(**body)
+                        return self.reply(201, {'registered': True})
+                    # Archive paths and cloud credentials are local-supervisor
+                    # inputs; never accept them via the network API.
+                    return self.reply(404, {'error': 'not found'})
                 if self.path.startswith('/v1/elasticity/'):
                     action = self.path.rsplit('/',1)[-1]
                     if action not in ('forecast','rightsize') and not is_admin:

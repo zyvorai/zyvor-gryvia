@@ -108,3 +108,11 @@ See [ELASTICITY.md](ELASTICITY.md) for historical demand forecasts,
 transactional approval of eligible burst proposals, and SLO-gated benchmark
 rightsizing. These are control-plane recommendations and approved intents,
 not live scheduler changes or measured savings.
+
+## GPU quarantine and checkpoint recovery
+
+See [RECOVERY.md](RECOVERY.md) for persistent pool quarantine, incident
+clearance guards and a local verified-archive recovery placement workflow.
+It atomically replaces a reservation only after verified checkpoint evidence
+and independently confirmed source termination/fencing; trainer restart
+and storage mounting remain operator-controlled.
