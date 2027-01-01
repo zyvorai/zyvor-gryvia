@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import { useEffect, useId, useRef, useState } from 'react'
@@ -324,7 +324,7 @@ export default function Login() {
       }
       footer={
         <p className="login-footer">
-          {branding ? 'Powered by Gryvia · ' : ''}© 2026 Zyvor ·{' '}
+          {branding ? 'Powered by Gryvia · ' : ''}© 2027 Zyvor ·{' '}
           <a href={ZYVOR_URL} target="_blank" rel="noopener noreferrer" className="login-zyvor-link">
             zyvor.dev
           </a>

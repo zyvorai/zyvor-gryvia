@@ -1,4 +1,4 @@
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 """Tests for the aggregate/list endpoints defined in main.py, run against the fake Kubernetes client.

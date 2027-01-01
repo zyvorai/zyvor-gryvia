@@ -1,4 +1,4 @@
-// Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+// Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 // SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -133,6 +133,6 @@ describe('Login with operator branding', () => {
     expect(screen.queryByLabelText('zyvor.dev')).toBeNull()
     expect(document.querySelector('img.brand-logo')?.getAttribute('src')).toBe('/acme.svg')
     expect(screen.getByRole('link', { name: 'Support' }).getAttribute('href')).toBe('https://help.acme.example')
-    expect(screen.getByText(/Powered by Gryvia/).textContent).toContain('© 2026 Zyvor')
+    expect(screen.getByText(/Powered by Gryvia/).textContent).toContain('© 2027 Zyvor')
   })
 })

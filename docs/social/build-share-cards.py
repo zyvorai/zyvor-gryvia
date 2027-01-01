@@ -1,4 +1,4 @@
-# Copyright (c) 2024-2026 Susant Sahani and contributors.
+# Copyright (c) 2024-2027 Susant Sahani and contributors.
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 """Generate the Gryvia share cards (light + dark) as SVG from one palette.
 
@@ -60,7 +60,7 @@ def svg(p, label):
             f'    <text x="{px + pw / 2}" y="446" text-anchor="middle" font-size="14.5" font-weight="600" '
             f'font-family="{MONO}" fill="{p["ink"]}">{text}</text>')
         px += pw + 12
-    return f'''<!-- Copyright (c) 2024-2026 Susant Sahani and contributors. -->
+    return f'''<!-- Copyright (c) 2024-2027 Susant Sahani and contributors. -->
 <!-- SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0 -->
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="{label}">
   <defs>
