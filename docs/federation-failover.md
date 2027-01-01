@@ -93,3 +93,6 @@ copies the Job spec, not the Secrets it references; plain env values or a Secret
   where the trainer restores the replicated step and finishes; the GryviaAIJob on the manager reaches Succeeded.
 - Not tested: remote-delete fencing against a real outage, GPUs, more than one job per member, partitions where the
   member keeps running. Hardware verification remains open.
+
+For opt-in verified checkpoint disaster recovery and destination-only guarded redispatch,
+see [verified federation recovery](verified-federation-recovery.md).

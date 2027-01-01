@@ -576,6 +576,9 @@ rules:
   {{- end }}
   {{- if (dig "aiOperator" "federation" "failover" false .Values.AsMap) }}
   # aiOperator.federation.failover: deactivate and reactivate the Workloads dispatched to a failed member
+  - apiGroups: ["kueue.x-k8s.io"]
+    resources: ["localqueues", "clusterqueues", "admissionchecks", "multikueueconfigs"]
+    verbs: ["get"]
   - apiGroups:
       - kueue.x-k8s.io
     resources:

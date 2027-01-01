@@ -321,7 +321,7 @@ func main() {
 
 	// The ML controllers: their flags and defaults are in ml_controllers.go, docs/ml-controllers.md explains them.
 	if federationServers != "" {
-		if err = (&controllers.GryviaFederationReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme(), Log: ctrl.Log.WithName("federation"), AllowedServers: strings.Split(federationServers, ","), CredentialsNamespace: federationNamespace, Failover: federationFailover, Recorder: mgr.GetEventRecorderFor("gryvia-federation")}).SetupWithManager(mgr); err != nil {
+		if err = (&controllers.GryviaFederationReconciler{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Scheme: mgr.GetScheme(), Log: ctrl.Log.WithName("federation"), AllowedServers: strings.Split(federationServers, ","), CredentialsNamespace: federationNamespace, Failover: federationFailover, Recorder: mgr.GetEventRecorderFor("gryvia-federation")}).SetupWithManager(mgr); err != nil {
 			setupLog.Error(err, "federation controller")
 			os.Exit(1)
 		}

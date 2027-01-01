@@ -7,6 +7,7 @@ publication, commit, restore and seal transitions share one persistent flock.
 Opaque rank payloads are not reshardable. No GPU process memory is captured here.
 """
 from contextlib import contextmanager, ExitStack
+from datetime import datetime, timezone
 import argparse
 import fcntl
 import hashlib
@@ -48,6 +49,18 @@ def _id(value):
     if not isinstance(value, str) or not re.fullmatch("[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}", value):
         raise IntegrityError("invalid identifier")
     return value
+
+
+def _timestamp(value):
+    if not isinstance(value, str) or len(value) > 64:
+        raise IntegrityError("invalid UTC timestamp")
+    try:
+        result = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if result.tzinfo is None or result.utcoffset().total_seconds() != 0:
+            raise ValueError("not UTC")
+        return result
+    except (ValueError, OverflowError) as exc:
+        raise IntegrityError("invalid UTC timestamp") from exc
 
 
 def _identity(job_uid, model_digest, dataset_digest):
@@ -325,6 +338,8 @@ class CheckpointStore:
                 type(record.get("step")) is not int or record["step"] != step or
                 record.get("identity") != self.identity):
             raise IntegrityError("commit identity mismatch")
+        if "committedAt" in record:
+            _timestamp(record["committedAt"])
         world = _int(record.get("worldSize"), "world size", 1, MAX_RANKS)
         entries = record.get("ranks")
         if not isinstance(entries, list) or len(entries) != world:
@@ -353,9 +368,14 @@ class CheckpointStore:
             path = directory / "COMMIT.json"
             # Commit may already be present after a crash between record and pointer.
             if _present(path):
-                if _read(path) != record:
+                prior = _read(path)
+                if "committedAt" in prior:
+                    _timestamp(prior["committedAt"])
+                    record["committedAt"] = prior["committedAt"]
+                if prior != record:
                     raise IntegrityError("existing commit conflicts with verified ranks")
             else:
+                record["committedAt"] = datetime.now(timezone.utc).isoformat()
                 _atomic(path, _json(record))
             ref = dict(generation=generation, step=step, sha256=hashlib.sha256(_json(record)).hexdigest())
             s["latest"] = ref
