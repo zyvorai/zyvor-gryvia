@@ -60,7 +60,8 @@ Open https://localhost:8443 (self-signed certificate; accept the browser warning
 
 ```bash
 # Install CLI
-curl -L https://github.com/zyvorai/gryvia/releases/latest/download/gryvia-linux-amd64 -o gryvia
+# Release assets carry the version in their name; see the releases page for newer ones
+curl -fL https://github.com/zyvorai/zyvor-gryvia/releases/download/v0.2.0/gryvia-v0.2.0-linux-amd64 -o gryvia
 chmod +x gryvia
 sudo mv gryvia /usr/local/bin/
 
