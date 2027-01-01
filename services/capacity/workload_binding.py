@@ -70,8 +70,7 @@ class WorkloadBinding:
         p = c.execute('SELECT * FROM federation_pool WHERE cluster=? AND pool=?',
                       (h['cluster'],h['pool'])).fetchone()
         if (not p or not p['ready'] or not 0<=now-p['observed']<=30
-                or c.execute('SELECT 1 FROM federation_pool_fence WHERE cluster=? AND pool=?',
-                             (h['cluster'],h['pool'])).fetchone()):
+                or self.federation.blocked(c,h['cluster'],h['pool'])):
             raise ValueError('pool unavailable or fenced')
         request=json.loads(h['request'])
         if not set(request['datasets']).issubset(json.loads(p['datasets'])):

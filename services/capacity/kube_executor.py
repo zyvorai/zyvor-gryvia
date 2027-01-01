@@ -222,7 +222,7 @@ class Executor:
             if h['state']!='held' or now>=h['end'] or now<h['start']:
                 return True
             p=c.execute('SELECT ready FROM federation_pool WHERE cluster=? AND pool=?',(h['cluster'],h['pool'])).fetchone()
-            f=c.execute('SELECT 1 FROM federation_pool_fence WHERE cluster=? AND pool=?',(h['cluster'],h['pool'])).fetchone()
+            f=self.binding.federation.blocked(c,h['cluster'],h['pool'])
             return not p or not p['ready'] or bool(f)
 
     def _reconcile(self,row):

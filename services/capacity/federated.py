@@ -60,6 +60,13 @@ class FederatedCapacity:
                 REFERENCES federation_pool(cluster,pool))""")
             c.execute('CREATE TABLE IF NOT EXISTS federation_pool_scope(cluster TEXT NOT NULL, pool TEXT NOT NULL, tenant TEXT NOT NULL, end INTEGER NOT NULL, PRIMARY KEY(cluster,pool), FOREIGN KEY(cluster,pool) REFERENCES federation_pool(cluster,pool))')
             c.execute('CREATE TABLE IF NOT EXISTS federation_pool_fence(cluster TEXT NOT NULL, pool TEXT NOT NULL, PRIMARY KEY(cluster,pool), FOREIGN KEY(cluster,pool) REFERENCES federation_pool(cluster,pool))')
+            c.execute('''CREATE TABLE IF NOT EXISTS federation_quarantine(
+                cluster TEXT NOT NULL,pool TEXT NOT NULL,incident TEXT NOT NULL,
+                reason TEXT NOT NULL,observed INTEGER NOT NULL,cleared INTEGER,
+                PRIMARY KEY(cluster,pool,incident),
+                FOREIGN KEY(cluster,pool) REFERENCES federation_pool(cluster,pool))''')
+            c.execute('''CREATE UNIQUE INDEX IF NOT EXISTS federation_active_quarantine
+                ON federation_quarantine(cluster,pool) WHERE cleared IS NULL''')
             c.execute('CREATE INDEX IF NOT EXISTS federation_pool_window ON federation_hold(cluster,pool,state,start,end)')
             c.execute('CREATE INDEX IF NOT EXISTS federation_tenant_window ON federation_hold(tenant,state,start,end)')
 
@@ -97,6 +104,12 @@ class FederatedCapacity:
             ON CONFLICT(cluster,pool) DO UPDATE SET count=excluded.count,
             rate=excluded.rate,observed=excluded.observed,ready=excluded.ready,
             datasets=excluded.datasets""", record)
+
+    @staticmethod
+    def blocked(c,cluster,pool):
+        return bool(c.execute('SELECT 1 FROM federation_pool_fence WHERE cluster=? AND pool=?',(cluster,pool)).fetchone()
+                    or c.execute('SELECT 1 FROM federation_quarantine WHERE cluster=? AND pool=? AND cleared IS NULL',
+                                 (cluster,pool)).fetchone())
 
     @staticmethod
     def _request(resource, sku, count, memory, start, end, max_charge, regions,
@@ -138,6 +151,7 @@ class FederatedCapacity:
         # to one pool. No assumptions about fabric topology inside that pool.
         for p in c.execute('''SELECT p.* FROM federation_pool p
             WHERE NOT EXISTS (SELECT 1 FROM federation_pool_fence f WHERE f.cluster=p.cluster AND f.pool=p.pool)
+            AND NOT EXISTS (SELECT 1 FROM federation_quarantine q WHERE q.cluster=p.cluster AND q.pool=p.pool AND q.cleared IS NULL)
             AND NOT EXISTS (SELECT 1 FROM federation_pool_scope s WHERE s.cluster=p.cluster AND s.pool=p.pool
                 AND (s.tenant<>? OR s.end<?))
             ORDER BY p.cluster,p.pool''',(tenant,end)).fetchall():
