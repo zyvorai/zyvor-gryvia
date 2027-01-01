@@ -22,6 +22,7 @@ import (
 // GryviaFederationReconciler reconciles a GryviaFederation object
 type GryviaFederationReconciler struct {
 	client.Client
+	APIReader client.Reader // uncached recovery authorization and routing reads
 	Scheme               *runtime.Scheme
 	Log                  logr.Logger
 	CredentialsNamespace string
@@ -87,6 +88,9 @@ func (r *GryviaFederationReconciler) reconcileFederation(ctx context.Context, fe
 	if failoverErr != nil {
 		log.Error(failoverErr, "Failover")
 		r.updateFederationCondition(federation, "FailoverFenced", metav1.ConditionUnknown, "FailoverError", failoverErr.Error())
+		if _, guarded := federation.Annotations[verifiedRecoveryPolicy]; guarded {
+			r.updateFederationCondition(federation, "VerifiedRecovery", metav1.ConditionFalse, "Blocked", failoverErr.Error())
+		}
 	}
 	clusterStatuses = federation.Status.ClusterStatus
 

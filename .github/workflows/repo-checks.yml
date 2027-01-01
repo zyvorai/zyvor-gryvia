@@ -25,6 +25,7 @@ jobs:
       - run: python3 examples/training/test_checkpoint_worker.py
       - run: python3 examples/training/test_coordinated_checkpoint.py
       - run: python3 examples/training/test_fenced_checkpoint.py
+      - run: python3 examples/training/test_fenced_replica.py
       - run: python3 examples/training/test_checkpoint_contract.py
       - run: python3 examples/training/test_checkpoint_status.py
       - run: python3 examples/training/test_checkpoint_replica.py

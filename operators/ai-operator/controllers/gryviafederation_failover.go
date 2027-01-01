@@ -198,6 +198,9 @@ func (r *GryviaFederationReconciler) reconcileFailover(ctx context.Context, fed 
 	if !r.Failover || f == nil || !f.Enabled || !f.Automatic {
 		return 0, nil
 	}
+	if _, guarded := fed.Annotations[verifiedRecoveryPolicy]; guarded {
+		return r.reconcileVerifiedRecovery(ctx, fed, now)
+	}
 	list := newWorkloadList()
 	if err := r.List(ctx, list); err != nil {
 		return 0, fmt.Errorf("list Kueue workloads: %w", err)
@@ -206,6 +209,9 @@ func (r *GryviaFederationReconciler) reconcileFailover(ctx context.Context, fed 
 	// Second phase first: reactivate Workloads that Kueue has evicted.
 	for i := range list.Items {
 		wl := &list.Items[i]
+		if wl.GetAnnotations()[verifiedRecoveryOwner] != "" || wl.GetAnnotations()[verifiedRecoveryProof] != "" {
+			continue // strict recovery never falls back to the legacy lease path
+		}
 		from := wl.GetAnnotations()[AnnotationFailoverFrom]
 		if from == "" || workloadActive(wl) {
 			continue
@@ -236,7 +242,8 @@ func (r *GryviaFederationReconciler) reconcileFailover(ctx context.Context, fed 
 		var mine []unstructured.Unstructured
 		for j := range list.Items {
 			wl := &list.Items[j]
-			if workloadActive(wl) && !workloadCondition(wl, "Finished") && assignedTo(wl, mk) {
+			if wl.GetAnnotations()[verifiedRecoveryOwner] == "" && wl.GetAnnotations()[verifiedRecoveryProof] == "" &&
+				workloadActive(wl) && !workloadCondition(wl, "Finished") && assignedTo(wl, mk) {
 				mine = append(mine, *wl)
 			}
 		}
