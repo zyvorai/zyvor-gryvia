@@ -108,3 +108,11 @@ workload recovery, real billing and physical GPU validation are not shipped.
 Use provider-specific least privilege, protect both database and adapter
 config, and validate all external reconciliation in staging before enabling
 real spend or workloads.
+
+## Optional Kubernetes execution worker
+
+[EXECUTION.md](EXECUTION.md) describes the separate opt-in HTTPS Kubernetes
+executor, durable one-shot submission claims, UID-guarded cleanup and
+remaining production admission/deadline limitations. The preparation API
+does not itself launch Jobs; explicitly enroll a prepared binding to use
+the executor.
