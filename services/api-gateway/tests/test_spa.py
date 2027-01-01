@@ -1,4 +1,4 @@
-# Copyright 2026 Zyvor AI Labs · https://zyvor.dev
+# Copyright 2027 Zyvor AI Labs · https://zyvor.dev
 # SPDX-License-Identifier: LicenseRef-Zyvor-Production-2.0
 
 """The gateway serves the dashboard itself (no nginx): index fallback, asset caching, headers, no path traversal, and
