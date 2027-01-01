@@ -104,6 +104,37 @@ class APITest(unittest.TestCase):
         self.assertEqual(self.post('workload/submitted',receipt,'admin')[1]['state'],'submitted')
         self.assertEqual(self.post('workload/finished',dict(tenant='alice',hold='h',uid='job-uid',
                              confirmed_no_workloads=True),'admin')[1]['state'],'finished')
+    def test_elasticity_api(self):
+        now=int(time.time())
+        policy=dict(tenant='alice',profile='train',resource='nvidia.com/gpu',sku='H100',
+                    memory=80000,regions=[],datasets=[],exclude_clusters=[],allow_spot=False,
+                    minimum=1,maximum=8,period=60,points=6,lead=30,duration=90,
+                    headroom_bps=0,cooldown=60,max_charge=100000,elastic=True)
+        self.assertEqual(self.post('federation/policies',dict(tenant='alice',gpu_limit=8,regions=['eu']),'admin')[0],201)
+        self.assertEqual(self.post('elasticity/policy',policy,'alice-secret')[0],403)
+        self.assertEqual(self.post('elasticity/policy',policy,'admin')[0],201)
+        offer=dict(id='offer',provider='aws',region='eu',resource='nvidia.com/gpu',sku='H100',
+                   memory=80000,rate=1,max_count=8,lead=10,spot=False,datasets=[])
+        self.assertEqual(self.post('burst/offer',offer,'admin')[0],201)
+        last=now-now%60
+        for t in range(last-300,last+1,60):
+            sample=dict(tenant='alice',profile='train',observed=t,demand=4,allocated=1)
+            self.assertEqual(self.post('elasticity/sample',sample,'admin')[0],200)
+        self.assertEqual(self.post('elasticity/sample',sample,'alice-secret')[0],403)
+        status,plan=self.post('elasticity/forecast',{'profile':'train'},'alice-secret')
+        self.assertEqual(status,200)
+        self.assertTrue(plan['approval_allowed'])
+        approval=dict(tenant='alice',profile='train',proposal=plan['proposal'])
+        self.assertEqual(self.post('elasticity/approve',approval,'alice-secret')[0],403)
+        self.assertEqual(self.post('elasticity/approve',approval,'admin')[1]['state'],'pending')
+        self.assertEqual(self.post('elasticity/forecast',dict(tenant='bob',profile='train'),'alice-secret')[0],403)
+        for count,throughput in ((4,200),(2,150)):
+            for t in range(now-300,now-240,20):
+                self.assertEqual(self.post('elasticity/benchmark',dict(tenant='alice',profile='train',
+                    count=count,observed=t,throughput=throughput,latency=10,peak_memory=50000,
+                    device_memory=80000,duration=120,success=True),'admin')[0],200)
+        self.assertEqual(self.post('elasticity/rightsize',dict(profile='train',current=4,
+                         min_throughput=100,max_latency=20,max_memory_bps=8000),'alice-secret')[1]['recommendation'],2)
     def test_malformed(self):
         self.assertEqual(self.post('reservations',{'id':'a'},'alice-secret')[0],400)
 
