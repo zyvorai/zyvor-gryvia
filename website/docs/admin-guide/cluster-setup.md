@@ -31,13 +31,6 @@ helm install gryvia oci://ghcr.io/zyvorai/charts/gryvia \
   --set auth.apiKey='a-long-random-secret'
 ```
 
-The chart is also published as a classic repository:
-
-```bash
-helm repo add gryvia https://zyvorai.github.io/zyvor-gryvia/charts && helm repo update
-helm install gryvia gryvia/gryvia --namespace gryvia-system --create-namespace
-```
-
 From a checkout, run `helm dependency build helm/gryvia` first (the GPU Operator sub-chart) and install `./helm/gryvia`.
 The chart installs the CRDs, the GPU, AI workload and quota operators, the API gateway and the dashboard. The storage
 and network operators are off by default (`storageOperator.enabled`, `networkOperator.enabled`). The sixth operator,
