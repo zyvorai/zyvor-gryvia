@@ -49,3 +49,40 @@ not instrument vLLM itself. Production requires integration with the existing
 scheduler, workload reconciliation, OIDC/RBAC, rate limiting, audit logging,
 HA storage, and hardware testing. Never expose this development HTTP server
 as a public endpoint.
+
+## Federated whole-accelerator reservations
+
+The federation ledger is separate from the fractional local GPU ledger.
+**Never register the same physical capacity in both**, or in multiple federated
+pools. An administrator reports per-pool **total** exclusively managed capacity
+(not free capacity net of holds) and a trusted per-tenant region allowlist and
+concurrent accelerator quota. All prices must use one deployment-wide currency.
+
+| Endpoint (/v1/federation/) | Fields | Access |
+|---|---|---|
+| pools | cluster, pool, region, provider, resource, sku, count, memory (MiB per accelerator), rate (microcurrency/accelerator-second), observed, ready, datasets (list) | admin |
+| policies | tenant, gpu_limit, regions (nonempty list) | admin |
+| plan | resource, sku, count, memory, start, end, max_charge (microcurrency), optional regions, datasets, exclude_clusters (lists) | tenant/admin |
+| reserve | plan fields plus id | tenant/admin |
+| get | id | tenant/admin |
+| cancel | id | tenant/admin |
+
+Admin-scoped plan/reserve/get/cancel additionally require tenant. Requests use
+server time and require observations no older than 30 seconds. Plans are
+advisory; reserves rerun admission under a SQLite write transaction. Each gang
+fits a single exact SKU/resource pool; cost, then best fit and stable pool
+identity determine placement. Tenant sovereignty policy cannot be widened by
+a request. Dataset labels are administrator attestations, not replication or
+data access controls. Exclude a failed cluster for alternate placement estimates;
+this does not migrate or release an existing hold. Capacity reductions and
+unready observations prevent new admissions when insufficient but do not
+erase earlier commitments. Hold prices are immutable, and cancellation is
+idempotent only for unstarted holds. A cancelled ID cannot be reused.
+
+This is a single-host accounting and planning service. It requires trusted
+inventory collectors, a single currency, disjoint dedicated pools, external
+scheduler admission/reconciliation and appropriate physical topology validation.
+It does not guarantee future supply, dispatch or migrate jobs, enforce cloud
+sovereignty outside the ledger, provision cloud GPUs, or offer multi-writer HA.
+It intentionally does not expose tenant policy mutation or active hold release;
+those require an explicit scheduler-safe lifecycle.

@@ -1,0 +1,195 @@
+"""Federated whole-accelerator admission ledger (not a workload scheduler).
+
+All pools must be disjoint, exclusively managed by this ledger. Observations
+describe total capacity, not free capacity after subtracting ledger holds.
+"""
+import json
+from capacity import integer
+from placement import RESOURCE
+
+MAX_TIME = 10**12
+MAX_WINDOW = 86400 * 365
+
+
+def label(value):
+    if not isinstance(value, str) or not 1 <= len(value) <= 128 or not all(
+        c.isascii() and (c.isalnum() or c in '-_.') for c in value
+    ):
+        raise ValueError('invalid identifier')
+    return value
+
+
+def labels(values, *, nonempty=False):
+    if not isinstance(values, list) or len(values) > 128 or (nonempty and not values):
+        raise ValueError('invalid identifier list')
+    return sorted(set(map(label, values)))
+
+
+def peak(rows, start, end):
+    events = {}
+    for row in rows:
+        a, b = max(start, row['start']), min(end, row['end'])
+        if a < b:
+            events[a] = events.get(a, 0) + row['count']
+            events[b] = events.get(b, 0) - row['count']
+    used = maximum = 0
+    for _, delta in sorted(events.items()):
+        used += delta
+        maximum = max(maximum, used)
+    return maximum
+
+
+class FederatedCapacity:
+    def __init__(self, store):
+        self.store = store
+        with store.tx() as c:
+            c.execute("""CREATE TABLE IF NOT EXISTS federation_pool(
+                cluster TEXT NOT NULL, pool TEXT NOT NULL, region TEXT NOT NULL,
+                provider TEXT NOT NULL, resource TEXT NOT NULL, sku TEXT NOT NULL,
+                count INTEGER NOT NULL, memory INTEGER NOT NULL, rate INTEGER NOT NULL,
+                observed INTEGER NOT NULL, ready INTEGER NOT NULL, datasets TEXT NOT NULL,
+                PRIMARY KEY(cluster,pool))""")
+            c.execute("""CREATE TABLE IF NOT EXISTS federation_policy(
+                tenant TEXT PRIMARY KEY, gpu_limit INTEGER NOT NULL, regions TEXT NOT NULL)""")
+            c.execute("""CREATE TABLE IF NOT EXISTS federation_hold(
+                tenant TEXT NOT NULL REFERENCES federation_policy(tenant), id TEXT NOT NULL,
+                cluster TEXT NOT NULL, pool TEXT NOT NULL, count INTEGER NOT NULL,
+                start INTEGER NOT NULL, end INTEGER NOT NULL, request TEXT NOT NULL,
+                rate INTEGER NOT NULL, state TEXT NOT NULL,
+                PRIMARY KEY(tenant,id), FOREIGN KEY(cluster,pool)
+                REFERENCES federation_pool(cluster,pool))""")
+            c.execute('CREATE INDEX IF NOT EXISTS federation_pool_window ON federation_hold(cluster,pool,state,start,end)')
+            c.execute('CREATE INDEX IF NOT EXISTS federation_tenant_window ON federation_hold(tenant,state,start,end)')
+
+    def policy(self, tenant, gpu_limit, regions):
+        # Policy is provisioned once; shrinking or changing sovereignty of an
+        # active tenant requires explicit administrative migration.
+        with self.store.tx() as c:
+            c.execute('INSERT INTO federation_policy VALUES (?,?,?)',
+                      (label(tenant), integer(gpu_limit), json.dumps(labels(regions, nonempty=True))))
+
+    def observe(self, cluster, pool, region, provider, resource, sku, count,
+                memory, rate, observed, ready, datasets, now):
+        cluster, pool, region, provider, sku = map(label, (cluster,pool,region,provider,sku))
+        if not isinstance(resource, str) or not RESOURCE.fullmatch(resource):
+            raise ValueError('unsupported resource')
+        integer(count, 0); integer(memory); integer(rate, 0)
+        integer(now, 0, MAX_TIME); integer(observed, 0, now)
+        if type(ready) is not bool:
+            raise ValueError('invalid readiness')
+        datasets = json.dumps(labels(datasets))
+        record = (cluster,pool,region,provider,resource,sku,count,memory,rate,observed,int(ready),datasets)
+        with self.store.tx() as c:
+            old = c.execute('SELECT * FROM federation_pool WHERE cluster=? AND pool=?',(cluster,pool)).fetchone()
+            if old:
+                if tuple(old)[:6] != record[:6] or old['memory'] != memory:
+                    raise ValueError('pool identity cannot change')
+                if observed < old['observed'] or (observed == old['observed'] and tuple(old) != record):
+                    raise ValueError('stale or conflicting observation')
+            c.execute("""INSERT INTO federation_pool VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(cluster,pool) DO UPDATE SET count=excluded.count,
+                rate=excluded.rate,observed=excluded.observed,ready=excluded.ready,
+                datasets=excluded.datasets""", record)
+
+    @staticmethod
+    def _request(resource, sku, count, memory, start, end, max_charge, regions,
+                 datasets, exclude_clusters):
+        if not isinstance(resource, str) or not RESOURCE.fullmatch(resource):
+            raise ValueError('unsupported resource')
+        integer(count); integer(memory); integer(start, 0, MAX_TIME)
+        integer(end, start+1, min(start+MAX_WINDOW, MAX_TIME))
+        integer(max_charge, 0, 10**30)
+        return dict(resource=resource, sku=label(sku), count=count, memory=memory,
+                    start=start, end=end, max_charge=max_charge, regions=labels(regions),
+                    datasets=labels(datasets), exclude_clusters=labels(exclude_clusters))
+
+    @staticmethod
+    def _result(row):
+        result = dict(row)
+        result['request'] = json.loads(result['request'])
+        result['charge_microcurrency'] = result['rate'] * result['count'] * (result['end']-result['start'])
+        return result
+
+    def _plan(self, c, tenant, req, now, max_age):
+        q = c.execute('SELECT * FROM federation_policy WHERE tenant=?',(tenant,)).fetchone()
+        if not q:
+            raise ValueError('unknown federation tenant')
+        if req['start'] < now:
+            raise ValueError('reservation must start in the future or now')
+        start, end, count = req['start'], req['end'], req['count']
+        regions = set(json.loads(q['regions']))
+        if req['regions']:
+            regions &= set(req['regions'])
+        held = c.execute("""SELECT count,start,end FROM federation_hold
+            WHERE tenant=? AND state='held' AND start<? AND end>?""",(tenant,end,start))
+        quota_remaining = max(0,q['gpu_limit']-peak(held,start,end))
+        if count > quota_remaining:
+            return dict(candidates=[], reason='tenant_quota', quota_remaining=quota_remaining)
+        candidates = []
+        # No aggregation across pools or clusters: the entire gang belongs
+        # to one pool. No assumptions about fabric topology inside that pool.
+        for p in c.execute('SELECT * FROM federation_pool ORDER BY cluster,pool').fetchall():
+            if (p['region'] not in regions or p['cluster'] in req['exclude_clusters']
+                    or p['resource'] != req['resource'] or p['sku'] != req['sku']
+                    or p['memory'] < req['memory'] or not p['ready']
+                    or not 0 <= now-p['observed'] <= max_age
+                    or not set(req['datasets']).issubset(json.loads(p['datasets']))):
+                continue
+            held = c.execute("""SELECT count,start,end FROM federation_hold
+                WHERE cluster=? AND pool=? AND state='held' AND start<? AND end>?""",
+                             (p['cluster'],p['pool'],end,start))
+            free = max(0,p['count']-peak(held,start,end))
+            charge = p['rate']*count*(end-start)
+            if free >= count and charge <= req['max_charge']:
+                candidates.append(dict(cluster=p['cluster'],pool=p['pool'],region=p['region'],
+                    provider=p['provider'],rate=p['rate'],available=free,charge_microcurrency=charge))
+        candidates.sort(key=lambda x:(x['charge_microcurrency'],x['available']-count,x['cluster'],x['pool']))
+        return dict(candidates=candidates, reason=None if candidates else 'no_eligible_capacity',
+                    quota_remaining=quota_remaining)
+
+    def plan(self, tenant, *, now, max_age=30, **request):
+        integer(now,0,MAX_TIME); integer(max_age,1,300)
+        req = self._request(**request)
+        with self.store.tx() as c:
+            return self._plan(c,label(tenant),req,now,max_age)
+
+    def reserve(self, tenant, id, *, now, max_age=30, **request):
+        tenant, id = label(tenant), label(id)
+        integer(now,0,MAX_TIME); integer(max_age,1,300)
+        req = self._request(**request)
+        canonical = json.dumps(req,sort_keys=True,separators=(',',':'))
+        with self.store.tx() as c:
+            old = c.execute('SELECT * FROM federation_hold WHERE tenant=? AND id=?',(tenant,id)).fetchone()
+            if old:
+                if old['request'] != canonical:
+                    raise ValueError('idempotency conflict')
+                return self._result(old)
+            result = self._plan(c,tenant,req,now,max_age)
+            if not result['candidates']:
+                raise ValueError(result['reason'])
+            chosen = result['candidates'][0]
+            c.execute('INSERT INTO federation_hold VALUES (?,?,?,?,?,?,?,?,?,?)',
+                      (tenant,id,chosen['cluster'],chosen['pool'],req['count'],req['start'],req['end'],
+                       canonical,chosen['rate'],'held'))
+            return self._result(c.execute('SELECT * FROM federation_hold WHERE tenant=? AND id=?',(tenant,id)).fetchone())
+
+    def get(self, tenant, id):
+        with self.store.tx() as c:
+            row = c.execute('SELECT * FROM federation_hold WHERE tenant=? AND id=?',(label(tenant),label(id))).fetchone()
+            if not row:
+                raise ValueError('unknown reservation')
+            return self._result(row)
+
+    def cancel(self, tenant, id, *, now):
+        # Never release an active hold: the external scheduler might still
+        # be running the workload. Only unstarted holds can be cancelled.
+        integer(now,0,MAX_TIME)
+        with self.store.tx() as c:
+            row = c.execute('SELECT * FROM federation_hold WHERE tenant=? AND id=?',(label(tenant),label(id))).fetchone()
+            if not row:
+                raise ValueError('unknown reservation')
+            if row['state'] == 'held':
+                if now >= row['start']:
+                    raise ValueError('reservation already started')
+                c.execute("UPDATE federation_hold SET state='cancelled' WHERE tenant=? AND id=?",(tenant,id))
+            return self._result(c.execute('SELECT * FROM federation_hold WHERE tenant=? AND id=?',(tenant,id)).fetchone())
