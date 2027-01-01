@@ -17,7 +17,7 @@ import (
 func historyJob(name string, width int32) gryviav1.GryviaAIJob {
 	return gryviav1.GryviaAIJob{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "tenant-a", Annotations: map[string]string{AnnotationWorkloadFamily: "train-v1"}},
-		Spec: gryviav1.GryviaAIJobSpec{Type: "training", GPUs: width, GpuType: "H100", Image: "train:v1", Args: []string{"--epochs=5"}},
+		Spec:       gryviav1.GryviaAIJobSpec{Type: "training", GPUs: width, GpuType: "H100", Image: "train:v1", Args: []string{"--epochs=5"}},
 	}
 }
 
@@ -52,7 +52,7 @@ func TestWorkloadHistoryQuantilesAndIsolation(t *testing.T) {
 	makeExcluded("failed", func(j *gryviav1.GryviaAIJob) { j.Status.Phase = "Failed" })
 	makeExcluded("retried", func(j *gryviav1.GryviaAIJob) { j.Status.Retries = 1 })
 	makeExcluded("future", func(j *gryviav1.GryviaAIJob) { j.Status.CompletionTime = ptrTime(now.Add(time.Hour)) })
-	makeExcluded("expired", func(j *gryviav1.GryviaAIJob) { j.Status.CompletionTime = ptrTime(now.Add(-HistoryWindow-time.Hour)) })
+	makeExcluded("expired", func(j *gryviav1.GryviaAIJob) { j.Status.CompletionTime = ptrTime(now.Add(-HistoryWindow - time.Hour)) })
 	makeExcluded("negative", func(j *gryviav1.GryviaAIJob) { j.Status.StartTime = ptrTime(now) })
 	makeExcluded("missing-start", func(j *gryviav1.GryviaAIJob) { j.Status.StartTime = nil })
 	makeExcluded("target", func(j *gryviav1.GryviaAIJob) {})
@@ -71,12 +71,14 @@ func TestWorkloadHistoryTelemetryFailsClosed(t *testing.T) {
 	now := time.Unix(2_000_000_000, 0)
 	target := historyJob("target", 4)
 	for _, tc := range []struct {
-		name string
+		name   string
 		change func(*gryviav1.GryviaAIJob)
 	}{
 		{"missing", func(j *gryviav1.GryviaAIJob) { j.Status.Metrics = nil }},
 		{"missing-time", func(j *gryviav1.GryviaAIJob) { j.Status.Metrics.GpuUtilizationTime = nil }},
-		{"stale", func(j *gryviav1.GryviaAIJob) { j.Status.Metrics.GpuUtilizationTime = ptrTime(now.Add(-time.Hour-time.Minute*6)) }},
+		{"stale", func(j *gryviav1.GryviaAIJob) {
+			j.Status.Metrics.GpuUtilizationTime = ptrTime(now.Add(-time.Hour - time.Minute*6))
+		}},
 		{"future", func(j *gryviav1.GryviaAIJob) { j.Status.Metrics.GpuUtilizationTime = ptrTime(now) }},
 		{"high", func(j *gryviav1.GryviaAIJob) { *j.Status.Metrics.GpuUtilization = 31 }},
 		{"nan", func(j *gryviav1.GryviaAIJob) { *j.Status.Metrics.GpuUtilization = math.NaN() }},
@@ -106,7 +108,7 @@ func TestHistoryBoundAndDeterministicRecency(t *testing.T) {
 	for i := 0; i < HistoryMaxSamples+10; i++ {
 		duration := time.Minute
 		if i >= HistoryMaxSamples {
-			duration = 12*time.Hour
+			duration = 12 * time.Hour
 		}
 		jobs = append(jobs, completedHistory(historyJob(fmt.Sprintf("job-%03d", i), 4), now.Add(-time.Duration(i+1)*time.Minute), duration, 20))
 	}

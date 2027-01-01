@@ -17,14 +17,14 @@ import (
 )
 
 const (
-	ConditionRuntimeEstimate = "WorkloadRuntimeEstimate"
-	ConditionRightsizing = "WorkloadRightsizing"
+	ConditionRuntimeEstimate       = "WorkloadRuntimeEstimate"
+	ConditionRightsizing           = "WorkloadRightsizing"
 	ConditionAdaptiveFragmentation = "AdaptiveFragmentation"
 )
 
 type historicalPlacement struct {
-	profile string
-	samples int
+	profile     string
+	samples     int
 	unavailable bool
 }
 

@@ -16,14 +16,14 @@ import (
 )
 
 const (
-	StrategyFragmentation = "fragmentation"
+	StrategyFragmentation          = "fragmentation"
 	AnnotationFragmentationProfile = "gryvia.io/fragmentation-profile"
-	AnnotationTelemetryResource = "gryvia.io/telemetry-resource"
+	AnnotationTelemetryResource    = "gryvia.io/telemetry-resource"
 )
 
 // DemandWidth describes a weighted future per-node whole-device job shape.
 type DemandWidth struct {
-	Width int64
+	Width  int64
 	Weight int64
 }
 
@@ -131,13 +131,13 @@ func resourceTelemetry(node corev1.Node, device corev1.ResourceName, now time.Ti
 func fragmentationRank(scored []NodeScore, nodes []corev1.Node, job *gryviav1.GryviaAIJob, usage map[string]int64, profile []DemandWidth, now time.Time) []NodeScore {
 	type rank struct {
 		cost, residual int64
-		telemetry int
+		telemetry      int
 	}
 	ranks := map[string]rank{}
 	need := int64(GPUsPerPlacedNode(job))
 	for _, node := range nodes {
 		free := availableJobGPUs(node, job, usage)
-		r := rank{cost: FragmentationCost(free, need, profile), residual: free-need, telemetry: 50}
+		r := rank{cost: FragmentationCost(free, need, profile), residual: free - need, telemetry: 50}
 		if job.Annotations[AnnotationLiveTelemetry] == "true" {
 			r.telemetry = resourceTelemetry(node, AcceleratorResource(job), now, need > 1, job.Spec.Network == "rdma")
 		}

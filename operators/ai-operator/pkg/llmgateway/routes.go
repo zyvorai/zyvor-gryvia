@@ -35,9 +35,9 @@ const (
 	// AnnotationShared "true" lets keys of every namespace use the model, not only keys of its namespace.
 	AnnotationShared = "gryvia.io/llm-shared"
 	// AnnotationPriceIn and AnnotationPriceOut are prices per million input and output tokens.
-	AnnotationPriceIn  = "gryvia.io/llm-price-input-per-1m"
-	AnnotationPriceOut = "gryvia.io/llm-price-output-per-1m"
-	AnnotationDisaggregatePool = "gryvia.io/llm-disaggregated-pool"
+	AnnotationPriceIn              = "gryvia.io/llm-price-input-per-1m"
+	AnnotationPriceOut             = "gryvia.io/llm-price-output-per-1m"
+	AnnotationDisaggregatePool     = "gryvia.io/llm-disaggregated-pool"
 	AnnotationDisaggregateRevision = "gryvia.io/llm-disaggregated-revision"
 )
 
@@ -91,9 +91,9 @@ type Route struct {
 	ColdStart   time.Duration
 	Phase       string
 	// Pool metadata is opt-in; readiness must be from the current service generation.
-	UID, Pool, PoolRevision string
-	PoolMaxInflight, PoolMaxWork int64
-	PoolSafe, PoolReady bool
+	UID, Pool, PoolRevision                string
+	PoolMaxInflight, PoolMaxWork           int64
+	PoolSafe, PoolReady                    bool
 	DisaggregatePool, DisaggregateRevision string
 }
 

@@ -22,7 +22,7 @@ import (
 // GryviaFederationReconciler reconciles a GryviaFederation object
 type GryviaFederationReconciler struct {
 	client.Client
-	APIReader client.Reader // uncached recovery authorization and routing reads
+	APIReader            client.Reader // uncached recovery authorization and routing reads
 	Scheme               *runtime.Scheme
 	Log                  logr.Logger
 	CredentialsNamespace string

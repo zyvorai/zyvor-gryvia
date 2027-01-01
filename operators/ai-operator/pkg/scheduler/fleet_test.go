@@ -41,7 +41,7 @@ func TestFleetScoringAndFreshness(t *testing.T) {
 	if a, b := FleetScore(good, p, now), FleetScore(bad, p, now); a <= 0 || b >= 0 {
 		t.Fatalf("expected preference and avoidance: %d %d", a, b)
 	}
-	o.ObservedAt = now.Add(-3*time.Minute)
+	o.ObservedAt = now.Add(-3 * time.Minute)
 	stale := fleetNode(t, "stale", o)
 	if got := FleetScore(stale, p, now); got != 0 {
 		t.Fatalf("stale adjusted score %d", got)

@@ -113,7 +113,9 @@ func TestMigProfileFiltersOnAdvertisedSlices(t *testing.T) {
 
 	job.Spec.MigProfile = ""
 	got = filterNodes([]corev1.Node{withSlices, whole}, job, nil, 4)
-	if len(got) != 2 {
-		t.Fatalf("whole-GPU job must keep matching by GPU count (both nodes have 8), got %d nodes", len(got))
+	// The gpu-count label is only a fallback for nodes that advertise no accelerator resource: the
+	// MIG node has no whole GPUs allocatable, so a whole-GPU pod could not run on it.
+	if len(got) != 1 || got[0].Name != "whole" {
+		t.Fatalf("whole-GPU job must only match the node with whole GPUs, got %v", got)
 	}
 }

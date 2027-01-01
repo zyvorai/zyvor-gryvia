@@ -4,9 +4,9 @@
 package controllers
 
 import (
-	"testing"
 	"context"
 	"fmt"
+	"testing"
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -63,7 +63,7 @@ func TestOwnedDRACreditsRequireMatchingPodAndCap(t *testing.T) {
 		Status: corev1.PodStatus{ResourceClaimStatuses: []corev1.PodResourceClaimStatus{{Name: acceleratorClaim, ResourceClaimName: &name}}},
 	}
 	inv := scheduler.DRAInventory{
-		Devices: map[scheduler.DRADeviceID]string{id1: "node", id2: "node"},
+		Devices:   map[scheduler.DRADeviceID]string{id1: "node", id2: "node"},
 		Allocated: map[scheduler.DRADeviceID]bool{id1: true, id2: true},
 		Claims: map[types.NamespacedName]scheduler.DRAClaimAllocation{
 			{Namespace: "ns", Name: name}: {Owner: "pod", Devices: []scheduler.DRADeviceID{id1, id2}},
@@ -84,7 +84,7 @@ func TestOwnedDRACreditsRequireMatchingPodAndCap(t *testing.T) {
 type draFixtureClient struct {
 	client.Client
 	objects map[string]*unstructured.Unstructured
-	lists map[string][]unstructured.Unstructured
+	lists   map[string][]unstructured.Unstructured
 }
 
 func (c draFixtureClient) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
@@ -128,7 +128,7 @@ func TestNativeDRAQueueReservesUnallocatedDemand(t *testing.T) {
 	}}}
 	slice := unstructured.Unstructured{Object: map[string]interface{}{"spec": map[string]interface{}{
 		"driver": "gpu.example.com", "nodeName": node.Name,
-		"pool": map[string]interface{}{"name": "pool", "generation": int64(1), "resourceSliceCount": int64(1)},
+		"pool":    map[string]interface{}{"name": "pool", "generation": int64(1), "resourceSliceCount": int64(1)},
 		"devices": []interface{}{map[string]interface{}{"name": "gpu0"}},
 	}}}
 	r.Client = draFixtureClient{Client: c, objects: map[string]*unstructured.Unstructured{
@@ -151,7 +151,7 @@ func TestObservedDRADevicesIgnoreForeignAndTerminalPods(t *testing.T) {
 	name := "claim"
 	pod := corev1.Pod{ObjectMeta: metav1.ObjectMeta{UID: "pod", Namespace: "ns",
 		OwnerReferences: []metav1.OwnerReference{{Kind: "Job", UID: "batch", Controller: &yes}}},
-		Spec: corev1.PodSpec{NodeName: "gpu-node"},
+		Spec:   corev1.PodSpec{NodeName: "gpu-node"},
 		Status: corev1.PodStatus{ResourceClaimStatuses: []corev1.PodResourceClaimStatus{{Name: acceleratorClaim, ResourceClaimName: &name}}},
 	}
 	id := scheduler.DRADeviceID{Driver: "gpu.example.com", Pool: "pool", Device: "gpu"}

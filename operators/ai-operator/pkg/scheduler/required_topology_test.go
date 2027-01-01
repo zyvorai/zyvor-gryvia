@@ -18,7 +18,7 @@ func TestRequiredTopologyDoesNotFallBack(t *testing.T) {
 	c := topoClient(topoNode("a", "b1", "r1"), topoNode("b", "b2", "r1"))
 	job := &gryviav1.GryviaAIJob{
 		ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{AnnotationRequiredTopology: "ib-block"}},
-		Spec: gryviav1.GryviaAIJobSpec{GPUs: 8, Distributed: &gryviav1.DistributedConfig{Enabled: true, Nodes: 2, GpusPerNode: 8}},
+		Spec:       gryviav1.GryviaAIJobSpec{GPUs: 8, Distributed: &gryviav1.DistributedConfig{Enabled: true, Nodes: 2, GpusPerNode: 8}},
 	}
 	if _, err := FindOptimalNodes(context.Background(), c, job); err == nil {
 		t.Fatal("strict IB block silently fell back to rack")

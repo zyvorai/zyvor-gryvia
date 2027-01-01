@@ -13,19 +13,19 @@ import (
 const maxWorkerLeaseRecords = 8192
 
 type workerLeaseRecord struct {
-	lease StageLease
+	lease         StageLease
 	tokens, bytes int64
-	released bool
+	released      bool
 }
 
 // LeaseBook is an adapter-side capacity fence for one worker process. All
 // coordinators reaching that worker must use the same book. Engines must
 // still enforce real GPU capacity and cancel their work at the lease deadline.
 type LeaseBook struct {
-	mu sync.Mutex
-	scope Scope
-	worker WorkerConfig
-	records map[string]workerLeaseRecord
+	mu                    sync.Mutex
+	scope                 Scope
+	worker                WorkerConfig
+	records               map[string]workerLeaseRecord
 	active, tokens, bytes int64
 }
 
@@ -151,6 +151,6 @@ func (b *LeaseBook) Inventory(now time.Time, ready bool, queueMillis float64) In
 	b.prune(now)
 	return Inventory{Scope: b.scope, WorkerID: b.worker.ID, Role: b.worker.Role,
 		Ready: ready && valid(queueMillis), ObservedAt: now,
-		FreeTokens: b.worker.TokenCapacity-b.tokens, FreeKVBytes: b.worker.KVCapacityBytes-b.bytes,
-		AvailableSlots: b.worker.MaxInflight-b.active, QueueMillis: queueMillis}
+		FreeTokens: b.worker.TokenCapacity - b.tokens, FreeKVBytes: b.worker.KVCapacityBytes - b.bytes,
+		AvailableSlots: b.worker.MaxInflight - b.active, QueueMillis: queueMillis}
 }

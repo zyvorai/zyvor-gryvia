@@ -22,7 +22,7 @@ func sliceFor(name, pool, node string, generation, count int64, devices ...map[s
 		"metadata": map[string]interface{}{"name": name},
 		"spec": map[string]interface{}{
 			"driver": testDRADriver, "nodeName": node,
-			"pool": map[string]interface{}{"name": pool, "generation": generation, "resourceSliceCount": count},
+			"pool":    map[string]interface{}{"name": pool, "generation": generation, "resourceSliceCount": count},
 			"devices": items,
 		},
 	}}

@@ -17,7 +17,7 @@ func TestDeadlineOrderingOptIn(t *testing.T) {
 	jobs := []NativeWorkload{
 		{ID: "old", Queue: "q", Replicas: 1, GPUPerPod: 1000, CreatedAt: now},
 		{ID: "late", Queue: "q", Replicas: 1, GPUPerPod: 1000, CreatedAt: now.Add(time.Minute), Deadline: now.Add(time.Hour)},
-		{ID: "urgent", Queue: "q", Replicas: 1, GPUPerPod: 1000, CreatedAt: now.Add(2*time.Minute), Deadline: now.Add(30*time.Minute)},
+		{ID: "urgent", Queue: "q", Replicas: 1, GPUPerPod: 1000, CreatedAt: now.Add(2 * time.Minute), Deadline: now.Add(30 * time.Minute)},
 		{ID: "priority", Queue: "q", Priority: 1, Replicas: 1, GPUPerPod: 1000, CreatedAt: now},
 	}
 	for _, enabled := range []bool{false, true} {
@@ -52,8 +52,8 @@ func TestPredictStartRespectsQuotaAndUnknownReleases(t *testing.T) {
 	now := time.Unix(10000, 0)
 	w := NativeWorkload{ID: "head", Queue: "q", Replicas: 3, GPUPerPod: 1000}
 	a := []NativeAllocation{
-		{WorkloadID: "early", Queue: "other", GPU: 2000, ExpectedRelease: now.Add(10*time.Minute)},
-		{WorkloadID: "quota", Queue: "q", GPU: 2000, ExpectedRelease: now.Add(20*time.Minute)},
+		{WorkloadID: "early", Queue: "other", GPU: 2000, ExpectedRelease: now.Add(10 * time.Minute)},
+		{WorkloadID: "quota", Queue: "q", GPU: 2000, ExpectedRelease: now.Add(20 * time.Minute)},
 		{WorkloadID: "unknown", Queue: "other", GPU: 1000},
 	}
 	at, ok := e.PredictStart(w, a, 6000, now)
@@ -79,8 +79,8 @@ func TestPredictStartHandlesOvercommitAndSimultaneousReleases(t *testing.T) {
 	now := time.Unix(10000, 0)
 	a := []NativeAllocation{
 		{WorkloadID: "a", Queue: "q", GPU: 2000, ExpectedRelease: now.Add(time.Minute)},
-		{WorkloadID: "b", Queue: "q", GPU: 1000, ExpectedRelease: now.Add(2*time.Minute)},
-		{WorkloadID: "c", Queue: "q", GPU: 1000, ExpectedRelease: now.Add(2*time.Minute)},
+		{WorkloadID: "b", Queue: "q", GPU: 1000, ExpectedRelease: now.Add(2 * time.Minute)},
+		{WorkloadID: "c", Queue: "q", GPU: 1000, ExpectedRelease: now.Add(2 * time.Minute)},
 		{WorkloadID: "d", Queue: "q", GPU: 2000},
 	}
 	w := NativeWorkload{ID: "head", Queue: "q", Replicas: 2, GPUPerPod: 1000}
@@ -94,9 +94,9 @@ func TestPredictStartHandlesOvercommitAndSimultaneousReleases(t *testing.T) {
 }
 
 func TestPredictiveBackfillWindow(t *testing.T) {
-	e := &NativeQueueEngine{PredictiveBackfill: true, BackfillSafetyMargin: 5*time.Minute}
+	e := &NativeQueueEngine{PredictiveBackfill: true, BackfillSafetyMargin: 5 * time.Minute}
 	now := time.Unix(10000, 0)
-	w := NativeWorkload{ID: "short", Queue: "q", Replicas: 2, GPUPerPod: 1000, RuntimeLimit: 10*time.Minute}
+	w := NativeWorkload{ID: "short", Queue: "q", Replicas: 2, GPUPerPod: 1000, RuntimeLimit: 10 * time.Minute}
 	p := AdmissionPlan{Allow: true, NeedGPU: 2000}
 	if !e.CanPredictivelyBackfill(w, p, now, now.Add(15*time.Minute)) {
 		t.Fatal("bounded full allocation exactly within window should fit")

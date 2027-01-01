@@ -14,12 +14,12 @@ import (
 )
 
 const (
-	AnnotationAcceleratorResource = "gryvia.io/accelerator-resource"
-	AnnotationDRAClaimTemplate    = "gryvia.io/dra-claim-template"
-	NVIDIADevice corev1.ResourceName = "nvidia.com/gpu"
-	AMDDevice    corev1.ResourceName = "amd.com/gpu"
-	IntelI915    corev1.ResourceName = "gpu.intel.com/i915"
-	IntelXe      corev1.ResourceName = "gpu.intel.com/xe"
+	AnnotationAcceleratorResource                     = "gryvia.io/accelerator-resource"
+	AnnotationDRAClaimTemplate                        = "gryvia.io/dra-claim-template"
+	NVIDIADevice                  corev1.ResourceName = "nvidia.com/gpu"
+	AMDDevice                     corev1.ResourceName = "amd.com/gpu"
+	IntelI915                     corev1.ResourceName = "gpu.intel.com/i915"
+	IntelXe                       corev1.ResourceName = "gpu.intel.com/xe"
 )
 
 // AcceleratorResource returns the exact device-plugin resource, not a vendor

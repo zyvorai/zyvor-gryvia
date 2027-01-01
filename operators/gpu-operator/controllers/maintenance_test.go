@@ -32,7 +32,7 @@ func maintenanceFixture(t *testing.T) (*gryviav1.GryviaHealthCheck, *corev1.Node
 	hc := &gryviav1.GryviaHealthCheck{
 		ObjectMeta: metav1.ObjectMeta{Name: "maintenance", UID: "hc-uid", Generation: 1},
 		Spec: gryviav1.GryviaHealthCheckSpec{
-			Target: gryviav1.HealthCheckTarget{Type: "node", Selector: map[string]string{"pool": "test"}},
+			Target:    gryviav1.HealthCheckTarget{Type: "node", Selector: map[string]string{"pool": "test"}},
 			OnFailure: &gryviav1.FailureActions{Drain: true},
 		},
 	}
@@ -53,8 +53,8 @@ func setMaintenancePolicy(t *testing.T, hc *gryviav1.GryviaHealthCheck, p mainte
 type maintenanceReadFake struct {
 	client.Reader
 	reservations []string
-	listErr error
-	aiJob *unstructured.Unstructured
+	listErr      error
+	aiJob        *unstructured.Unstructured
 }
 
 func (f maintenanceReadFake) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
@@ -129,7 +129,7 @@ func TestMaintenanceAllPodsPreflightAndPDB(t *testing.T) {
 	hc, node, _, now := maintenanceFixture(t)
 	owner := true
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "worker", Namespace: "ns", UID: "pod-uid",
-		Annotations: map[string]string{maintenanceOptIn: "true"},
+		Annotations:     map[string]string{maintenanceOptIn: "true"},
 		OwnerReferences: []metav1.OwnerReference{{Kind: "ReplicaSet", Controller: &owner}}},
 		Spec: corev1.PodSpec{NodeName: node.Name}}
 	blocked := pod.DeepCopy()
@@ -180,7 +180,7 @@ func TestMaintenanceGPUCheckpointApproval(t *testing.T) {
 	ai := &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "gryvia.io/v1alpha1", "kind": "GryviaAIJob",
 		"metadata": map[string]any{"name": "ai", "namespace": "ns", "uid": "ai-uid", "annotations": map[string]any{maintenanceOptIn: "true"}},
-		"spec": map[string]any{"storage": "shared"},
+		"spec":     map[string]any{"storage": "shared"},
 		"status": map[string]any{"checkpoint": map[string]any{"guard": "guard", "lastCommittedStep": int64(8),
 			"currentStep": int64(10), "lastCommittedAt": now.Add(-time.Minute).Format(time.RFC3339)}},
 	}}

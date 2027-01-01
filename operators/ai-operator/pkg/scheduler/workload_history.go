@@ -17,22 +17,22 @@ import (
 )
 
 const (
-	AnnotationWorkloadFamily = "gryvia.io/workload-family"
+	AnnotationWorkloadFamily        = "gryvia.io/workload-family"
 	AnnotationAdaptiveFragmentation = "gryvia.io/adaptive-fragmentation"
-	HistoryWindow = 30 * 24 * time.Hour
-	HistoryMaxSamples = 128
-	HistoryMinSamples = 3
-	RightsizingMinSamples = 5
+	HistoryWindow                   = 30 * 24 * time.Hour
+	HistoryMaxSamples               = 128
+	HistoryMinSamples               = 3
+	RightsizingMinSamples           = 5
 )
 
 // WorkloadHistory is an advisory, successful-run-only estimate. It must never
 // provide an admission reservation or a guaranteed upper bound on runtime.
 type WorkloadHistory struct {
-	Samples int
-	P50, P90 time.Duration
+	Samples            int
+	P50, P90           time.Duration
 	UtilizationSamples int
-	MaxUtilization float64
-	ReviewRightsizing bool
+	MaxUtilization     float64
+	ReviewRightsizing  bool
 }
 
 func ValidWorkloadFamily(job *gryviav1.GryviaAIJob) bool {

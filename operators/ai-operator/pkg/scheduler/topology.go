@@ -61,7 +61,7 @@ func groupPlacementAtLevelsRanked(scored []NodeScore, nodes []corev1.Node, n int
 	rank := map[string]int{}
 	if preferRank {
 		for i, s := range scored {
-			rank[s.NodeName] = len(scored)-i
+			rank[s.NodeName] = len(scored) - i
 		}
 	}
 	labels := map[string]map[string]string{}

@@ -15,12 +15,12 @@ import (
 )
 
 const (
-	maxPools = 32
-	maxWorkers = 128
+	maxPools          = 32
+	maxWorkers        = 128
 	maxWorkersPerPool = 32
-	maxLinksPerPool = 512
-	maxTokens = 1 << 24
-	maxKVBytes = 1 << 50
+	maxLinksPerPool   = 512
+	maxTokens         = 1 << 24
+	maxKVBytes        = 1 << 50
 )
 
 var identifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`)

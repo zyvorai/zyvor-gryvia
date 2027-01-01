@@ -31,7 +31,10 @@ func TestExplicitAcceleratorPlacementUsesAdvertisedResource(t *testing.T) {
 	if got := filterNodes(nodes, legacy, nil, 2); len(got) != 1 || got[0].Name != "nvidia" {
 		t.Fatalf("default NVIDIA placement must not use AMD or Intel labels: %v", got)
 	}
-	for _, tc := range []struct{ device corev1.ResourceName; node string }{{NVIDIADevice, "nvidia"}, {AMDDevice, "amd"}, {IntelXe, "intel"}} {
+	for _, tc := range []struct {
+		device corev1.ResourceName
+		node   string
+	}{{NVIDIADevice, "nvidia"}, {AMDDevice, "amd"}, {IntelXe, "intel"}} {
 		job := acceleratorJob(tc.device)
 		if err := ValidateAccelerator(job); err != nil {
 			t.Fatal(err)
@@ -90,7 +93,7 @@ func TestPredictStartDoesNotCountOtherVendorCapacity(t *testing.T) {
 	w := NativeWorkload{ID: "head", Queue: "q", DeviceResource: string(AMDDevice), Replicas: 1, GPUPerPod: 1000}
 	a := []NativeAllocation{
 		{WorkloadID: "nvidia", Queue: "q", GPU: 8000, ExpectedRelease: now.Add(time.Minute)},
-		{WorkloadID: "amd", Queue: "q", GPU: 1000, DeviceResource: string(AMDDevice), ExpectedRelease: now.Add(2*time.Minute)},
+		{WorkloadID: "amd", Queue: "q", GPU: 1000, DeviceResource: string(AMDDevice), ExpectedRelease: now.Add(2 * time.Minute)},
 	}
 	if at, ok := e.PredictStart(w, a, 1000, now); !ok || !at.Equal(now.Add(2*time.Minute)) {
 		t.Fatalf("wrong pool release timing: %v %v", at, ok)

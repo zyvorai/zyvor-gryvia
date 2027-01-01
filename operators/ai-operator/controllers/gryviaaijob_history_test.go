@@ -86,7 +86,7 @@ func TestRefreshWorkloadHistoryAndPlacementCopy(t *testing.T) {
 	}
 }
 
-type historyFailClient struct { client.Client }
+type historyFailClient struct{ client.Client }
 
 func (c historyFailClient) List(context.Context, client.ObjectList, ...client.ListOption) error {
 	return fmt.Errorf("history list unavailable")
@@ -99,7 +99,7 @@ func TestHistoryUnavailableDoesNotPreventPlacement(t *testing.T) {
 			scheduler.AnnotationWorkloadFamily: "family", scheduler.AnnotationAdaptiveFragmentation: "true",
 			scheduler.AnnotationPlacementStrategy: scheduler.StrategyFragmentation,
 		}},
-		Spec: gryviav1.GryviaAIJobSpec{Type: "training", GPUs: 4, Image: "test:v1"},
+		Spec:   gryviav1.GryviaAIJobSpec{Type: "training", GPUs: 4, Image: "test:v1"},
 		Status: gryviav1.GryviaAIJobStatus{Phase: PhasePending},
 	}
 	s := newProfilerTestScheme()

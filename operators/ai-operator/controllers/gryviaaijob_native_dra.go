@@ -22,7 +22,7 @@ import (
 
 const (
 	ConditionNativeDRAPool = "NativeDRAPool"
-	draPoolPrefix = "dra:"
+	draPoolPrefix          = "dra:"
 )
 
 func draGVK(kind string) schema.GroupVersionKind {

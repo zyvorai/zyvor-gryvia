@@ -28,33 +28,33 @@ import (
 
 const (
 	maintenanceAnnotation = "gryvia.io/maintenance-policy"
-	maintenanceOptIn = "gryvia.io/allow-maintenance-eviction"
-	maintenanceCondition = "MaintenanceReady"
-	maintenanceOwner = "gryvia.io/maintenance-owner"
-	maintenanceEviction = "gryvia.io/maintenance-eviction-pod"
+	maintenanceOptIn      = "gryvia.io/allow-maintenance-eviction"
+	maintenanceCondition  = "MaintenanceReady"
+	maintenanceOwner      = "gryvia.io/maintenance-owner"
+	maintenanceEviction   = "gryvia.io/maintenance-eviction-pod"
 )
 
 type maintenanceNode struct {
 	Name string `json:"name"`
-	UID string `json:"uid"`
+	UID  string `json:"uid"`
 }
 
 type maintenanceCheckpoint struct {
-	JobUID string `json:"jobUID"`
-	Step int64 `json:"step"`
-	SHA256 string `json:"sha256"`
-	VerifiedAt time.Time `json:"verifiedAt"`
+	JobUID      string          `json:"jobUID"`
+	Step        int64           `json:"step"`
+	SHA256      string          `json:"sha256"`
+	VerifiedAt  time.Time       `json:"verifiedAt"`
 	Destination maintenanceNode `json:"destination"`
 }
 
 type maintenancePolicy struct {
-	Mode string `json:"mode"`
-	Start time.Time `json:"start"`
-	End time.Time `json:"end"`
-	Nodes []maintenanceNode `json:"nodes"`
-	CheckpointMaxAgeSeconds int64 `json:"checkpointMaxAgeSeconds"`
-	MaxLostSteps int64 `json:"maxLostSteps"`
-	Checkpoints []maintenanceCheckpoint `json:"checkpoints"`
+	Mode                    string                  `json:"mode"`
+	Start                   time.Time               `json:"start"`
+	End                     time.Time               `json:"end"`
+	Nodes                   []maintenanceNode       `json:"nodes"`
+	CheckpointMaxAgeSeconds int64                   `json:"checkpointMaxAgeSeconds"`
+	MaxLostSteps            int64                   `json:"maxLostSteps"`
+	Checkpoints             []maintenanceCheckpoint `json:"checkpoints"`
 }
 
 var maintenanceDigest = regexp.MustCompile("^[0-9a-f]{64}$")
@@ -259,7 +259,7 @@ func (r *GryviaHealthCheckReconciler) checkpointApproval(ctx context.Context, po
 	current, currentOK, currentErr := unstructured.NestedInt64(cp, "currentStep")
 	at, _, _ := unstructured.NestedString(cp, "lastCommittedAt")
 	committed, timeErr := time.Parse(time.RFC3339, at)
-	age := time.Duration(p.CheckpointMaxAgeSeconds)*time.Second
+	age := time.Duration(p.CheckpointMaxAgeSeconds) * time.Second
 	if guard == "" || !stepOK || !currentOK || stepErr != nil || currentErr != nil || step < 0 ||
 		current < step || current-step > p.MaxLostSteps || timeErr != nil || committed.After(now) || now.Sub(committed) > age {
 		return approval, fmt.Errorf("checkpoint missing, stale or exceeds allowed lost steps")
@@ -624,7 +624,7 @@ func (r *GryviaHealthCheckReconciler) reconcileMaintenance(ctx context.Context, 
 		}
 		t := metav1.NewTime(r.maintenanceNow())
 		hc.Status.RemediationHistory = append(hc.Status.RemediationHistory, gryviav1.RemediationEvent{
-			Timestamp: &t, Action: "maintenance-eviction", Success: true, Message: pod.Namespace+"/"+pod.Name,
+			Timestamp: &t, Action: "maintenance-eviction", Success: true, Message: pod.Namespace + "/" + pod.Name,
 		})
 		maintenanceStatus(hc, metav1.ConditionFalse, "EvictionRequested", "One eviction requested; revalidate before continuing")
 		return nil

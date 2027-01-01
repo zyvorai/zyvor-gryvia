@@ -24,8 +24,8 @@ func TestNativeExpectedReleaseRequiresOwnedRunningBatch(t *testing.T) {
 	job.Status.Phase = PhaseRunning
 	batch := &batchv1.Job{
 		ObjectMeta: metav1.ObjectMeta{OwnerReferences: []metav1.OwnerReference{{UID: "owner", Controller: &yes}}},
-		Spec: batchv1.JobSpec{ActiveDeadlineSeconds: &deadline},
-		Status: batchv1.JobStatus{StartTime: &start},
+		Spec:       batchv1.JobSpec{ActiveDeadlineSeconds: &deadline},
+		Status:     batchv1.JobStatus{StartTime: &start},
 	}
 	if got := nativeExpectedRelease(job, batch, now); !got.Equal(now.Add(time.Minute)) {
 		t.Fatalf("expected nominal batch deadline; got %v", got)

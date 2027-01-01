@@ -15,15 +15,15 @@ import (
 const FleetAnnotation = "gryvia.io/gpu-fleet-observation"
 
 type FleetObservation struct {
-	Resource string    `json:"resource"`
-	ObservedAt time.Time `json:"observedAt"`
-	Devices int `json:"devices"`
-	MinFreeMiB int `json:"minFreeMiB"`
-	MaxTemperatureC int `json:"maxTemperatureC"`
-	MaxPowerW int `json:"maxPowerW"`
-	TotalPowerW int `json:"totalPowerW"`
-	DegradedDevices int `json:"degradedDevices"`
-	FailedDevices int `json:"failedDevices"`
+	Resource        string    `json:"resource"`
+	ObservedAt      time.Time `json:"observedAt"`
+	Devices         int       `json:"devices"`
+	MinFreeMiB      int       `json:"minFreeMiB"`
+	MaxTemperatureC int       `json:"maxTemperatureC"`
+	MaxPowerW       int       `json:"maxPowerW"`
+	TotalPowerW     int       `json:"totalPowerW"`
+	DegradedDevices int       `json:"degradedDevices"`
+	FailedDevices   int       `json:"failedDevices"`
 }
 
 // FleetSnapshot accepts only complete, uniquely identified physical-device
@@ -31,7 +31,7 @@ type FleetObservation struct {
 // sentinel cannot masquerade as a healthy zero-valued observation.
 func FleetSnapshot(raw string, observed time.Time) *FleetObservation {
 	type device struct {
-		index string
+		index  string
 		values map[string]float64
 	}
 	devices := map[string]*device{}

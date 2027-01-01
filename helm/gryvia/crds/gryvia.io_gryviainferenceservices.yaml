@@ -75,34 +75,33 @@ spec:
                     description: MinReplicas is the minimum number of replicas
                     format: int32
                     type: integer
+                  targetConcurrentRequests:
+                    description: TargetConcurrentRequests is the target number of
+                      active requests per pod.
+                    format: int32
+                    minimum: 0
+                    type: integer
                   targetGPUUtilization:
                     description: TargetGPUUtilization is the target GPU utilization
                       percentage for scaling
                     format: int32
                     type: integer
-                  targetConcurrentRequests:
-                    description: Target number of active requests per pod.
-                    format: int32
-                    minimum: 0
-                    type: integer
                   targetGenerationTokensPerSecond:
-                    description: Target per-pod decode token rate.
+                    description: TargetGenerationTokensPerSecond is the target per-pod
+                      decode token rate.
                     format: int32
                     minimum: 0
                     type: integer
                   targetKVCacheUtilization:
-                    description: Target per-pod KV cache occupancy percentage.
+                    description: TargetKVCacheUtilization is the target per-pod KV
+                      cache occupancy percentage.
                     format: int32
                     maximum: 100
                     minimum: 0
                     type: integer
                   targetPromptTokensPerSecond:
-                    description: Target per-pod prefill token rate.
-                    format: int32
-                    minimum: 0
-                    type: integer
-                  targetWaitingRequests:
-                    description: Target engine queue depth per pod.
+                    description: TargetPromptTokensPerSecond is the target per-pod
+                      prefill token rate.
                     format: int32
                     minimum: 0
                     type: integer
@@ -110,6 +109,12 @@ spec:
                     description: TargetRequestsPerSecond is the target request rate
                       per replica for scaling
                     format: int32
+                    type: integer
+                  targetWaitingRequests:
+                    description: TargetWaitingRequests is the target engine queue
+                      depth per pod.
+                    format: int32
+                    minimum: 0
                     type: integer
                 required:
                 - enabled
@@ -227,6 +232,13 @@ spec:
                   enabled:
                     description: Enabled turns SLO control on.
                     type: boolean
+                  kvCachePressurePercent:
+                    description: KVCachePressurePercent is the worst engine KV cache
+                      occupancy threshold. Default 90.
+                    format: int32
+                    maximum: 100
+                    minimum: 20
+                    type: integer
                   maxErrorRate:
                     description: MaxErrorRate is the objective for the stable track's
                       error ratio (serving sidecar counters), 0 to 1.
@@ -259,25 +271,22 @@ spec:
                     minimum: 1
                     type: integer
                   pressureWindows:
-                    description: Consecutive saturated windows required for proactive scaling. Default 2.
+                    description: PressureWindows is the consecutive saturated windows
+                      required for proactive scaling. Default 2.
                     format: int32
                     maximum: 10
                     minimum: 2
                     type: integer
+                  proactiveScaleUp:
+                    description: ProactiveScaleUp raises the floor after sustained
+                      saturation, even before a latency breach.
+                    type: boolean
                   queuePressureThreshold:
-                    description: Total waiting request threshold. Default 1.
+                    description: QueuePressureThreshold is the total waiting request
+                      threshold. Default 1.
                     format: int32
                     minimum: 1
                     type: integer
-                  kvCachePressurePercent:
-                    description: Worst engine KV cache occupancy threshold. Default 90.
-                    format: int32
-                    maximum: 100
-                    minimum: 20
-                    type: integer
-                  proactiveScaleUp:
-                    description: Raise the floor after sustained saturation before a latency breach.
-                    type: boolean
                   scaleDownAfterWindows:
                     description: ScaleDownAfterWindows is how many consecutive healthy
                       windows lower the floor by one. Default 10.
@@ -452,10 +461,6 @@ spec:
                       currently sets (0 while it sets none).
                     format: int32
                     type: integer
-                  pressureWindows:
-                    description: Consecutive saturated windows for proactive control.
-                    format: int32
-                    type: integer
                   healthyWindows:
                     description: HealthyWindows is the run of consecutive healthy
                       windows.
@@ -469,8 +474,14 @@ spec:
                     description: Message explains the last decision with the measured
                       values.
                     type: string
+                  pressureWindows:
+                    description: PressureWindows counts consecutive saturated windows
+                      for proactive control.
+                    format: int32
+                    type: integer
                   state:
-                    description: State describes current control, including Pressure, ProactiveScaledUp and AwaitingCapacity.
+                    description: State describes current control, including Pressure,
+                      ProactiveScaledUp and AwaitingCapacity.
                     type: string
                 type: object
             type: object

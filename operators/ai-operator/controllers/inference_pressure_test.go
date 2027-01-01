@@ -97,19 +97,19 @@ func TestProactiveCapacityGateAndWindowReset(t *testing.T) {
 	r := &GryviaInferenceServiceReconciler{PrometheusURL: prom.server.URL}
 	p := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{Generation: 2},
-		Spec: appsv1.DeploymentSpec{Replicas: int32Ptr(2)},
-		Status: appsv1.DeploymentStatus{ObservedGeneration: 2, ReadyReplicas: 2, UpdatedReplicas: 2, AvailableReplicas: 2},
+		Spec:       appsv1.DeploymentSpec{Replicas: int32Ptr(2)},
+		Status:     appsv1.DeploymentStatus{ObservedGeneration: 2, ReadyReplicas: 2, UpdatedReplicas: 2, AvailableReplicas: 2},
 	}
 	r.reconcileSLO(t.Context(), svc, p, clk.Now())
 	if svc.Status.SLO.PressureWindows != 1 || svc.Status.SLO.FloorReplicas != 0 {
 		t.Fatalf("first sample %+v", svc.Status.SLO)
 	}
-	clk.Add(3*time.Minute) // missed windows invalidate the first streak
+	clk.Add(3 * time.Minute) // missed windows invalidate the first streak
 	r.reconcileSLO(t.Context(), svc, p, clk.Now())
 	if svc.Status.SLO.PressureWindows != 1 || svc.Status.SLO.FloorReplicas != 0 {
 		t.Fatalf("missed window did not break streak: %+v", svc.Status.SLO)
 	}
-	clk.Add(61*time.Second)
+	clk.Add(61 * time.Second)
 	r.reconcileSLO(t.Context(), svc, p, clk.Now())
 	if svc.Status.SLO.State != sloStateProactive || svc.Status.SLO.FloorReplicas != 3 {
 		t.Fatalf("proactive floor not raised: %+v", svc.Status.SLO)
@@ -118,7 +118,7 @@ func TestProactiveCapacityGateAndWindowReset(t *testing.T) {
 	// windows cannot increase the floor again.
 	*p.Spec.Replicas = 3
 	for i := 0; i < 2; i++ {
-		clk.Add(61*time.Second)
+		clk.Add(61 * time.Second)
 		r.reconcileSLO(t.Context(), svc, p, clk.Now())
 	}
 	if svc.Status.SLO.State != sloStateAwaiting || svc.Status.SLO.FloorReplicas != 3 {
@@ -131,17 +131,17 @@ func TestProactiveCapacityGateAndWindowReset(t *testing.T) {
 	}
 	p.Status.ObservedGeneration = 2
 	for i := 0; i < 2; i++ {
-		clk.Add(61*time.Second)
+		clk.Add(61 * time.Second)
 		r.reconcileSLO(t.Context(), svc, p, clk.Now())
 	}
 	if svc.Status.SLO.State != sloStateProactive || svc.Status.SLO.FloorReplicas != 4 {
 		t.Fatalf("ready capacity did not resume proactive control: %+v", svc.Status.SLO)
 	}
 	// A model/policy generation change must not reuse pressure.
-	clk.Add(61*time.Second)
+	clk.Add(61 * time.Second)
 	r.reconcileSLO(t.Context(), svc, p, clk.Now())
 	svc.Generation++
-	clk.Add(61*time.Second)
+	clk.Add(61 * time.Second)
 	r.reconcileSLO(t.Context(), svc, p, clk.Now())
 	if svc.Status.SLO.PressureWindows != 1 {
 		t.Fatalf("generation change reused pressure streak: %+v", svc.Status.SLO)
@@ -231,7 +231,7 @@ func TestProactivePressureRequiresCurrentWindowTelemetry(t *testing.T) {
 	// 30s proactive window. It must not count as an independent observation.
 	prom.age["waiting"], prom.age["kvCache"] = 45, 45
 	cfg := proactiveCfg()
-	cfg.window = 30*time.Second
+	cfg.window = 30 * time.Second
 	svc := sloSvc()
 	m, err := measureSLO(t.Context(), prom.server.URL, svc, cfg, clk.Now())
 	if err != nil || m.hasWaiting || m.hasKVCache {

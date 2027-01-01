@@ -22,8 +22,8 @@ const (
 	AnnotationElasticAutoscale = "gryvia.io/elastic-autoscale"
 	AnnotationResizeCheckpoint = "gryvia.io/resize-checkpoint"
 	ConditionElasticAutoscale  = "ElasticAutoscale"
-	elasticResizeCooldown     = 5 * time.Minute
-	cmResizeBaseline          = "resizeBaselineStep"
+	elasticResizeCooldown      = 5 * time.Minute
+	cmResizeBaseline           = "resizeBaselineStep"
 )
 
 func elasticAutoscale(job *gryviav1.GryviaAIJob) bool {

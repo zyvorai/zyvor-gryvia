@@ -20,22 +20,22 @@ type DRADeviceID struct {
 }
 
 type DRAClaimAllocation struct {
-	Owner types.UID // controller owner, if present
+	Owner   types.UID // controller owner, if present
 	Devices []DRADeviceID
 }
 
 type DRAInventory struct {
-	Devices map[DRADeviceID]string // eligible device -> node
-	Allocated map[DRADeviceID]bool
-	Claims map[types.NamespacedName]DRAClaimAllocation
+	Devices      map[DRADeviceID]string // eligible device -> node
+	Allocated    map[DRADeviceID]bool
+	Claims       map[types.NamespacedName]DRAClaimAllocation
 	SkippedPools int
 }
 
-type draPoolKey struct { driver, pool string }
+type draPoolKey struct{ driver, pool string }
 type draPool struct {
-	generation int64
-	expected int64
-	slices []unstructured.Unstructured
+	generation   int64
+	expected     int64
+	slices       []unstructured.Unstructured
 	inconsistent bool
 }
 
