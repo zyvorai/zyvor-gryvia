@@ -10,6 +10,7 @@ from capacity import Capacity, integer
 from inference import InferenceLedger
 from federated import FederatedCapacity
 from bursting import Bursting
+from workload_binding import WorkloadBinding
 
 
 def identifier(value):
@@ -22,6 +23,7 @@ def handler(store, admin, tenants):
     ledger = InferenceLedger(store)
     federation = FederatedCapacity(store)
     bursting = Bursting(store)
+    binding = WorkloadBinding(store)
     class API(BaseHTTPRequestHandler):
         def reply(self, status, payload):
             data = json.dumps(payload, separators=(',', ':')).encode()
@@ -68,6 +70,30 @@ def handler(store, admin, tenants):
                     else:
                         federation.policy(**body)
                     return self.reply(201, {'registered': True})
+                if self.path.startswith('/v1/workload/'):
+                    action = self.path.rsplit('/',1)[-1]
+                    if action != 'get' and not is_admin:
+                        return self.reply(403, {'error': 'forbidden'})
+                    if action == 'node':
+                        binding.node(**body)
+                        return self.reply(201, {'registered': True})
+                    if action == 'namespace':
+                        binding.namespace(**body)
+                        return self.reply(201, {'registered': True})
+                    owner = identifier(body['tenant']) if is_admin else tenant
+                    if 'tenant' in body and body['tenant'] != owner:
+                        return self.reply(403, {'error': 'forbidden'})
+                    hold = identifier(body['hold'])
+                    if action == 'get':
+                        return self.reply(200, binding.get(owner,hold))
+                    params = {k:v for k,v in body.items() if k not in ('tenant','hold')}
+                    if action == 'prepare':
+                        return self.reply(200, binding.prepare(owner,hold,now=int(time.time()),**params))
+                    if action == 'submitted':
+                        return self.reply(200, binding.submitted(owner,hold,**params))
+                    if action == 'finished':
+                        return self.reply(200, binding.finished(owner,hold,**params))
+                    return self.reply(404, {'error': 'not found'})
                 if self.path.startswith('/v1/burst/'):
                     action = self.path.rsplit('/',1)[-1]
                     if action not in ('forecast','get') and not is_admin:

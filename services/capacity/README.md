@@ -94,3 +94,10 @@ workflow, full-gang deficit forecasts, tenant-scoped provider pools, spot
 interruption fencing, and guarded reclamation. Provider commands are durable
 but require external cloud and scheduler adapters; cloud calls and live
 workload migration are not implemented.
+
+## Provider reconciliation and workload preparation
+
+See [RECONCILIATION.md](RECONCILIATION.md) for the executable adapter protocol,
+durable reconciliation worker, and reservation-backed single-node Kubernetes
+Job preparation. Neither the worker nor the ledger supplies provider SDK
+implementations or submits Jobs; trusted external adapters are required.

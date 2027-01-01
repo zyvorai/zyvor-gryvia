@@ -78,6 +78,32 @@ class APITest(unittest.TestCase):
         self.assertEqual(self.post('federation/reserve',req,'alice-secret')[0],200)
         self.assertEqual(self.post('burst/drain',{'tenant':'alice','id':'burst'},'admin')[1]['state'],'draining')
         self.assertEqual(self.post('burst/drained',{'tenant':'alice','id':'burst','confirmed_no_workloads':True},'admin')[0],400)
+    def test_workload_api(self):
+        now=int(time.time())
+        pool=dict(cluster='local',pool='p1',region='eu',provider='onprem',
+                  resource='nvidia.com/gpu',sku='H100',count=2,memory=80000,
+                  rate=1,observed=now,ready=True,datasets=[])
+        self.assertEqual(self.post('federation/pools',pool,'admin')[0],201)
+        self.assertEqual(self.post('federation/policies',dict(tenant='alice',gpu_limit=2,regions=['eu']),'admin')[0],201)
+        hold=dict(id='h',resource='nvidia.com/gpu',sku='H100',count=2,memory=80000,
+                  start=now+2,end=now+60,max_charge=1000)
+        self.assertEqual(self.post('federation/reserve',hold,'alice-secret')[0],200)
+        self.assertEqual(self.post('workload/node',dict(cluster='local',pool='p1',node='gpu-node'),'admin')[0],201)
+        self.assertEqual(self.post('workload/namespace',dict(tenant='alice',cluster='local',namespace='alice-jobs'),'admin')[0],201)
+        request=dict(tenant='alice',hold='h',image='example/image@sha256:'+'a'*64,command=['train'])
+        self.assertEqual(self.post('workload/prepare',request,'alice-secret')[0],403)
+        while int(time.time())<now+2:
+            time.sleep(0.05)
+        status, job=self.post('workload/prepare',request,'admin')
+        self.assertEqual(status,200)
+        self.assertEqual(job['manifest']['metadata']['namespace'],'alice-jobs')
+        result=self.post('workload/get',{'hold':'h'},'alice-secret')[1]
+        self.assertNotIn('command',result)
+        self.assertEqual(result['state'],'prepared')
+        receipt=dict(tenant='alice',hold='h',uid='job-uid',fingerprint=job['fingerprint'])
+        self.assertEqual(self.post('workload/submitted',receipt,'admin')[1]['state'],'submitted')
+        self.assertEqual(self.post('workload/finished',dict(tenant='alice',hold='h',uid='job-uid',
+                             confirmed_no_workloads=True),'admin')[1]['state'],'finished')
     def test_malformed(self):
         self.assertEqual(self.post('reservations',{'id':'a'},'alice-secret')[0],400)
 
