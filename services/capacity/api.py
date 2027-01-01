@@ -11,6 +11,7 @@ from inference import InferenceLedger
 from federated import FederatedCapacity
 from bursting import Bursting
 from workload_binding import WorkloadBinding
+from elasticity import Elasticity
 
 
 def identifier(value):
@@ -24,6 +25,7 @@ def handler(store, admin, tenants):
     federation = FederatedCapacity(store)
     bursting = Bursting(store)
     binding = WorkloadBinding(store)
+    elasticity = Elasticity(store)
     class API(BaseHTTPRequestHandler):
         def reply(self, status, payload):
             data = json.dumps(payload, separators=(',', ':')).encode()
@@ -70,6 +72,32 @@ def handler(store, admin, tenants):
                     else:
                         federation.policy(**body)
                     return self.reply(201, {'registered': True})
+                if self.path.startswith('/v1/elasticity/'):
+                    action = self.path.rsplit('/',1)[-1]
+                    if action not in ('forecast','rightsize') and not is_admin:
+                        return self.reply(403, {'error': 'forbidden'})
+                    owner = identifier(body['tenant']) if is_admin else tenant
+                    if 'tenant' in body and body['tenant'] != owner:
+                        return self.reply(403, {'error': 'forbidden'})
+                    profile = identifier(body['profile'])
+                    params = {k:v for k,v in body.items() if k not in ('tenant','profile')}
+                    now = int(time.time())
+                    if action == 'policy':
+                        elasticity.policy(owner,profile,**params)
+                        return self.reply(201, {'registered': True})
+                    if action == 'sample':
+                        elasticity.sample(owner,profile,now=now,**params)
+                        return self.reply(200, {'recorded': True})
+                    if action == 'forecast':
+                        return self.reply(200, elasticity.forecast(owner,profile,now=now))
+                    if action == 'benchmark':
+                        elasticity.benchmark(owner,profile,now=now,**params)
+                        return self.reply(200, {'recorded': True})
+                    if action == 'rightsize':
+                        return self.reply(200, elasticity.rightsize(owner,profile,now=now,**params))
+                    if action == 'approve':
+                        return self.reply(200, elasticity.approve(owner,profile,body['proposal'],now=now))
+                    return self.reply(404, {'error': 'not found'})
                 if self.path.startswith('/v1/workload/'):
                     action = self.path.rsplit('/',1)[-1]
                     if action != 'get' and not is_admin:

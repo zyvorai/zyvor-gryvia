@@ -101,3 +101,10 @@ See [RECONCILIATION.md](RECONCILIATION.md) for the executable adapter protocol,
 durable reconciliation worker, and reservation-backed single-node Kubernetes
 Job preparation. Neither the worker nor the ledger supplies provider SDK
 implementations or submits Jobs; trusted external adapters are required.
+
+## Demand forecasting and benchmark rightsizing
+
+See [ELASTICITY.md](ELASTICITY.md) for historical demand forecasts,
+transactional approval of eligible burst proposals, and SLO-gated benchmark
+rightsizing. These are control-plane recommendations and approved intents,
+not live scheduler changes or measured savings.

@@ -108,22 +108,26 @@ class Bursting:
     def create(self,tenant,id,*,now,**request):
         tenant,id=label(tenant),label(id); integer(now,0,MAX_TIME)
         req=self._request(**request)
-        spec=canonical(req)
         with self.store.tx() as c:
-            old=c.execute('SELECT * FROM burst_intent WHERE tenant=? AND id=?',(tenant,id)).fetchone()
-            if old:
-                if old['request'] != spec:
-                    raise ValueError('idempotency conflict')
-                return self._result(old)
-            plan=self._forecast(c,tenant,req,now)
-            if not plan['offers']:
-                raise ValueError('no feasible burst offer')
-            selected=plan['offers'][0]
-            c.execute("""INSERT INTO burst_intent
-                (tenant,id,offer,request,count,state,created,updated,estimate)
-                VALUES (?,?,?,?,?,'pending',?,?,?)""",
-                (tenant,id,selected['offer'],spec,req['count'],now,now,str(selected['estimated_charge'])))
-            return self._result(self._row(c,tenant,id))
+            return self._create(c,tenant,id,req,now)
+
+    def _create(self,c,tenant,id,req,now):
+        spec=canonical(req)
+        old=c.execute('SELECT * FROM burst_intent WHERE tenant=? AND id=?',(tenant,id)).fetchone()
+        if old:
+            if old['request'] != spec:
+                raise ValueError('idempotency conflict')
+            return self._result(old)
+        plan=self._forecast(c,tenant,req,now)
+        if not plan['offers']:
+            raise ValueError('no feasible burst offer')
+        selected=plan['offers'][0]
+        c.execute("""INSERT INTO burst_intent
+            (tenant,id,offer,request,count,state,created,updated,estimate)
+            VALUES (?,?,?,?,?,'pending',?,?,?)""",
+            (tenant,id,selected['offer'],spec,req['count'],now,now,str(selected['estimated_charge'])))
+        return self._result(self._row(c,tenant,id))
+
 
     @staticmethod
     def _row(c,tenant,id):
