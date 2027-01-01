@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from capacity import Capacity, integer
 from inference import InferenceLedger
+from federated import FederatedCapacity
 
 
 def identifier(value):
@@ -18,6 +19,7 @@ def identifier(value):
 
 def handler(store, admin, tenants):
     ledger = InferenceLedger(store)
+    federation = FederatedCapacity(store)
     class API(BaseHTTPRequestHandler):
         def reply(self, status, payload):
             data = json.dumps(payload, separators=(',', ':')).encode()
@@ -56,9 +58,29 @@ def handler(store, admin, tenants):
                     else:
                         store.register_tenant(name, body['memory'], body['shares'])
                     return self.reply(201, {'id': name})
+                if self.path in ('/v1/federation/pools', '/v1/federation/policies'):
+                    if not is_admin:
+                        return self.reply(403, {'error': 'forbidden'})
+                    if self.path.endswith('/pools'):
+                        federation.observe(**body, now=int(time.time()))
+                    else:
+                        federation.policy(**body)
+                    return self.reply(201, {'registered': True})
                 owner = identifier(body['tenant']) if is_admin else tenant
                 if 'tenant' in body and body['tenant'] != owner:
                     return self.reply(403, {'error': 'forbidden'})
+                if self.path in ('/v1/federation/plan', '/v1/federation/reserve'):
+                    request = {k: body[k] for k in ('resource', 'sku', 'count', 'memory', 'start', 'end', 'max_charge')}
+                    for k in ('regions', 'datasets', 'exclude_clusters'):
+                        request[k] = body.get(k, [])
+                    now = int(time.time())
+                    if self.path.endswith('/plan'):
+                        return self.reply(200, federation.plan(owner, now=now, **request))
+                    return self.reply(200, federation.reserve(owner, identifier(body['id']), now=now, **request))
+                if self.path == '/v1/federation/get':
+                    return self.reply(200, federation.get(owner, identifier(body['id'])))
+                if self.path == '/v1/federation/cancel':
+                    return self.reply(200, federation.cancel(owner, identifier(body['id']), now=int(time.time())))
                 if self.path == '/v1/inference/events':
                     if not is_admin:
                         return self.reply(403, {'error': 'forbidden'})

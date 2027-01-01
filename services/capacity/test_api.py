@@ -2,6 +2,7 @@ import json
 import tempfile
 import threading
 import unittest
+import time
 from pathlib import Path
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
@@ -39,6 +40,24 @@ class APITest(unittest.TestCase):
         status, result = self.post('statements',{'start':10,'end':20},'alice-secret')
         self.assertEqual(status,200)
         self.assertEqual(result['total_nanocurrency'],250000)
+    def test_federation_api(self):
+        now = int(time.time())
+        pool = dict(cluster='eu1', pool='p1', region='eu', provider='cloud', resource='nvidia.com/gpu',
+                    sku='H100', count=2, memory=80000, rate=5, observed=now, ready=True, datasets=[])
+        policy = dict(tenant='alice', gpu_limit=2, regions=['eu'])
+        self.assertEqual(self.post('federation/pools',pool,'alice-secret')[0],403)
+        self.assertEqual(self.post('federation/policies',policy,'alice-secret')[0],403)
+        self.assertEqual(self.post('federation/pools',pool,'admin')[0],201)
+        self.assertEqual(self.post('federation/policies',policy,'admin')[0],201)
+        request = dict(id='hold', resource='nvidia.com/gpu', sku='H100', count=2,
+                       memory=80000, start=now+60, end=now+120, max_charge=1000)
+        status, plan = self.post('federation/plan',request,'alice-secret')
+        self.assertEqual(status,200)
+        self.assertEqual(plan['candidates'][0]['cluster'],'eu1')
+        self.assertEqual(self.post('federation/reserve',dict(request,tenant='bob'),'alice-secret')[0],403)
+        self.assertEqual(self.post('federation/reserve',request,'alice-secret')[0],200)
+        self.assertEqual(self.post('federation/get',{'id':'hold'},'alice-secret')[1]['state'],'held')
+        self.assertEqual(self.post('federation/cancel',{'id':'hold'},'alice-secret')[1]['state'],'cancelled')
     def test_malformed(self):
         self.assertEqual(self.post('reservations',{'id':'a'},'alice-secret')[0],400)
 
