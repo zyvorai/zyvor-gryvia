@@ -23,12 +23,12 @@ import (
 // own worker-global reservation atomically (including other coordinators).
 type StageLease struct {
 	Scope
-	RequestID string `json:"requestID"`
-	PrefillID string `json:"prefillID"`
-	DecodeID string `json:"decodeID"`
-	Transport string `json:"transport"`
+	RequestID string    `json:"requestID"`
+	PrefillID string    `json:"prefillID"`
+	DecodeID  string    `json:"decodeID"`
+	Transport string    `json:"transport"`
 	ExpiresAt time.Time `json:"expiresAt"`
-	Demand Demand `json:"demand"`
+	Demand    Demand    `json:"demand"`
 }
 
 type PrefillRequest struct {
@@ -40,19 +40,19 @@ type PrefillRequest struct {
 // its peer only through its own trusted worker configuration.
 type Ticket struct {
 	Scope
-	RequestID string `json:"requestID"`
-	PrefillID string `json:"prefillID"`
-	DecodeID string `json:"decodeID"`
-	Transport string `json:"transport"`
-	TransferToken string `json:"transferToken"`
-	PromptTokens int64 `json:"promptTokens"`
-	KVBytes int64 `json:"kvBytes"`
-	ExpiresAt time.Time `json:"expiresAt"`
+	RequestID     string    `json:"requestID"`
+	PrefillID     string    `json:"prefillID"`
+	DecodeID      string    `json:"decodeID"`
+	Transport     string    `json:"transport"`
+	TransferToken string    `json:"transferToken"`
+	PromptTokens  int64     `json:"promptTokens"`
+	KVBytes       int64     `json:"kvBytes"`
+	ExpiresAt     time.Time `json:"expiresAt"`
 }
 
 type DecodeRequest struct {
 	StageLease
-	Ticket Ticket `json:"ticket"`
+	Ticket  Ticket          `json:"ticket"`
 	Request json.RawMessage `json:"request"`
 }
 
@@ -160,10 +160,10 @@ func (c *Coordinator) cleanup(r *reservation, lease StageLease) {
 // the lease deadline even if the caller forgot to close the body.
 type leasedBody struct {
 	io.ReadCloser
-	once sync.Once
+	once     sync.Once
 	closeErr error
-	cancel context.CancelFunc
-	cleanup func()
+	cancel   context.CancelFunc
+	cleanup  func()
 }
 
 func (b *leasedBody) Close() error {

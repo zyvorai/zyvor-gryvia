@@ -35,7 +35,7 @@ func testConfig(pre, dec string) Config {
 
 func newTestCoordinator(t *testing.T, cfg Config, now func() time.Time) *Coordinator {
 	t.Helper()
-	c, err := NewCoordinator(cfg, &http.Client{Timeout: 5*time.Second}, now)
+	c, err := NewCoordinator(cfg, &http.Client{Timeout: 5 * time.Second}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func TestAtomicPairAdmissionAndQuarantine(t *testing.T) {
 		t.Fatalf("KV byte budget bypassed: %s", reason)
 	}
 	p.workers["d"].inventory.FreeKVBytes = 1024000
-	p.workers["d"].inventory.ObservedAt = now.Add(-InventoryFreshness-time.Second)
+	p.workers["d"].inventory.ObservedAt = now.Add(-InventoryFreshness - time.Second)
 	if got, reason := c.reserve(p, d, now); got != nil || reason != "inventory_unavailable" {
 		t.Fatalf("stale inventory used: %s", reason)
 	}
@@ -165,10 +165,10 @@ func TestAtomicPairAdmissionAndQuarantine(t *testing.T) {
 
 type adapterFixture struct {
 	prefills, decodes, preRelease, decRelease atomic.Int32
-	badTicket atomic.Bool
-	failRelease atomic.Bool
-	badInventory atomic.Bool
-	now func() time.Time
+	badTicket                                 atomic.Bool
+	failRelease                               atomic.Bool
+	badInventory                              atomic.Bool
+	now                                       func() time.Time
 }
 
 func (f *adapterFixture) server(t *testing.T, role, id string) *httptest.Server {
@@ -328,12 +328,12 @@ func TestDisaggregateCancellationAndForeignInventory(t *testing.T) {
 	}
 	cancel()
 	// context cancellation triggers cleanup even before explicit Close.
-	deadline := time.Now().Add(3*time.Second)
+	deadline := time.Now().Add(3 * time.Second)
 	for f.preRelease.Load() != 1 || f.decRelease.Load() != 1 {
 		if time.Now().After(deadline) {
 			t.Fatal("cancellation did not release both stages")
 		}
-		time.Sleep(10*time.Millisecond)
+		time.Sleep(10 * time.Millisecond)
 	}
 	_ = resp.Body.Close()
 	if f.preRelease.Load() != 1 || f.decRelease.Load() != 1 {

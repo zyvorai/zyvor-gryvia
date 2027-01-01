@@ -83,7 +83,7 @@ func NativeWorkloadFromAIJob(job *gryviav1.GryviaAIJob) (scheduler.NativeWorkloa
 	}
 	return scheduler.NativeWorkload{
 		ID:              job.Namespace + "/" + job.Name,
-		DeviceResource: device,
+		DeviceResource:  device,
 		Queue:           queue,
 		Priority:        job.Spec.Priority,
 		CreatedAt:       job.CreationTimestamp.Time,
@@ -119,7 +119,7 @@ func nativeJobResources(job *gryviav1.GryviaAIJob, vram int64) (scheduler.Native
 		}
 		bytes := q.Value()
 		mib := bytes / (1 << 20)
-		if bytes % (1 << 20) != 0 {
+		if bytes%(1<<20) != 0 {
 			mib++
 		}
 		return mib, nil
@@ -191,14 +191,14 @@ const (
 )
 
 type nativePolicyFile struct {
-	DRADrivers []string `json:"draDrivers"`
-	DeadlineOrdering      bool   `json:"deadlineOrdering"`
-	PredictiveBackfill    bool   `json:"predictiveBackfill"`
-	BackfillSafetyMargin  string `json:"backfillSafetyMargin"`
+	DRADrivers           []string                  `json:"draDrivers"`
+	DeadlineOrdering     bool                      `json:"deadlineOrdering"`
+	PredictiveBackfill   bool                      `json:"predictiveBackfill"`
+	BackfillSafetyMargin string                    `json:"backfillSafetyMargin"`
 	CheckpointPreemption bool                      `json:"checkpointPreemption"`
 	DominantCapacity     scheduler.NativeResources `json:"dominantCapacity"`
 	BackfillHoldAfter    string                    `json:"backfillHoldAfter"`
-	Queues []struct {
+	Queues               []struct {
 		Name         string  `json:"name"`
 		Parent       string  `json:"parent"`
 		GuaranteeGPU int64   `json:"guaranteeGPU"`
@@ -636,7 +636,7 @@ func (r *GryviaAIJobReconciler) nativePreempt(ctx context.Context, v scheduler.P
 	}
 	if requester.UID != by.UID || requester.Generation != by.Generation || requester.Annotations[AnnotationCancel] == "true" ||
 		!requester.DeletionTimestamp.IsZero() || (requester.Status.Phase != PhasePending &&
-			!(requester.Status.Phase == PhaseQueued && isNativeQueued(&requester))) {
+		!(requester.Status.Phase == PhaseQueued && isNativeQueued(&requester))) {
 		return fmt.Errorf("native preemption requester changed; replan")
 	}
 	planned, err := NativeWorkloadFromAIJob(by)

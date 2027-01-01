@@ -18,19 +18,19 @@ import (
 )
 
 const (
-	AnnotationRoutingPool = "gryvia.io/llm-routing-pool"
-	AnnotationRoutingRevision = "gryvia.io/llm-routing-revision"
+	AnnotationRoutingPool        = "gryvia.io/llm-routing-pool"
+	AnnotationRoutingRevision    = "gryvia.io/llm-routing-revision"
 	AnnotationRoutingMaxInflight = "gryvia.io/llm-routing-max-inflight"
-	AnnotationRoutingMaxWork = "gryvia.io/llm-routing-max-work"
+	AnnotationRoutingMaxWork     = "gryvia.io/llm-routing-max-work"
 
-	maxPoolRoutes = 4096
-	maxPoolAffinity = 8192
-	poolAffinityTTL = 5 * time.Minute
-	poolStateTTL = 10 * time.Minute
-	poolFailureLimit = 3
-	poolCooldown = 30 * time.Second
+	maxPoolRoutes     = 4096
+	maxPoolAffinity   = 8192
+	poolAffinityTTL   = 5 * time.Minute
+	poolStateTTL      = 10 * time.Minute
+	poolFailureLimit  = 3
+	poolCooldown      = 30 * time.Second
 	poolAffinitySlack = 0.15
-	maxOutputHint = 1 << 20
+	maxOutputHint     = 1 << 20
 	defaultOutputHint = 1024
 )
 
@@ -132,26 +132,26 @@ func workEstimate(path string, encoded []byte, body map[string]interface{}) (int
 }
 
 type poolState struct {
-	active, work int64
-	failures int
-	epoch uint64
+	active, work        int64
+	failures            int
+	epoch               uint64
 	openUntil, lastUsed time.Time
 }
 
 type affinityEntry struct {
-	key [32]byte
-	id poolRouteID
+	key     [32]byte
+	id      poolRouteID
 	expires time.Time
 }
 
 // PoolRouter owns only bounded, process-local state. Its random HMAC key
 // prevents storing or exporting reusable prompt digests.
 type PoolRouter struct {
-	mu sync.Mutex
-	secret [32]byte
-	states map[poolRouteID]*poolState
+	mu       sync.Mutex
+	secret   [32]byte
+	states   map[poolRouteID]*poolState
 	affinity map[[32]byte]*list.Element
-	lru *list.List
+	lru      *list.List
 }
 
 func NewPoolRouter() (*PoolRouter, error) {
@@ -175,7 +175,7 @@ func (r *PoolRouter) prefixKey(key Key, route Route, path string, body map[strin
 	if !ok || len(messages) == 0 {
 		return digest, false
 	}
-	type prefixMessage struct { Role, Content string }
+	type prefixMessage struct{ Role, Content string }
 	var prefix []prefixMessage
 	size := 0
 	for _, item := range messages {
@@ -208,6 +208,7 @@ func (r *PoolRouter) prefixKey(key Key, route Route, path string, body map[strin
 }
 
 type poolOutcome int
+
 const (
 	poolNeutral poolOutcome = iota
 	poolHealthy
@@ -215,13 +216,13 @@ const (
 )
 
 type poolLease struct {
-	router *PoolRouter
-	id poolRouteID
-	work int64
-	epoch uint64
-	prefix [32]byte
+	router    *PoolRouter
+	id        poolRouteID
+	work      int64
+	epoch     uint64
+	prefix    [32]byte
 	hasPrefix bool
-	once sync.Once
+	once      sync.Once
 }
 
 func (r *PoolRouter) forget(e *list.Element) {
@@ -278,8 +279,8 @@ func (l *poolLease) finish(now time.Time, outcome poolOutcome, learn bool) {
 }
 
 type poolCandidate struct {
-	route Route
-	id poolRouteID
+	route    Route
+	id       poolRouteID
 	pressure float64
 }
 

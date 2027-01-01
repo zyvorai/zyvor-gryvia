@@ -29,12 +29,12 @@ func TestFleetSnapshot(t *testing.T) {
 
 func TestFleetSnapshotRejectsIncompleteAndAmbiguous(t *testing.T) {
 	for name, raw := range map[string]string{
-		"partial": strings.Replace(fleetMetrics, "DCGM_FI_DEV_FB_FREE{gpu=\"1\",UUID=\"GPU-two\"} 12000.9", "", 1),
+		"partial":   strings.Replace(fleetMetrics, "DCGM_FI_DEV_FB_FREE{gpu=\"1\",UUID=\"GPU-two\"} 12000.9", "", 1),
 		"duplicate": fleetMetrics + "DCGM_FI_DEV_GPU_TEMP{gpu=\"0\",UUID=\"GPU-one\"} 45\n",
-		"sentinel": strings.Replace(fleetMetrics, "150.1", "9223372036854775794", 1),
-		"mig": strings.ReplaceAll(fleetMetrics, "GPU-one", "MIG-one"),
-		"alias": strings.ReplaceAll(fleetMetrics, "GPU-two", "GPU-one"),
-		"missing": "",
+		"sentinel":  strings.Replace(fleetMetrics, "150.1", "9223372036854775794", 1),
+		"mig":       strings.ReplaceAll(fleetMetrics, "GPU-one", "MIG-one"),
+		"alias":     strings.ReplaceAll(fleetMetrics, "GPU-two", "GPU-one"),
+		"missing":   "",
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := FleetSnapshot(raw, time.Now()); got != nil {

@@ -53,7 +53,7 @@ type Meter struct {
 	limited  *prometheus.CounterVec
 
 	overflowed, overflowFailed, replays, poolDecisions *prometheus.CounterVec
-	disaggregateDecisions *prometheus.CounterVec
+	disaggregateDecisions                              *prometheus.CounterVec
 
 	duration, ttft, tpot *prometheus.HistogramVec
 }

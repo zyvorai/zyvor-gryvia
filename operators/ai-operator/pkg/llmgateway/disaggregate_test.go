@@ -19,9 +19,9 @@ import (
 type fakeDisaggregate struct {
 	calls int
 	scope disaggregate.Scope
-	path string
-	body map[string]interface{}
-	err error
+	path  string
+	body  map[string]interface{}
+	err   error
 }
 
 func (d *fakeDisaggregate) Dispatch(_ context.Context, scope disaggregate.Scope, path string, body []byte) (*http.Response, error) {
@@ -75,8 +75,8 @@ func TestGatewayDisaggregateDispatchAndNoFallback(t *testing.T) {
 
 func TestGatewayDisaggregateFailsClosedForIncompatibleRoutes(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		change func(*Route)
+		name     string
+		change   func(*Route)
 		disabled bool
 	}{
 		{"no coordinator", func(*Route) {}, true},

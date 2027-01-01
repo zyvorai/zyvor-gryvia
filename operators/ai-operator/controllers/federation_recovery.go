@@ -24,33 +24,33 @@ import (
 )
 
 const (
-	verifiedRecoveryPolicy = "gryvia.io/verified-recovery-policy"
-	verifiedRecoveryOwner = "gryvia.io/verified-recovery-federation"
-	verifiedRecoveryProof = "gryvia.io/verified-recovery-proof"
+	verifiedRecoveryPolicy   = "gryvia.io/verified-recovery-policy"
+	verifiedRecoveryOwner    = "gryvia.io/verified-recovery-federation"
+	verifiedRecoveryProof    = "gryvia.io/verified-recovery-proof"
 	verifiedRecoveryManifest = "gryvia.io/verified-recovery-manifest"
 )
 
 type recoveryApproval struct {
-	Namespace string `json:"namespace"`
-	Workload string `json:"workload"`
-	WorkloadUID string `json:"workloadUID"`
-	Source string `json:"source"`
-	Destination string `json:"destination"`
-	IncidentAt time.Time `json:"incidentAt"`
-	CheckpointAt time.Time `json:"checkpointAt"`
-	FencedAt time.Time `json:"fencedAt"`
-	ReplicaVerifiedAt time.Time `json:"replicaVerifiedAt"`
-	ApprovedAt time.Time `json:"approvedAt"`
-	ManifestSHA256 string `json:"manifestSHA256"`
-	FenceReference string `json:"fenceReference"`
-	SourcePermanentlyFenced bool `json:"sourcePermanentlyFenced"`
+	Namespace               string    `json:"namespace"`
+	Workload                string    `json:"workload"`
+	WorkloadUID             string    `json:"workloadUID"`
+	Source                  string    `json:"source"`
+	Destination             string    `json:"destination"`
+	IncidentAt              time.Time `json:"incidentAt"`
+	CheckpointAt            time.Time `json:"checkpointAt"`
+	FencedAt                time.Time `json:"fencedAt"`
+	ReplicaVerifiedAt       time.Time `json:"replicaVerifiedAt"`
+	ApprovedAt              time.Time `json:"approvedAt"`
+	ManifestSHA256          string    `json:"manifestSHA256"`
+	FenceReference          string    `json:"fenceReference"`
+	SourcePermanentlyFenced bool      `json:"sourcePermanentlyFenced"`
 }
 
 type verifiedRecovery struct {
-	RPOSeconds int64 `json:"rpoSeconds"`
-	RTOSeconds int64 `json:"rtoSeconds"`
-	EvidenceMaxAgeSeconds int64 `json:"evidenceMaxAgeSeconds"`
-	Approvals []recoveryApproval `json:"approvals"`
+	RPOSeconds            int64              `json:"rpoSeconds"`
+	RTOSeconds            int64              `json:"rtoSeconds"`
+	EvidenceMaxAgeSeconds int64              `json:"evidenceMaxAgeSeconds"`
+	Approvals             []recoveryApproval `json:"approvals"`
 }
 
 var recoverySHA = regexp.MustCompile("^[0-9a-f]{64}$")
@@ -245,7 +245,9 @@ func (r *GryviaFederationReconciler) reconcileVerifiedRecovery(ctx context.Conte
 		clusters[c.Name] = c
 		seen[multiKueueName(c)] = true
 	}
-	for _, s := range fed.Status.ClusterStatus { statuses[s.Name] = s }
+	for _, s := range fed.Status.ClusterStatus {
+		statuses[s.Name] = s
+	}
 	completed := false
 	for _, a := range p.Approvals {
 		source, sourceOK := clusters[a.Source]
@@ -293,7 +295,7 @@ func (r *GryviaFederationReconciler) reconcileVerifiedRecovery(ctx context.Conte
 			}
 			r.event(fed, "Warning", "VerifiedFailoverEvicted", fmt.Sprintf("%s/%s: approved checkpoint recovery", a.Namespace, a.Workload))
 			r.updateFederationCondition(fed, "VerifiedRecovery", metav1.ConditionFalse, "EvictionRequested", "Waiting for Kueue quota release")
-			return 5*time.Second, nil
+			return 5 * time.Second, nil
 		}
 		if ann[AnnotationFailoverFrom] != a.Source || ann[verifiedRecoveryProof] != recoveryProof(a) ||
 			ann[verifiedRecoveryManifest] != a.ManifestSHA256 {
@@ -307,7 +309,7 @@ func (r *GryviaFederationReconciler) reconcileVerifiedRecovery(ctx context.Conte
 			!workloadCondition(wl, "Evicted") || workloadCondition(wl, "QuotaReserved") ||
 			recoveryAssigned(wl, check, multiKueueName(source)) {
 			r.updateFederationCondition(fed, "VerifiedRecovery", metav1.ConditionFalse, "AwaitingQuotaRelease", "Waiting for Kueue to release old admission")
-			return 5*time.Second, nil
+			return 5 * time.Second, nil
 		}
 		if err := r.recoveryPatch(ctx, fed, wl, a, p, multiKueueName(dest), true); err != nil {
 			return 0, err
@@ -320,7 +322,7 @@ func (r *GryviaFederationReconciler) reconcileVerifiedRecovery(ctx context.Conte
 		r.updateFederationCondition(fed, "VerifiedRecovery", metav1.ConditionTrue, reason,
 			fmt.Sprintf("Workload requeued after %s; actual restoration is not yet verified", now.Sub(a.IncidentAt).Round(time.Second)))
 		r.event(fed, "Normal", "VerifiedFailoverRequeued", fmt.Sprintf("%s/%s", a.Namespace, a.Workload))
-		return 5*time.Second, nil
+		return 5 * time.Second, nil
 	}
 	if !completed {
 		r.updateFederationCondition(fed, "VerifiedRecovery", metav1.ConditionFalse, "AwaitingEvidence", "No applicable fresh recovery approval")

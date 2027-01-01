@@ -210,7 +210,7 @@ func Run(args []string) error {
 		}()
 	}
 	gw := &Gateway{
-		Pools: pools,
+		Pools:       pools,
 		LoadTest:    loadTester,
 		Overflow:    overflow,
 		Idempotency: idempotency,

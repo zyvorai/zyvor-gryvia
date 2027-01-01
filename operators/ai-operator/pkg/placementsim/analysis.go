@@ -18,38 +18,38 @@ import (
 // JobTrace is an optional per-job audit trail. Forecast is the first estimated
 // start based only on jobs running at ForecastAt, not future arrivals.
 type JobTrace struct {
-	ID string `json:"id"`
-	Arrival float64 `json:"arrival"`
-	Start *float64 `json:"start,omitempty"`
-	End *float64 `json:"end,omitempty"`
-	ForecastAt *float64 `json:"forecast_at,omitempty"`
+	ID             string   `json:"id"`
+	Arrival        float64  `json:"arrival"`
+	Start          *float64 `json:"start,omitempty"`
+	End            *float64 `json:"end,omitempty"`
+	ForecastAt     *float64 `json:"forecast_at,omitempty"`
 	PredictedStart *float64 `json:"predicted_start,omitempty"`
-	ReservedGPUs int `json:"reserved_gpus,omitempty"`
-	Nodes []string `json:"nodes,omitempty"`
-	Unschedulable bool `json:"unschedulable,omitempty"`
+	ReservedGPUs   int      `json:"reserved_gpus,omitempty"`
+	Nodes          []string `json:"nodes,omitempty"`
+	Unschedulable  bool     `json:"unschedulable,omitempty"`
 }
 
 // FragmentationMetric is time-weighted for one exact device pool and width.
 // Widths overlap; metrics are separate scenarios, never additive.
 type FragmentationMetric struct {
-	Resource string `json:"resource"`
-	Width int64 `json:"width"`
-	FreeDeviceSeconds float64 `json:"free_device_seconds"`
+	Resource              string  `json:"resource"`
+	Width                 int64   `json:"width"`
+	FreeDeviceSeconds     float64 `json:"free_device_seconds"`
 	StrandedDeviceSeconds float64 `json:"stranded_device_seconds"`
-	StrandedFraction float64 `json:"stranded_fraction"`
-	NoFitSeconds float64 `json:"no_fit_seconds"`
+	StrandedFraction      float64 `json:"stranded_fraction"`
+	NoFitSeconds          float64 `json:"no_fit_seconds"`
 }
 
 // ResourceUtilization keeps heterogeneous device units separate.
 type ResourceUtilization struct {
-	Resource string `json:"resource"`
-	Capacity int64 `json:"capacity"`
+	Resource              string  `json:"resource"`
+	Capacity              int64   `json:"capacity"`
 	ReservedDeviceSeconds float64 `json:"reserved_device_seconds"`
-	Utilization float64 `json:"utilization"`
+	Utilization           float64 `json:"utilization"`
 }
 
 type jobShape struct {
-	resource string
+	resource      string
 	per, replicas int
 }
 
@@ -130,7 +130,7 @@ func shapeFor(j Job, nodes []Node) jobShape {
 	// Legacy inferred workers round up to identical per-node requests.
 	// The simulation must reserve all declared GPUs on every selected node,
 	// not just the smaller requested remainder on the last worker.
-	return jobShape{resource, maxPer, 1+(j.GPUCount-1)/maxPer}
+	return jobShape{resource, maxPer, 1 + (j.GPUCount-1)/maxPer}
 }
 
 func nodeMatches(n Node, j Job, shape jobShape) bool {
@@ -242,8 +242,8 @@ func sampleFragmentation(metrics []FragmentationMetric, nodes []Node, used map[s
 				maxFree = free
 			}
 		}
-		m.FreeDeviceSeconds += float64(total)*duration
-		m.StrandedDeviceSeconds += float64(stranded)*duration
+		m.FreeDeviceSeconds += float64(total) * duration
+		m.StrandedDeviceSeconds += float64(stranded) * duration
 		if total >= m.Width && maxFree < m.Width {
 			m.NoFitSeconds += duration
 		}
@@ -261,7 +261,7 @@ func percentile(sorted []float64, p float64) float64 {
 // hardware benchmarks.
 type StrategyResult struct {
 	Strategy string `json:"strategy"`
-	Result Result `json:"result"`
+	Result   Result `json:"result"`
 }
 
 // Compare replays the same immutable workload for every strategy in order.

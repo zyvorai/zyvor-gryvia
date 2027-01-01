@@ -23,8 +23,8 @@ var (
 type NativeQueuePolicy struct {
 	Name         string
 	Parent       string // optional organizational parent
-	GuaranteeGPU int64 // milli-GPU
-	MaxGPU       int64 // milli-GPU; 0 = no explicit ceiling
+	GuaranteeGPU int64  // milli-GPU
+	MaxGPU       int64  // milli-GPU; 0 = no explicit ceiling
 	Weight       float64
 	Borrow       bool
 	Preemptible  bool
@@ -36,7 +36,7 @@ type NativeWorkload struct {
 	Queue           string
 	Priority        int32
 	CreatedAt       time.Time
-	Deadline        time.Time // desired start; zero means unspecified
+	Deadline        time.Time     // desired start; zero means unspecified
 	RuntimeLimit    time.Duration // bounded batch execution; zero means unknown
 	Replicas        int
 	MinAvailable    int
@@ -46,14 +46,14 @@ type NativeWorkload struct {
 }
 
 type NativeAllocation struct {
-	WorkloadID  string
-	DeviceResource string
+	WorkloadID      string
+	DeviceResource  string
 	ExpectedRelease time.Time // estimated release, never an actual reservation release
-	Queue       string
-	Priority    int32
-	GPU         int64
-	Resources   NativeResources // declared non-GPU resources for the entire allocation
-	Preemptible bool
+	Queue           string
+	Priority        int32
+	GPU             int64
+	Resources       NativeResources // declared non-GPU resources for the entire allocation
+	Preemptible     bool
 }
 
 type QueueUsage struct {
@@ -66,11 +66,11 @@ type QueueUsage struct {
 }
 
 type PreemptionVictim struct {
-	WorkloadID string
+	WorkloadID     string
 	DeviceResource string
-	Queue      string
-	Priority   int32
-	GPU        int64
+	Queue          string
+	Priority       int32
+	GPU            int64
 }
 
 type AdmissionPlan struct {
@@ -82,14 +82,14 @@ type AdmissionPlan struct {
 }
 
 type NativeQueueEngine struct {
-	DRADrivers map[string]bool // opt-in exclusive node-local DRA capacity pools
-	Policies          map[string]NativeQueuePolicy
-	paths             map[string][]string // root to leaf
-	parents           map[string]bool
-	FairShareCapacity NativeResources
-	BackfillHoldAfter time.Duration
-	DeadlineOrdering bool
-	PredictiveBackfill bool
+	DRADrivers           map[string]bool // opt-in exclusive node-local DRA capacity pools
+	Policies             map[string]NativeQueuePolicy
+	paths                map[string][]string // root to leaf
+	parents              map[string]bool
+	FairShareCapacity    NativeResources
+	BackfillHoldAfter    time.Duration
+	DeadlineOrdering     bool
+	PredictiveBackfill   bool
 	BackfillSafetyMargin time.Duration
 }
 

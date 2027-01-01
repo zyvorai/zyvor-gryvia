@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -116,7 +115,7 @@ func TestAutoResizeGrowsOnlyAfterCheckpoint(t *testing.T) {
 	ctx := context.Background()
 	j := elasticJob(1, 3)
 	j.Namespace, j.UID = "default", "gryvia-owner"
-	j.Spec.GPUs = 8
+	j.Spec.Distributed.GpusPerNode = 8
 	j.Annotations = map[string]string{AnnotationElasticAutoscale: "true"}
 	j.Status.Phase = PhaseRunning
 	j.Status.NodesAllocated = []string{"a", "b"}

@@ -264,7 +264,7 @@ func TestNativeAllocationDeclaredResources(t *testing.T) {
 	job.Status.Phase = PhaseRunning
 	job.Spec.Resources = corev1.ResourceRequirements{
 		Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1500m")},
-		Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("2Gi")},
+		Limits:   corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("2Gi")},
 	}
 	job.Annotations = map[string]string{"gryvia.io/gpu-memory": "4096"}
 	a, active, err := NativeAllocationFromAIJob(job)

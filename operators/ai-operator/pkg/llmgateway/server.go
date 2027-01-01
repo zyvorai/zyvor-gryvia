@@ -62,7 +62,7 @@ type Gateway struct {
 	// LoadTest serves POST /v1/loadtest, a bounded load test of a model through this gateway; nil leaves it 404.
 	LoadTest *LoadTester
 	// Pools enables process-local, explicitly opted-in inference service routing.
-	Pools *PoolRouter
+	Pools        *PoolRouter
 	Disaggregate DisaggregateDispatcher
 
 	wakes, touches throttle

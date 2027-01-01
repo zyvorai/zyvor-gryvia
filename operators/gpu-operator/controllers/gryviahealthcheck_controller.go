@@ -38,7 +38,7 @@ const (
 // GryviaHealthCheckReconciler reconciles a GryviaHealthCheck object
 type GryviaHealthCheckReconciler struct {
 	client.Client
-	APIReader client.Reader // uncached reads for guarded maintenance
+	APIReader         client.Reader // uncached reads for guarded maintenance
 	Scheme            *runtime.Scheme
 	Log               logr.Logger
 	EnableRemediation bool

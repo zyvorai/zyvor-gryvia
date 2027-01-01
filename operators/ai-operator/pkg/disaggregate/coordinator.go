@@ -14,45 +14,45 @@ import (
 )
 
 const (
-	InventoryPath = "/v1/gryvia/worker"
-	PrefillPath = "/v1/gryvia/prefill"
-	DecodePath = "/v1/gryvia/decode"
-	ReleasePath = "/v1/gryvia/release"
+	InventoryPath      = "/v1/gryvia/worker"
+	PrefillPath        = "/v1/gryvia/prefill"
+	DecodePath         = "/v1/gryvia/decode"
+	ReleasePath        = "/v1/gryvia/release"
 	InventoryFreshness = 20 * time.Second
-	RefreshInterval = 5 * time.Second
+	RefreshInterval    = 5 * time.Second
 )
 
 type Inventory struct {
 	Scope
-	WorkerID string `json:"workerID"`
-	Role string `json:"role"`
-	Ready bool `json:"ready"`
-	ObservedAt time.Time `json:"observedAt"`
-	FreeTokens int64 `json:"freeTokens"`
-	FreeKVBytes int64 `json:"freeKVBytes"`
-	AvailableSlots int64 `json:"availableSlots"`
-	QueueMillis float64 `json:"queueMillis"`
+	WorkerID       string    `json:"workerID"`
+	Role           string    `json:"role"`
+	Ready          bool      `json:"ready"`
+	ObservedAt     time.Time `json:"observedAt"`
+	FreeTokens     int64     `json:"freeTokens"`
+	FreeKVBytes    int64     `json:"freeKVBytes"`
+	AvailableSlots int64     `json:"availableSlots"`
+	QueueMillis    float64   `json:"queueMillis"`
 }
 
 type workerState struct {
-	cfg WorkerConfig
-	inventory Inventory
-	valid bool
+	cfg                     WorkerConfig
+	inventory               Inventory
+	valid                   bool
 	tokens, kvBytes, active int64
-	quarantineUntil time.Time
+	quarantineUntil         time.Time
 }
 
 type poolState struct {
-	cfg PoolConfig
+	cfg     PoolConfig
 	workers map[string]*workerState
 }
 
 type Coordinator struct {
-	mu sync.Mutex
+	mu        sync.Mutex
 	refreshMu sync.Mutex
-	pools map[Scope]*poolState
-	client *http.Client
-	now func() time.Time
+	pools     map[Scope]*poolState
+	client    *http.Client
+	now       func() time.Time
 }
 
 func NewCoordinator(cfg Config, client *http.Client, now func() time.Time) (*Coordinator, error) {
@@ -98,7 +98,7 @@ func (c *Coordinator) Refresh(ctx context.Context) {
 	c.refreshMu.Lock()
 	defer c.refreshMu.Unlock()
 	type task struct {
-		scope Scope
+		scope  Scope
 		worker *workerState
 	}
 	var tasks []task
@@ -133,8 +133,8 @@ func (c *Coordinator) Refresh(ctx context.Context) {
 }
 
 type Demand struct {
-	PromptTokens int64 `json:"promptTokens"`
-	DecodeTokens int64 `json:"decodeTokens"`
+	PromptTokens  int64 `json:"promptTokens"`
+	DecodeTokens  int64 `json:"decodeTokens"`
 	PromptKVBytes int64 `json:"promptKVBytes"`
 	DecodeKVBytes int64 `json:"decodeKVBytes"`
 }
@@ -153,7 +153,7 @@ func estimateDemand(p PoolConfig, raw []byte) (Demand, error) {
 		return Demand{}, fmt.Errorf("request model does not match configured served model")
 	}
 	var messages []struct {
-		Role string `json:"role"`
+		Role    string          `json:"role"`
 		Content json.RawMessage `json:"content"`
 	}
 	if json.Unmarshal(body["messages"], &messages) != nil || len(messages) == 0 {
@@ -194,17 +194,17 @@ func estimateDemand(p PoolConfig, raw []byte) (Demand, error) {
 		p.KVBytesPerToken <= 0 || prompt+output > maxKVBytes/p.KVBytesPerToken {
 		return Demand{}, fmt.Errorf("explicit output and KV demand must fit configured bounds")
 	}
-	return Demand{prompt, output, prompt*p.KVBytesPerToken, (prompt+output)*p.KVBytesPerToken}, nil
+	return Demand{prompt, output, prompt * p.KVBytesPerToken, (prompt + output) * p.KVBytesPerToken}, nil
 }
 
 type reservation struct {
-	coordinator *Coordinator
-	pool *poolState
+	coordinator     *Coordinator
+	pool            *poolState
 	prefill, decode *workerState
-	link LinkConfig
-	demand Demand
-	expires time.Time
-	once sync.Once
+	link            LinkConfig
+	demand          Demand
+	expires         time.Time
+	once            sync.Once
 }
 
 // reserve filters live inventories under one lock, applies both token and
@@ -271,7 +271,7 @@ func (c *Coordinator) reserve(p *poolState, d Demand, now time.Time) (*reservati
 		}
 	}
 	return &reservation{coordinator: c, pool: p, prefill: pre, decode: dec, link: chosen,
-		demand: d, expires: now.Add(time.Duration(seconds)*time.Second)}, ""
+		demand: d, expires: now.Add(time.Duration(seconds) * time.Second)}, ""
 }
 
 func (r *reservation) release(prefillOK, decodeOK bool) {

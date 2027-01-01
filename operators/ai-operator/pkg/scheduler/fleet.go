@@ -15,29 +15,29 @@ import (
 )
 
 const (
-	AnnotationFleetPlacement = "gryvia.io/fleet-placement"
+	AnnotationFleetPlacement   = "gryvia.io/fleet-placement"
 	AnnotationFleetObservation = "gryvia.io/gpu-fleet-observation"
-	AnnotationFleetMemory = "gryvia.io/fleet-min-free-memory-mib"
+	AnnotationFleetMemory      = "gryvia.io/fleet-min-free-memory-mib"
 	AnnotationFleetTemperature = "gryvia.io/fleet-max-temperature-c"
-	AnnotationFleetPower = "gryvia.io/fleet-max-power-w"
+	AnnotationFleetPower       = "gryvia.io/fleet-max-power-w"
 )
 
 // FleetObservation mirrors the versionless, atomic GPU operator annotation.
 // It deliberately describes physical whole NVIDIA devices only.
 type FleetObservation struct {
-	Resource string `json:"resource"`
-	ObservedAt time.Time `json:"observedAt"`
-	Devices int `json:"devices"`
-	MinFreeMiB int `json:"minFreeMiB"`
-	MaxTemperatureC int `json:"maxTemperatureC"`
-	MaxPowerW int `json:"maxPowerW"`
-	TotalPowerW int `json:"totalPowerW"`
-	DegradedDevices int `json:"degradedDevices"`
-	FailedDevices int `json:"failedDevices"`
+	Resource        string    `json:"resource"`
+	ObservedAt      time.Time `json:"observedAt"`
+	Devices         int       `json:"devices"`
+	MinFreeMiB      int       `json:"minFreeMiB"`
+	MaxTemperatureC int       `json:"maxTemperatureC"`
+	MaxPowerW       int       `json:"maxPowerW"`
+	TotalPowerW     int       `json:"totalPowerW"`
+	DegradedDevices int       `json:"degradedDevices"`
+	FailedDevices   int       `json:"failedDevices"`
 }
 
 type FleetPolicy struct {
-	Enabled bool
+	Enabled                                bool
 	MinFreeMiB, MaxTemperatureC, MaxPowerW int
 }
 
@@ -47,8 +47,12 @@ func ParseFleetPolicy(job *gryviav1.GryviaAIJob) (FleetPolicy, error) {
 	if value := a[AnnotationFleetPlacement]; value != "" && value != "true" && value != "false" {
 		return p, fmt.Errorf("%s must be true or false", AnnotationFleetPlacement)
 	}
-	for _, f := range []struct{ key string; max int; target *int }{
-		{AnnotationFleetMemory, 1<<22, &p.MinFreeMiB},
+	for _, f := range []struct {
+		key    string
+		max    int
+		target *int
+	}{
+		{AnnotationFleetMemory, 1 << 22, &p.MinFreeMiB},
 		{AnnotationFleetTemperature, 150, &p.MaxTemperatureC},
 		{AnnotationFleetPower, 3000, &p.MaxPowerW},
 	} {
@@ -130,7 +134,9 @@ func FleetScore(node corev1.Node, p FleetPolicy, now time.Time) int {
 		return 0
 	}
 	score := 20
-	if o.FailedDevices > 0 { score -= 100 } else if o.DegradedDevices > 0 {
+	if o.FailedDevices > 0 {
+		score -= 100
+	} else if o.DegradedDevices > 0 {
 		score -= 45
 	}
 	if o.MinFreeMiB < p.MinFreeMiB {
@@ -143,7 +149,7 @@ func FleetScore(node corev1.Node, p FleetPolicy, now time.Time) int {
 		score -= 25
 	}
 	// Modest smooth bonuses within the bounds.
-	score += (150-o.MaxTemperatureC)/15
-	score += (3000-o.TotalPowerW/o.Devices)/300
+	score += (150 - o.MaxTemperatureC) / 15
+	score += (3000 - o.TotalPowerW/o.Devices) / 300
 	return score
 }

@@ -33,7 +33,7 @@ func testPool(t *testing.T) *PoolRouter {
 }
 
 func poolRoute(name, upstream string) Route {
-	return Route{Model: "chat", Namespace: "team-a", Service: name, UID: name+"-uid", Upstream: upstream,
+	return Route{Model: "chat", Namespace: "team-a", Service: name, UID: name + "-uid", Upstream: upstream,
 		ServedModel: "chat-v3", Pool: "chat", PoolRevision: "v3", PoolMaxInflight: 4, PoolMaxWork: 10000,
 		PoolReady: true, PoolSafe: true, PriceIn: 1, PriceOut: 2}
 }
@@ -52,8 +52,8 @@ func poolBody(t *testing.T, raw string) map[string]interface{} {
 func TestPoolWorkEstimate(t *testing.T) {
 	for _, tc := range []struct {
 		path, body string
-		want int64
-		bad bool
+		want       int64
+		bad        bool
 	}{
 		{"/v1/chat/completions", `{"max_tokens":100}`, 110, false},
 		{"/v1/chat/completions", `{"max_tokens":100,"max_completion_tokens":150,"n":2}`, 320, false},
@@ -99,7 +99,9 @@ func TestPoolAtomicReservationsAndIsolation(t *testing.T) {
 			defer wg.Done()
 			chosen, lease, why := p.acquire(a, routes, poolKey(), 60, digest, false, poolNow)
 			if lease == nil {
-				if why != "saturated" { t.Errorf("unexpected rejection: %s", why) }
+				if why != "saturated" {
+					t.Errorf("unexpected rejection: %s", why)
+				}
 				return
 			}
 			if chosen.Service != "a" && chosen.Service != "b" {
@@ -135,7 +137,9 @@ func TestPoolAffinityScopedAndPressureBounded(t *testing.T) {
 	a, b := poolRoute("a", "http://a"), poolRoute("b", "http://b")
 	body := poolBody(t, `{"messages":[{"role":"system","content":"This long system prompt is shared only by requests from this authenticated tenant."},{"role":"user","content":"hello"}]}`)
 	digest, ok := p.prefixKey(poolKey(), a, "/v1/chat/completions", body)
-	if !ok { t.Fatal("eligible system prefix not recognized") }
+	if !ok {
+		t.Fatal("eligible system prefix not recognized")
+	}
 	other := poolKey()
 	other.Tenant = "other-tenant"
 	if d, ok := p.prefixKey(other, a, "/v1/chat/completions", body); !ok || d == digest {
@@ -151,20 +155,22 @@ func TestPoolAffinityScopedAndPressureBounded(t *testing.T) {
 	}
 	// Establish affinity to b while a is unavailable.
 	_, warm, why := p.acquire(a, []Route{b}, poolKey(), 100, digest, true, poolNow)
-	if warm == nil || why != "pressure" { t.Fatal("cold route not selected") }
+	if warm == nil || why != "pressure" {
+		t.Fatal("cold route not selected")
+	}
 	warm.finish(poolNow, poolHealthy, true)
-	route, hit, why := p.acquire(a, []Route{a,b}, poolKey(), 100, digest, true, poolNow)
+	route, hit, why := p.acquire(a, []Route{a, b}, poolKey(), 100, digest, true, poolNow)
 	if hit == nil || route.Service != "b" || why != "affinity" {
 		t.Fatalf("warm route not preferred: %v %s", route, why)
 	}
 	// b is now busier by 25 percentage points (above affinity slack).
-	route, next, why := p.acquire(a, []Route{a,b}, poolKey(), 100, digest, true, poolNow)
+	route, next, why := p.acquire(a, []Route{a, b}, poolKey(), 100, digest, true, poolNow)
 	if next == nil || route.Service != "a" || why != "pressure" {
 		t.Fatalf("cache hint overrode pressure protection: %v %s", route, why)
 	}
 	hit.finish(poolNow, poolHealthy, true)
 	next.finish(poolNow, poolNeutral, false)
-	route, expired, why := p.acquire(a, []Route{a,b}, poolKey(), 100, digest, true, poolNow.Add(poolAffinityTTL))
+	route, expired, why := p.acquire(a, []Route{a, b}, poolKey(), 100, digest, true, poolNow.Add(poolAffinityTTL))
 	if expired == nil || route.Service != "a" || why != "pressure" {
 		t.Fatal("expired cache hint influenced routing")
 	}
@@ -176,10 +182,14 @@ func TestPoolCircuitBreakerAndHalfOpen(t *testing.T) {
 	a := poolRoute("a", "http://a")
 	var digest [32]byte
 	_, old, _ := p.acquire(a, []Route{a}, poolKey(), 1, digest, false, poolNow)
-	if old == nil { t.Fatal("initial lease missing") }
+	if old == nil {
+		t.Fatal("initial lease missing")
+	}
 	for i := 0; i < poolFailureLimit; i++ {
 		_, lease, _ := p.acquire(a, []Route{a}, poolKey(), 1, digest, false, poolNow)
-		if lease == nil { t.Fatalf("breaker opened too early on %d", i) }
+		if lease == nil {
+			t.Fatalf("breaker opened too early on %d", i)
+		}
 		lease.finish(poolNow, poolFailed, false)
 	}
 	old.finish(poolNow, poolHealthy, false) // completion from before opening
@@ -188,13 +198,17 @@ func TestPoolCircuitBreakerAndHalfOpen(t *testing.T) {
 	}
 	later := poolNow.Add(poolCooldown)
 	_, probe, _ := p.acquire(a, []Route{a}, poolKey(), 1, digest, false, later)
-	if probe == nil { t.Fatal("cooldown did not admit a probe") }
+	if probe == nil {
+		t.Fatal("cooldown did not admit a probe")
+	}
 	if _, lease, _ := p.acquire(a, []Route{a}, poolKey(), 1, digest, false, later); lease != nil {
 		t.Fatal("multiple half-open probes admitted")
 	}
 	probe.finish(later, poolHealthy, false)
 	_, recovered, _ := p.acquire(a, []Route{a}, poolKey(), 1, digest, false, later)
-	if recovered == nil { t.Fatal("successful probe did not close breaker") }
+	if recovered == nil {
+		t.Fatal("successful probe did not close breaker")
+	}
 	recovered.finish(later, poolNeutral, false)
 }
 
@@ -208,7 +222,10 @@ func TestPoolHardBounds(t *testing.T) {
 	if _, lease, _ := p.acquire(a, []Route{a}, poolKey(), 1, digest, false, poolNow); lease != nil {
 		t.Fatal("state limit bypassed")
 	}
-	for _, state := range p.states { state.active = 0; state.lastUsed = poolNow.Add(-poolStateTTL) }
+	for _, state := range p.states {
+		state.active = 0
+		state.lastUsed = poolNow.Add(-poolStateTTL)
+	}
 	_, recovered, _ := p.acquire(a, []Route{a}, poolKey(), 1, digest, false, poolNow)
 	if recovered == nil || len(p.states) != 1 {
 		t.Fatal("idle state was not reclaimed")
@@ -234,15 +251,23 @@ func TestPoolRoutePublicationRequiresCurrentReadiness(t *testing.T) {
 	}
 	items := []gryviav1.GryviaInferenceService{svc}
 	r := routesFrom(items, 0, 0)[0]
-	if !r.poolConfigured() || r.PoolReady { t.Fatal("stale readiness accepted") }
+	if !r.poolConfigured() || r.PoolReady {
+		t.Fatal("stale readiness accepted")
+	}
 	items[0].Status.Conditions[0].ObservedGeneration = 2
 	r = routesFrom(items, 0, 0)[0]
-	if !r.PoolReady { t.Fatal("current readiness not recognized") }
+	if !r.PoolReady {
+		t.Fatal("current readiness not recognized")
+	}
 	items[0].Spec.Canary = &gryviav1.CanaryConfig{Enabled: true}
-	if routesFrom(items, 0, 0)[0].poolConfigured() { t.Fatal("weighted canary bypass allowed") }
+	if routesFrom(items, 0, 0)[0].poolConfigured() {
+		t.Fatal("weighted canary bypass allowed")
+	}
 	items[0].Spec.Canary = nil
 	items[0].Annotations[AnnotationRoutingMaxWork] = "0"
-	if routesFrom(items, 0, 0)[0].poolConfigured() { t.Fatal("invalid capacity accepted") }
+	if routesFrom(items, 0, 0)[0].poolConfigured() {
+		t.Fatal("invalid capacity accepted")
+	}
 }
 
 func TestGatewayPoolRoutesAndShedsWithoutRetry(t *testing.T) {
@@ -272,20 +297,20 @@ func TestGatewayPoolRoutesAndShedsWithoutRetry(t *testing.T) {
 	a.PoolMaxInflight, b.PoolMaxInflight = 1, 1
 	b.PoolReady = false
 	reg := prometheus.NewRegistry()
-	g := &Gateway{Source: staticSource{keys: map[string]Key{HashKey(keyA): poolKey()}, routes: []Route{a,b}},
+	g := &Gateway{Source: staticSource{keys: map[string]Key{HashKey(keyA): poolKey()}, routes: []Route{a, b}},
 		Meter: NewMeter(reg, "pool-test"), Pools: testPool(t), Now: func() time.Time { return poolNow },
 		Overflow: &OverflowPolicy{
 			Providers: []OverflowProvider{{Name: "overflow", URL: serverB.URL, Region: "local",
 				Models: map[string]string{"chat": "chat"}, AllowHTTP: true}},
 			Allow: []ResidencyRule{{Namespaces: []string{"team-a"}, Regions: []string{"local"}}},
-			On: []string{OverflowSaturated},
+			On:    []string{OverflowSaturated},
 		},
 	}
 	done := make(chan *httptest.ResponseRecorder, 1)
 	go func() { done <- call(t, g, "POST", "/v1/chat/completions", keyA, `{"model":"chat","max_tokens":10}`) }()
 	select {
 	case <-started:
-	case <-time.After(5*time.Second):
+	case <-time.After(5 * time.Second):
 		close(release)
 		t.Fatal("first upstream never received request")
 	}
@@ -302,14 +327,16 @@ func TestGatewayPoolRoutesAndShedsWithoutRetry(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("active request failed: %s", rec.Body.String())
 		}
-	case <-time.After(5*time.Second):
+	case <-time.After(5 * time.Second):
 		t.Fatal("active request did not release")
 	}
 	b.PoolReady = true
 	// A remains a valid anchor but may temporarily have no capacity.
-	g.Source = staticSource{keys: map[string]Key{HashKey(keyA): poolKey()}, routes: []Route{a,b}}
+	g.Source = staticSource{keys: map[string]Key{HashKey(keyA): poolKey()}, routes: []Route{a, b}}
 	_, held, _ := g.Pools.acquire(a, []Route{a}, poolKey(), 1, [32]byte{}, false, poolNow)
-	if held == nil { t.Fatal("could not simulate active work") }
+	if held == nil {
+		t.Fatal("could not simulate active work")
+	}
 	defer held.finish(poolNow, poolNeutral, false)
 	rec = call(t, g, "POST", "/v1/chat/completions", keyA, `{"model":"chat","max_tokens":10}`)
 	if rec.Code != http.StatusOK || servedB.Load() != 1 {
@@ -319,7 +346,9 @@ func TestGatewayPoolRoutesAndShedsWithoutRetry(t *testing.T) {
 		t.Fatal("load shedding not metered")
 	}
 	rec = call(t, g, "POST", "/v1/chat/completions", keyB, `{"model":"chat"}`)
-	if rec.Code != http.StatusUnauthorized { t.Fatalf("unauthenticated request reached pool: %d", rec.Code) }
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated request reached pool: %d", rec.Code)
+	}
 	rec = call(t, g, "POST", "/v1/chat/completions", keyA, `{"model":"chat","max_tokens":-1}`)
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "max_tokens") {
 		t.Fatal("invalid work estimate accepted")

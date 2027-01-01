@@ -37,55 +37,55 @@ type Node struct {
 	Profile  string
 	MemoryGB int
 	Resource string
-	Rack string
-	IBBlock string
+	Rack     string
+	IBBlock  string
 }
 
 // Job is one simulated job.
 type Job struct {
-	ID          string  `json:"id"`
-	Name        string  `json:"name"`
-	Arrival     float64 `json:"arrival_time"`
-	Runtime     float64 `json:"runtime"`
-	GPUCount    int     `json:"gpu_count"`
-	GPUMemoryGB int     `json:"gpu_memory_gb"`
-	Resource string `json:"accelerator_resource,omitempty"`
-	Profile string `json:"gpu_profile,omitempty"`
-	Nodes int `json:"nodes,omitempty"`
-	GPUsPerNode int `json:"gpus_per_node,omitempty"`
-	RequiredTopology string `json:"required_topology,omitempty"`
+	ID               string  `json:"id"`
+	Name             string  `json:"name"`
+	Arrival          float64 `json:"arrival_time"`
+	Runtime          float64 `json:"runtime"`
+	GPUCount         int     `json:"gpu_count"`
+	GPUMemoryGB      int     `json:"gpu_memory_gb"`
+	Resource         string  `json:"accelerator_resource,omitempty"`
+	Profile          string  `json:"gpu_profile,omitempty"`
+	Nodes            int     `json:"nodes,omitempty"`
+	GPUsPerNode      int     `json:"gpus_per_node,omitempty"`
+	RequiredTopology string  `json:"required_topology,omitempty"`
 }
 
 // Result are the headline numbers; the names follow Janus' metrics.json.
 type Result struct {
-	Makespan        float64 `json:"makespan"`
-	MeanWait        float64 `json:"mean_wait_time"`
-	GPUUtilization  float64 `json:"gpu_utilization"`
-	JobsCompleted   int     `json:"jobs_completed"`
-	JobsTotal       int     `json:"jobs_total"`
-	Unschedulable   int     `json:"jobs_unschedulable"`
-	MemoryViolation int     `json:"memory_violations"`
-	P50Wait float64 `json:"p50_wait_time"`
-	P95Wait float64 `json:"p95_wait_time"`
-	MaxWait float64 `json:"max_wait_time"`
-	PeakQueued int `json:"peak_queued"`
-	ReservedGPUSeconds float64 `json:"reserved_gpu_seconds"`
-	OverreservedGPUSeconds float64 `json:"overreserved_gpu_seconds"`
-	ForecastSamples int `json:"forecast_samples"`
-	ForecastMAE float64 `json:"forecast_mean_absolute_error"`
-	Fragmentation []FragmentationMetric `json:"fragmentation"`
-	ResourceUtilization []ResourceUtilization `json:"resource_utilization"`
-	Trace []JobTrace `json:"trace,omitempty"`
+	Makespan               float64               `json:"makespan"`
+	MeanWait               float64               `json:"mean_wait_time"`
+	GPUUtilization         float64               `json:"gpu_utilization"`
+	JobsCompleted          int                   `json:"jobs_completed"`
+	JobsTotal              int                   `json:"jobs_total"`
+	Unschedulable          int                   `json:"jobs_unschedulable"`
+	MemoryViolation        int                   `json:"memory_violations"`
+	P50Wait                float64               `json:"p50_wait_time"`
+	P95Wait                float64               `json:"p95_wait_time"`
+	MaxWait                float64               `json:"max_wait_time"`
+	PeakQueued             int                   `json:"peak_queued"`
+	ReservedGPUSeconds     float64               `json:"reserved_gpu_seconds"`
+	OverreservedGPUSeconds float64               `json:"overreserved_gpu_seconds"`
+	ForecastSamples        int                   `json:"forecast_samples"`
+	ForecastMAE            float64               `json:"forecast_mean_absolute_error"`
+	Fragmentation          []FragmentationMetric `json:"fragmentation"`
+	ResourceUtilization    []ResourceUtilization `json:"resource_utilization"`
+	Trace                  []JobTrace            `json:"trace,omitempty"`
 }
 
 type clusterFile struct {
 	Cluster struct {
 		Nodes []struct {
-			ID   string `json:"id"`
+			ID       string `json:"id"`
 			Resource string `json:"accelerator_resource"`
-			Rack string `json:"rack"`
-			IBBlock string `json:"ib_block"`
-			GPUs []struct {
+			Rack     string `json:"rack"`
+			IBBlock  string `json:"ib_block"`
+			GPUs     []struct {
 				Profile string `json:"profile"`
 			} `json:"gpus"`
 		} `json:"nodes"`
@@ -144,9 +144,9 @@ type Options struct {
 	// Backfill lets a later job start when an earlier one does not fit (Janus' fifo does).
 	Backfill bool
 	// Strategy is the gryvia.io/placement-strategy annotation put on every job ("" = default spread).
-	Strategy string
+	Strategy             string
 	FragmentationProfile string
-	Trace bool
+	Trace                bool
 }
 
 // Run simulates the workload on the cluster.
@@ -182,7 +182,7 @@ func Run(nodes []Node, jobs []Job, opt Options) (Result, error) {
 				"gryvia.io/gpu": n.Profile, "gryvia.io/gpu-count": fmt.Sprint(n.GPUs),
 				"gryvia.io/gpu-memory": fmt.Sprint(n.MemoryGB), scheduler.LabelRack: n.Rack, scheduler.LabelIBBlock: n.IBBlock}},
 			Status: corev1.NodeStatus{
-				Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}},
+				Conditions:  []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}},
 				Allocatable: corev1.ResourceList{corev1.ResourceName(canonicalResource(n.Resource)): *resource.NewQuantity(int64(n.GPUs), resource.DecimalSI)},
 			},
 		}
@@ -238,7 +238,7 @@ func Run(nodes []Node, jobs []Job, opt Options) (Result, error) {
 		if len(chosen) != shape.replicas {
 			return nil, fmt.Errorf("job %s unexpected worker placement shape", j.ID)
 		}
-		r := &running{job: j, end: now+j.Runtime, nodes: map[string]int{}}
+		r := &running{job: j, end: now + j.Runtime, nodes: map[string]int{}}
 		if !finite(r.end) || r.end <= now {
 			return nil, fmt.Errorf("job %s runtime cannot advance simulation clock", j.ID)
 		}
@@ -261,11 +261,11 @@ func Run(nodes []Node, jobs []Job, opt Options) (Result, error) {
 		start := now
 		trace := traces[j.ID]
 		trace.Start = &start
-		trace.ReservedGPUs = shape.per*shape.replicas
+		trace.ReservedGPUs = shape.per * shape.replicas
 		trace.Nodes = append([]string(nil), chosen...)
 		if trace.PredictedStart != nil {
 			res.ForecastSamples++
-			forecastError += math.Abs(now-*trace.PredictedStart)
+			forecastError += math.Abs(now - *trace.PredictedStart)
 		}
 		return r, nil
 	}
@@ -279,9 +279,9 @@ func Run(nodes []Node, jobs []Job, opt Options) (Result, error) {
 		trace := traces[r.job.ID]
 		end := r.end
 		trace.End = &end
-		res.ReservedGPUSeconds += float64(trace.ReservedGPUs)*r.job.Runtime
-		resourceSeconds[shapes[r.job.ID].resource] += float64(trace.ReservedGPUs)*r.job.Runtime
-		res.OverreservedGPUSeconds += float64(trace.ReservedGPUs-r.job.GPUCount)*r.job.Runtime
+		res.ReservedGPUSeconds += float64(trace.ReservedGPUs) * r.job.Runtime
+		resourceSeconds[shapes[r.job.ID].resource] += float64(trace.ReservedGPUs) * r.job.Runtime
+		res.OverreservedGPUSeconds += float64(trace.ReservedGPUs-r.job.GPUCount) * r.job.Runtime
 		res.JobsCompleted++
 		return nil
 	}
@@ -319,7 +319,7 @@ func Run(nodes []Node, jobs []Job, opt Options) (Result, error) {
 			if err != nil {
 				return res, err
 			}
-			wait := now-j.Arrival
+			wait := now - j.Arrival
 			waitSum += wait
 			waits = append(waits, wait)
 			runs = append(runs, r)
@@ -358,16 +358,16 @@ func Run(nodes []Node, jobs []Job, opt Options) (Result, error) {
 	}
 	res.Makespan = now
 	if res.JobsCompleted > 0 {
-		res.MeanWait = waitSum/float64(res.JobsCompleted)
+		res.MeanWait = waitSum / float64(res.JobsCompleted)
 		sort.Float64s(waits)
 		res.P50Wait, res.P95Wait = percentile(waits, .5), percentile(waits, .95)
 		res.MaxWait = waits[len(waits)-1]
 	}
 	if now > 0 && totalGPUs > 0 {
-		res.GPUUtilization = res.ReservedGPUSeconds/(now*float64(totalGPUs))
+		res.GPUUtilization = res.ReservedGPUSeconds / (now * float64(totalGPUs))
 	}
 	if res.ForecastSamples > 0 {
-		res.ForecastMAE = forecastError/float64(res.ForecastSamples)
+		res.ForecastMAE = forecastError / float64(res.ForecastSamples)
 	}
 	var resources []string
 	for device := range resourceCapacity {
@@ -377,14 +377,14 @@ func Run(nodes []Node, jobs []Job, opt Options) (Result, error) {
 	for _, device := range resources {
 		metric := ResourceUtilization{Resource: device, Capacity: resourceCapacity[device], ReservedDeviceSeconds: resourceSeconds[device]}
 		if now > 0 {
-			metric.Utilization = metric.ReservedDeviceSeconds/(now*float64(metric.Capacity))
+			metric.Utilization = metric.ReservedDeviceSeconds / (now * float64(metric.Capacity))
 		}
 		res.ResourceUtilization = append(res.ResourceUtilization, metric)
 	}
 	for i := range res.Fragmentation {
 		m := &res.Fragmentation[i]
 		if m.FreeDeviceSeconds > 0 {
-			m.StrandedFraction = m.StrandedDeviceSeconds/m.FreeDeviceSeconds
+			m.StrandedFraction = m.StrandedDeviceSeconds / m.FreeDeviceSeconds
 		}
 	}
 	if opt.Trace {

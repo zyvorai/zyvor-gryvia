@@ -36,15 +36,15 @@ const (
 )
 
 type sloConfig struct {
-	ttft, itl   float64 // seconds; 0 = no objective
-	maxErr      *float64
-	minRequests float64
-	window      time.Duration
-	step        int32
-	downAfter   int32
-	job         string
-	proactive   bool
-	pressureWindows int32
+	ttft, itl                   float64 // seconds; 0 = no objective
+	maxErr                      *float64
+	minRequests                 float64
+	window                      time.Duration
+	step                        int32
+	downAfter                   int32
+	job                         string
+	proactive                   bool
+	pressureWindows             int32
 	waitingPressure, kvPressure float64
 }
 
@@ -66,8 +66,8 @@ func (m sloMeasurement) overload() (overloaded, known bool) {
 
 type sloDecision struct {
 	floor, healthy, pressure int32
-	state, msg     string
-	breached       bool
+	state, msg               string
+	breached                 bool
 }
 
 func sloActive(svc *gryviav1.GryviaInferenceService) bool {

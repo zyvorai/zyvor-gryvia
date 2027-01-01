@@ -85,7 +85,7 @@ type fakeSLOProm struct {
 	now    func() time.Time
 	values map[string]float64
 	stale  map[string]bool
-	age map[string]int64
+	age    map[string]int64
 	server *httptest.Server
 }
 

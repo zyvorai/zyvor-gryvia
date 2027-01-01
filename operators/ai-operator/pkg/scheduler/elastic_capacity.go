@@ -10,6 +10,7 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	gryviav1 "github.com/zyvorai/gryvia/operators/ai-operator/api/v1"
@@ -96,7 +97,7 @@ func elasticTolerates(taints []corev1.Taint, tolerations []corev1.Toleration) bo
 		}
 		tolerated := false
 		for _, tol := range tolerations {
-			if tol.ToleratesTaint(&taint) {
+			if tol.ToleratesTaint(klog.Background(), &taint, false) {
 				tolerated = true
 				break
 			}

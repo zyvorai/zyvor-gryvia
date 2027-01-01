@@ -36,8 +36,8 @@ func recoveryFixture(t *testing.T) (*gryviav1.GryviaFederation, *unstructured.Un
 	p := verifiedRecovery{RPOSeconds: 60, RTOSeconds: 600, EvidenceMaxAgeSeconds: 300,
 		Approvals: []recoveryApproval{{
 			Namespace: w.GetNamespace(), Workload: w.GetName(), WorkloadUID: string(w.GetUID()),
-			Source: "w1", Destination: "w2", IncidentAt: incident.Time, CheckpointAt: incident.Add(-20*time.Second),
-			FencedAt: incident.Add(10*time.Second), ReplicaVerifiedAt: incident.Add(20*time.Second), ApprovedAt: now.Add(-time.Second),
+			Source: "w1", Destination: "w2", IncidentAt: incident.Time, CheckpointAt: incident.Add(-20 * time.Second),
+			FencedAt: incident.Add(10 * time.Second), ReplicaVerifiedAt: incident.Add(20 * time.Second), ApprovedAt: now.Add(-time.Second),
 			ManifestSHA256: strings.Repeat("a", 64), FenceReference: "external-fence-incident-1", SourcePermanentlyFenced: true,
 		}}}
 	setRecoveryPolicy(t, f, p)
@@ -92,7 +92,7 @@ func TestVerifiedRecoveryTwoPhaseAndRouting(t *testing.T) {
 	cq := recoveryObjectFixture("ClusterQueue", "", "cq", map[string]interface{}{"admissionChecks": []interface{}{"check"}})
 	check := recoveryObjectFixture("AdmissionCheck", "", "check", map[string]interface{}{
 		"controllerName": "kueue.x-k8s.io/multikueue",
-		"parameters": map[string]interface{}{"apiGroup": "kueue.x-k8s.io", "kind": "MultiKueueConfig", "name": "cfg"},
+		"parameters":     map[string]interface{}{"apiGroup": "kueue.x-k8s.io", "kind": "MultiKueueConfig", "name": "cfg"},
 	})
 	cfg := recoveryObjectFixture("MultiKueueConfig", "", "cfg", map[string]interface{}{"clusters": []interface{}{"worker1", "w2"}})
 	scheme := failoverScheme()
@@ -144,7 +144,9 @@ func TestVerifiedRecoveryTwoPhaseAndRouting(t *testing.T) {
 	}
 	active := get()
 	if !workloadActive(active) || active.GetAnnotations()[AnnotationFailedOverFrom] != "w1" ||
-		active.GetAnnotations()[verifiedRecoveryManifest] == "" { t.Fatal("approved workload not requeued") }
+		active.GetAnnotations()[verifiedRecoveryManifest] == "" {
+		t.Fatal("approved workload not requeued")
+	}
 }
 
 func TestVerifiedWorkloadNeverFallsBackToLegacyLease(t *testing.T) {
