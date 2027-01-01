@@ -58,6 +58,8 @@ class FederatedCapacity:
                 rate INTEGER NOT NULL, state TEXT NOT NULL,
                 PRIMARY KEY(tenant,id), FOREIGN KEY(cluster,pool)
                 REFERENCES federation_pool(cluster,pool))""")
+            c.execute('CREATE TABLE IF NOT EXISTS federation_pool_scope(cluster TEXT NOT NULL, pool TEXT NOT NULL, tenant TEXT NOT NULL, end INTEGER NOT NULL, PRIMARY KEY(cluster,pool), FOREIGN KEY(cluster,pool) REFERENCES federation_pool(cluster,pool))')
+            c.execute('CREATE TABLE IF NOT EXISTS federation_pool_fence(cluster TEXT NOT NULL, pool TEXT NOT NULL, PRIMARY KEY(cluster,pool), FOREIGN KEY(cluster,pool) REFERENCES federation_pool(cluster,pool))')
             c.execute('CREATE INDEX IF NOT EXISTS federation_pool_window ON federation_hold(cluster,pool,state,start,end)')
             c.execute('CREATE INDEX IF NOT EXISTS federation_tenant_window ON federation_hold(tenant,state,start,end)')
 
@@ -80,16 +82,21 @@ class FederatedCapacity:
         datasets = json.dumps(labels(datasets))
         record = (cluster,pool,region,provider,resource,sku,count,memory,rate,observed,int(ready),datasets)
         with self.store.tx() as c:
-            old = c.execute('SELECT * FROM federation_pool WHERE cluster=? AND pool=?',(cluster,pool)).fetchone()
-            if old:
-                if tuple(old)[:6] != record[:6] or old['memory'] != memory:
-                    raise ValueError('pool identity cannot change')
-                if observed < old['observed'] or (observed == old['observed'] and tuple(old) != record):
-                    raise ValueError('stale or conflicting observation')
-            c.execute("""INSERT INTO federation_pool VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
-                ON CONFLICT(cluster,pool) DO UPDATE SET count=excluded.count,
-                rate=excluded.rate,observed=excluded.observed,ready=excluded.ready,
-                datasets=excluded.datasets""", record)
+            self._observe(c, record)
+
+    @staticmethod
+    def _observe(c, record):
+        cluster, pool, _, _, _, _, _, memory, _, observed, _, _ = record
+        old = c.execute('SELECT * FROM federation_pool WHERE cluster=? AND pool=?',(cluster,pool)).fetchone()
+        if old:
+            if tuple(old)[:6] != record[:6] or old['memory'] != memory:
+                raise ValueError('pool identity cannot change')
+            if observed < old['observed'] or (observed == old['observed'] and tuple(old) != record):
+                raise ValueError('stale or conflicting observation')
+        c.execute("""INSERT INTO federation_pool VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(cluster,pool) DO UPDATE SET count=excluded.count,
+            rate=excluded.rate,observed=excluded.observed,ready=excluded.ready,
+            datasets=excluded.datasets""", record)
 
     @staticmethod
     def _request(resource, sku, count, memory, start, end, max_charge, regions,
@@ -126,9 +133,14 @@ class FederatedCapacity:
         if count > quota_remaining:
             return dict(candidates=[], reason='tenant_quota', quota_remaining=quota_remaining)
         candidates = []
+        max_eligible_capacity = 0
         # No aggregation across pools or clusters: the entire gang belongs
         # to one pool. No assumptions about fabric topology inside that pool.
-        for p in c.execute('SELECT * FROM federation_pool ORDER BY cluster,pool').fetchall():
+        for p in c.execute('''SELECT p.* FROM federation_pool p
+            WHERE NOT EXISTS (SELECT 1 FROM federation_pool_fence f WHERE f.cluster=p.cluster AND f.pool=p.pool)
+            AND NOT EXISTS (SELECT 1 FROM federation_pool_scope s WHERE s.cluster=p.cluster AND s.pool=p.pool
+                AND (s.tenant<>? OR s.end<?))
+            ORDER BY p.cluster,p.pool''',(tenant,end)).fetchall():
             if (p['region'] not in regions or p['cluster'] in req['exclude_clusters']
                     or p['resource'] != req['resource'] or p['sku'] != req['sku']
                     or p['memory'] < req['memory'] or not p['ready']
@@ -140,12 +152,14 @@ class FederatedCapacity:
                              (p['cluster'],p['pool'],end,start))
             free = max(0,p['count']-peak(held,start,end))
             charge = p['rate']*count*(end-start)
+            if charge <= req['max_charge']:
+                max_eligible_capacity = max(max_eligible_capacity, free)
             if free >= count and charge <= req['max_charge']:
                 candidates.append(dict(cluster=p['cluster'],pool=p['pool'],region=p['region'],
                     provider=p['provider'],rate=p['rate'],available=free,charge_microcurrency=charge))
         candidates.sort(key=lambda x:(x['charge_microcurrency'],x['available']-count,x['cluster'],x['pool']))
         return dict(candidates=candidates, reason=None if candidates else 'no_eligible_capacity',
-                    quota_remaining=quota_remaining)
+                    quota_remaining=quota_remaining,max_eligible_capacity=max_eligible_capacity)
 
     def plan(self, tenant, *, now, max_age=30, **request):
         integer(now,0,MAX_TIME); integer(max_age,1,300)

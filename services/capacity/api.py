@@ -9,6 +9,7 @@ from pathlib import Path
 from capacity import Capacity, integer
 from inference import InferenceLedger
 from federated import FederatedCapacity
+from bursting import Bursting
 
 
 def identifier(value):
@@ -20,6 +21,7 @@ def identifier(value):
 def handler(store, admin, tenants):
     ledger = InferenceLedger(store)
     federation = FederatedCapacity(store)
+    bursting = Bursting(store)
     class API(BaseHTTPRequestHandler):
         def reply(self, status, payload):
             data = json.dumps(payload, separators=(',', ':')).encode()
@@ -66,6 +68,42 @@ def handler(store, admin, tenants):
                     else:
                         federation.policy(**body)
                     return self.reply(201, {'registered': True})
+                if self.path.startswith('/v1/burst/'):
+                    action = self.path.rsplit('/',1)[-1]
+                    if action not in ('forecast','get') and not is_admin:
+                        return self.reply(403, {'error': 'forbidden'})
+                    now = int(time.time())
+                    if action == 'offer':
+                        bursting.offer(**body)
+                        return self.reply(201, {'registered': True})
+                    if action == 'retire':
+                        bursting.retire(identifier(body['id']))
+                        return self.reply(200, {'retired': True})
+                    if action == 'commands':
+                        return self.reply(200, {'commands': bursting.commands(now=now,**body)})
+                    if action == 'reclaim':
+                        return self.reply(200, {'draining': bursting.reclaim(now=now)})
+                    if action not in ('forecast','get','create','ready','failed','allocated-unready','drain','drained','terminated'):
+                        return self.reply(404, {'error': 'not found'})
+                    owner = identifier(body['tenant']) if is_admin else tenant
+                    if 'tenant' in body and body['tenant'] != owner:
+                        return self.reply(403, {'error': 'forbidden'})
+                    if action in ('forecast','create'):
+                        request = {k:body[k] for k in ('resource','sku','count','memory','start','end','max_charge')}
+                        for k in ('regions','datasets','exclude_clusters'):
+                            request[k] = body.get(k,[])
+                        request['allow_spot'] = body.get('allow_spot',False)
+                        if action == 'forecast':
+                            return self.reply(200, bursting.forecast(owner,now=now,**request))
+                        return self.reply(200, bursting.create(owner,identifier(body['id']),now=now,**request))
+                    id = identifier(body['id'])
+                    if action == 'get':
+                        return self.reply(200, bursting.get(owner,id))
+                    params = {k:v for k,v in body.items() if k not in ('tenant','id')}
+                    callback = {'ready':bursting.ready,'failed':bursting.failed,
+                                'allocated-unready':bursting.allocated_unready,'drain':bursting.drain,
+                                'drained':bursting.drained,'terminated':bursting.terminated}[action]
+                    return self.reply(200, callback(owner,id,now=now,**params))
                 owner = identifier(body['tenant']) if is_admin else tenant
                 if 'tenant' in body and body['tenant'] != owner:
                     return self.reply(403, {'error': 'forbidden'})
