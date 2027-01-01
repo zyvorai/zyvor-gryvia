@@ -90,8 +90,8 @@ rules:
       - patch
       - update
       - watch
-  {{- if .Values.operator.sources.enabled }}
-  # operator.sources.enabled: the operator's own kinds (the rules above only cover gryvianetworks)
+  # The operator's own kinds. The manager starts all of these controllers whether or not
+  # operator.sources is enabled, so they are not gated on it.
   - apiGroups:
       - gryvia.io
     resources:
@@ -141,6 +141,7 @@ rules:
       - get
       - list
       - watch
+  {{- if .Values.operator.sources.enabled }}
   # FlowPolicy -> CiliumNetworkPolicy (needs Cilium CRDs), anomaly mitigation
   - apiGroups:
       - cilium.io
