@@ -116,3 +116,10 @@ executor, durable one-shot submission claims, UID-guarded cleanup and
 remaining production admission/deadline limitations. The preparation API
 does not itself launch Jobs; explicitly enroll a prepared binding to use
 the executor.
+
+## Native AWS adapter
+
+See [AWS_ADAPTER.md](AWS_ADAPTER.md) for the optional boto3 EC2 adapter,
+durable launch journal, ready inventory refresh and trusted Spot warning
+ingestion. It requires a separate scheduler readiness/drain probe and
+live AWS staging validation.
