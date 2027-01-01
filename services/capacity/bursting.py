@@ -149,7 +149,7 @@ class Bursting:
         if action is not None and action not in states:
             raise ValueError('invalid command action')
         with self.store.tx() as c:
-            rows=c.execute("""SELECT b.*,o.provider,o.region,o.resource,o.sku,o.memory,o.rate,o.spot,o.lead
+            rows=c.execute("""SELECT b.*,o.provider,o.region,o.resource,o.sku,o.memory,o.rate,o.spot,o.lead,o.datasets AS offer_datasets
                 FROM burst_intent b JOIN burst_offer o ON o.id=b.offer
                 WHERE b.state IN ('pending','draining','terminating') AND (? IS NULL OR b.state=?)
                 ORDER BY CASE b.state WHEN 'draining' THEN 0 WHEN 'terminating' THEN 1 ELSE 2 END,
@@ -160,6 +160,7 @@ class Bursting:
                 verb={'pending':'provision','draining':'checkpoint-and-drain','terminating':'terminate'}[r['state']]
                 key=hashlib.sha256(canonical([r['tenant'],r['id'],verb]).encode()).hexdigest()
                 command=dict(command_id=key,action=verb,**self._result(r))
+                command['offer_datasets']=json.loads(command['offer_datasets'])
                 if verb=='provision':
                     command['create_by']=command['request']['start']-r['lead']
                     command['allow_create']=now<=command['create_by']
