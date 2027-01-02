@@ -47,6 +47,23 @@ class Bursting:
             c.execute('CREATE INDEX IF NOT EXISTS burst_lifecycle_time ON burst_lifecycle(observed,event)')
             c.execute('CREATE INDEX IF NOT EXISTS burst_offer_state ON burst_intent(offer,state)')
             c.execute('CREATE UNIQUE INDEX IF NOT EXISTS burst_provider_instance ON burst_intent(instance) WHERE instance IS NOT NULL')
+            # The optional procurement controller uses the same durable
+            # intent/worker contract. Create the guard tables here so every
+            # worker (including after restart) observes cancellation.
+            c.execute("""CREATE TABLE IF NOT EXISTS procurement_limit(
+                tenant TEXT PRIMARY KEY REFERENCES federation_policy(tenant),
+                max_gpus INTEGER NOT NULL,charge TEXT NOT NULL)""")
+            c.execute("""CREATE TABLE IF NOT EXISTS procurement_policy(
+                tenant TEXT NOT NULL REFERENCES procurement_limit(tenant),job TEXT NOT NULL,
+                spec TEXT NOT NULL,cancelled INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(tenant,job))""")
+            c.execute("""CREATE TABLE IF NOT EXISTS procurement_attempt(
+                tenant TEXT NOT NULL,job TEXT NOT NULL,ordinal INTEGER NOT NULL,
+                intent TEXT NOT NULL,charge TEXT NOT NULL,launch_until INTEGER NOT NULL,
+                price_at INTEGER NOT NULL,quota_at INTEGER NOT NULL,supply_at INTEGER NOT NULL,
+                PRIMARY KEY(tenant,job,ordinal),UNIQUE(tenant,intent),
+                FOREIGN KEY(tenant,job) REFERENCES procurement_policy(tenant,job),
+                FOREIGN KEY(tenant,intent) REFERENCES burst_intent(tenant,id))""")
 
     @staticmethod
     def _event(c,tenant,intent,event,now):
@@ -173,12 +190,42 @@ class Bursting:
             WHERE l.tenant=? AND l.intent=?""",(tenant,intent)).fetchone()
         return not link or (not link['cancelled'] and link['state']=='held' and now<link['end'])
 
+    @staticmethod
+    def _procurement_valid(c,tenant,intent,now,*,launch):
+        link=c.execute("""SELECT a.*,p.cancelled,p.spec,b.offer,b.request FROM procurement_attempt a
+            JOIN procurement_policy p ON p.tenant=a.tenant AND p.job=a.job
+            JOIN burst_intent b ON b.tenant=a.tenant AND b.id=a.intent
+            WHERE a.tenant=? AND a.intent=?""",(tenant,intent)).fetchone()
+        if not link:
+            return True
+        if link['cancelled'] or c.execute('SELECT 1 FROM burst_retired_offer WHERE id=?',(link['offer'],)).fetchone():
+            return False
+        if not launch:
+            return now<=json.loads(link['request'])['start']
+        if now>link['launch_until']:
+            return False
+        spec=json.loads(link['spec'])
+        if spec['mode']=='demand':
+            demand=c.execute('SELECT * FROM procurement_demand WHERE tenant=? AND job=?',
+                             (tenant,link['job'])).fetchone()
+            if not demand or not 0<=now-demand['observed']<=spec['max_age'] or demand['gpus']<spec['request']['count']:
+                return False
+        # A newer observation requires a fresh procurement decision, even
+        # when the value improved. Never use unvalidated stale commitments.
+        for table,key in (('cloud_price','price_at'),('supply_quota','quota_at'),
+                          ('supply_attestation','supply_at')):
+            row=c.execute(f'SELECT MAX(observed) FROM {table} WHERE offer=?',(link['offer'],)).fetchone()
+            if row[0]!=link[key]:
+                return False
+        return True
+
     def allow_create(self,tenant,id,*,now):
         with self.store.tx() as c:
             row=c.execute("""SELECT b.*,o.lead FROM burst_intent b JOIN burst_offer o ON b.offer=o.id
                 WHERE b.tenant=? AND b.id=?""",(tenant,id)).fetchone()
             return bool(row and row['state']=='pending' and now<=json.loads(row['request'])['start']-row['lead']
-                        and self._standby_valid(c,tenant,id,now))
+                        and self._standby_valid(c,tenant,id,now)
+                        and self._procurement_valid(c,tenant,id,now,launch=True))
 
     def commands(self,*,now,limit=100,action=None):
         integer(limit,1,1000); integer(now,0,MAX_TIME)
@@ -200,7 +247,12 @@ class Bursting:
                 command['offer_datasets']=json.loads(command['offer_datasets'])
                 if verb=='provision':
                     command['create_by']=command['request']['start']-r['lead']
-                    command['allow_create']=now<=command['create_by'] and self._standby_valid(c,r['tenant'],r['id'],now)
+                    guard=c.execute('SELECT launch_until FROM procurement_attempt WHERE tenant=? AND intent=?',
+                                    (r['tenant'],r['id'])).fetchone()
+                    if guard:
+                        command['create_by']=min(command['create_by'],guard['launch_until'])
+                    command['allow_create']=(now<=command['create_by'] and self._standby_valid(c,r['tenant'],r['id'],now)
+                                             and self._procurement_valid(c,r['tenant'],r['id'],now,launch=True))
                 commands.append(command)
             return commands
 
@@ -249,7 +301,8 @@ class Bursting:
             if link:
                 c.execute('INSERT INTO federation_standby VALUES (?,?,?,?,NULL)',(cluster,pool,tenant,link['source']))
             state='ready' if (now < req['end'] and cluster not in req['exclude_clusters']
-                              and self._standby_valid(c,tenant,id,now)) else 'draining'
+                              and self._standby_valid(c,tenant,id,now)
+                              and self._procurement_valid(c,tenant,id,now,launch=False)) else 'draining'
             if state=='draining':
                 c.execute('INSERT INTO federation_pool_fence VALUES (?,?)',(cluster,pool))
             c.execute("""UPDATE burst_intent SET instance=?,cluster=?,pool=?,state=?,updated=?

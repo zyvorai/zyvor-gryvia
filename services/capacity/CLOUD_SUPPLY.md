@@ -117,3 +117,6 @@ type. Replay of an identical observation is idempotent; conflicting or
 older observations are rejected. Provider responses are validated in
 offline tests; a live provider account, authenticated capacity evidence
 and operational monitoring still need deployment-specific validation.
+
+For explicitly armed, estimate-budgeted execution of full-gang supply-backed
+choices using the existing burst worker, see [Procurement](PROCUREMENT.md).
