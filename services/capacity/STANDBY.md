@@ -137,3 +137,5 @@ ready receipt, reclamation, and actual checkpoint recovery consumption.
 There is no live provider pricing, capacity reservation, GPU training or
 cloud API execution in these tests. Operators must validate catalog rates,
 lead times, actual quotas, and staging infrastructure before enabling.
+
+An explicitly enabled [native historical intelligence policy](SPOT_INTELLIGENCE.md) can supply risk signals for the source offer.

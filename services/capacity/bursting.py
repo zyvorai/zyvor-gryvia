@@ -41,8 +41,18 @@ class Bursting:
                 FOREIGN KEY(tenant,source) REFERENCES federation_hold(tenant,id),
                 FOREIGN KEY(tenant,source_burst) REFERENCES burst_intent(tenant,id),
                 FOREIGN KEY(tenant,intent) REFERENCES burst_intent(tenant,id))""")
+            c.execute("""CREATE TABLE IF NOT EXISTS burst_lifecycle(
+                tenant TEXT NOT NULL,intent TEXT NOT NULL,event TEXT NOT NULL,observed INTEGER NOT NULL,
+                PRIMARY KEY(tenant,intent,event),FOREIGN KEY(tenant,intent) REFERENCES burst_intent(tenant,id))""")
+            c.execute('CREATE INDEX IF NOT EXISTS burst_lifecycle_time ON burst_lifecycle(observed,event)')
             c.execute('CREATE INDEX IF NOT EXISTS burst_offer_state ON burst_intent(offer,state)')
             c.execute('CREATE UNIQUE INDEX IF NOT EXISTS burst_provider_instance ON burst_intent(instance) WHERE instance IS NOT NULL')
+
+    @staticmethod
+    def _event(c,tenant,intent,event,now):
+        # First durable transition only; retries and repeated drain receipts
+        # must never multiply historical outcomes.
+        c.execute('INSERT OR IGNORE INTO burst_lifecycle VALUES (?,?,?,?)',(tenant,intent,event,now))
 
     def offer(self, id, provider, region, resource, sku, memory, rate, max_count,
               lead, spot, datasets):
@@ -134,6 +144,7 @@ class Bursting:
             (tenant,id,offer,request,count,state,created,updated,estimate)
             VALUES (?,?,?,?,?,'pending',?,?,?)""",
             (tenant,id,selected['offer'],spec,req['count'],now,now,str(selected['estimated_charge'])))
+        self._event(c,tenant,id,"requested",now)
         return self._result(self._row(c,tenant,id))
 
 
@@ -243,6 +254,9 @@ class Bursting:
                 c.execute('INSERT INTO federation_pool_fence VALUES (?,?)',(cluster,pool))
             c.execute("""UPDATE burst_intent SET instance=?,cluster=?,pool=?,state=?,updated=?
                 WHERE tenant=? AND id=?""",(instance,cluster,pool,state,now,tenant,id))
+            self._event(c,tenant,id,"ready" if state=="ready" else "not-admitted",now)
+            if state=="draining":
+                self._event(c,tenant,id,"draining",now)
             return self._result(self._row(c,tenant,id))
 
     def allocated_unready(self,tenant,id,*,instance,now):
@@ -255,6 +269,8 @@ class Bursting:
             if r['state']!='pending':
                 raise ValueError('not pending')
             c.execute("UPDATE burst_intent SET instance=?,state='draining',updated=? WHERE tenant=? AND id=?",(instance,now,tenant,id))
+            self._event(c,tenant,id,"unusable",now)
+            self._event(c,tenant,id,"draining",now)
             return self._result(self._row(c,tenant,id))
 
     def failed(self,tenant,id,*,confirmed_no_allocation,now):
@@ -268,6 +284,7 @@ class Bursting:
             if r['state']!='pending':
                 raise ValueError('not pending')
             c.execute("UPDATE burst_intent SET state='failed',updated=? WHERE tenant=? AND id=?",(now,tenant,id))
+            self._event(c,tenant,id,"failed",now)
             return self._result(self._row(c,tenant,id))
 
     def drain(self,tenant,id,*,now,notice_deadline=None):
@@ -285,6 +302,7 @@ class Bursting:
                 c.execute('INSERT OR IGNORE INTO federation_pool_fence VALUES (?,?)',(r['cluster'],r['pool']))
             c.execute("""UPDATE burst_intent SET state='draining',updated=?,notice_deadline=?
                 WHERE tenant=? AND id=?""",(now,notice_deadline,tenant,id))
+            self._event(c,tenant,id,"draining",now)
             return self._result(self._row(c,tenant,id))
 
     def interrupt(self,tenant,id,*,incident,observed,now):
@@ -308,6 +326,8 @@ class Bursting:
                 c.execute('INSERT INTO federation_quarantine VALUES (?,?,?,?,?,NULL)',(cluster,pool,incident,'maintenance',observed))
             c.execute('INSERT OR IGNORE INTO federation_pool_fence VALUES (?,?)',(cluster,pool))
             c.execute("UPDATE burst_intent SET state='draining',updated=? WHERE tenant=? AND id=?",(now,tenant,id))
+            self._event(c,tenant,id,"notice",now)
+            self._event(c,tenant,id,"draining",now)
             return incident
 
     def drained(self,tenant,id,*,confirmed_no_workloads,now):
@@ -336,6 +356,7 @@ class Bursting:
                 raise ValueError('invalid termination')
             if r['state']!='terminated':
                 c.execute("UPDATE burst_intent SET state='terminated',updated=? WHERE tenant=? AND id=?",(now,tenant,id))
+                self._event(c,tenant,id,"terminated",now)
             return self._result(self._row(c,tenant,id))
 
     def reclaim(self,*,now):
@@ -351,5 +372,6 @@ class Bursting:
                     continue
                 c.execute('INSERT OR IGNORE INTO federation_pool_fence VALUES (?,?)',(r['cluster'],r['pool']))
                 c.execute("UPDATE burst_intent SET state='draining',updated=? WHERE tenant=? AND id=?",(now,r['tenant'],r['id']))
+                self._event(c,r["tenant"],r["id"],"draining",now)
                 reclaimed.append(self._result(self._row(c,r['tenant'],r['id'])))
             return reclaimed

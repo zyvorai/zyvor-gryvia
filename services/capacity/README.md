@@ -126,3 +126,5 @@ Native fenced checkpoint restoration and trainer execution enrollment: [Recovery
 Native GPU host bootstrap and controlled inventory publishing: [GPU bootstrap](GPU_BOOTSTRAP.md).
 
 Proactive Spot standby provisioning and isolated recovery capacity: [Standby](STANDBY.md).
+
+Native lifecycle risk analytics and quote-backed GPU capacity recommendations: [Spot intelligence](SPOT_INTELLIGENCE.md).
