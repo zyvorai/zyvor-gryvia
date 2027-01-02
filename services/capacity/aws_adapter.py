@@ -378,8 +378,9 @@ class EC2Adapter:
         if not journal or journal['instance']!=instance or journal['account']!=self.account or journal['region']!=self.region:
             raise AdapterError('event instance ownership unverified')
         # EventBridge's warning does not carry an authoritative exact deadline.
-        bursting.drain(row['tenant'],row['id'],now=now)
-        return {'draining':True}
+        incident='aws-spot-'+hashlib.sha256(canonical([self.account,self.region,instance,event['time'],detail['instance-action']]).encode()).hexdigest()
+        incident=bursting.interrupt(row['tenant'],row['id'],incident=incident,observed=int(stamp.timestamp()),now=now)
+        return {'draining':True,'incident':incident}
 
 
 def main():

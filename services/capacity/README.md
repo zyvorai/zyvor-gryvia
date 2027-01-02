@@ -124,3 +124,5 @@ Azure/GCP host interruption detection, event intake and replacement advisories: 
 Native fenced checkpoint restoration and trainer execution enrollment: [Recovery execution](RECOVERY_EXECUTION.md).
 
 Native GPU host bootstrap and controlled inventory publishing: [GPU bootstrap](GPU_BOOTSTRAP.md).
+
+Proactive Spot standby provisioning and isolated recovery capacity: [Standby](STANDBY.md).

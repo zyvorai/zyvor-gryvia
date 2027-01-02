@@ -178,7 +178,7 @@ class Intake:
                                max_charge=max(0,req['max_charge']-h['rate']*h['count']*elapsed),
                                exclude_clusters=sorted(set(req['exclude_clusters'])|{event['cluster']}))
                     plan=self.b.federation._plan(c,event['tenant'],req,now,30,
-                                                  hypothetical_release=h['id'])
+                                                  hypothetical_release=h['id'],recovery_source=h['id'])
                     candidates=[p for p in plan['candidates']
                                 if c.execute('SELECT 1 FROM workload_node WHERE cluster=? AND pool=?',
                                              (p['cluster'],p['pool'])).fetchone()

@@ -155,7 +155,7 @@ class BurstWorker:
                     # A delayed command may have passed its create deadline
                     # while earlier adapter invocations were running.
                     if action == 'provision':
-                        command['allow_create'] = now <= command['create_by']
+                        command['allow_create'] = command['allow_create'] and self.bursting.allow_create(command['tenant'],command['id'],now=now)
                     current = self.bursting.get(command['tenant'], command['id'])
                     if current['state'] != command['state']:
                         raise AdapterError('command superseded')

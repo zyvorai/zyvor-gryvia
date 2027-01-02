@@ -34,6 +34,13 @@ class Bursting:
                 cluster TEXT, pool TEXT, notice_deadline INTEGER, estimate TEXT NOT NULL,
                 PRIMARY KEY(tenant,id), UNIQUE(cluster,pool))""")
             c.execute('CREATE TABLE IF NOT EXISTS burst_retired_offer(id TEXT PRIMARY KEY REFERENCES burst_offer(id))')
+            c.execute("""CREATE TABLE IF NOT EXISTS burst_standby_link(
+                tenant TEXT NOT NULL,source TEXT NOT NULL,source_burst TEXT NOT NULL,intent TEXT NOT NULL,
+                cancelled INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(tenant,source),UNIQUE(tenant,intent),
+                FOREIGN KEY(tenant,source) REFERENCES federation_hold(tenant,id),
+                FOREIGN KEY(tenant,source_burst) REFERENCES burst_intent(tenant,id),
+                FOREIGN KEY(tenant,intent) REFERENCES burst_intent(tenant,id))""")
             c.execute('CREATE INDEX IF NOT EXISTS burst_offer_state ON burst_intent(offer,state)')
             c.execute('CREATE UNIQUE INDEX IF NOT EXISTS burst_provider_instance ON burst_intent(instance) WHERE instance IS NOT NULL')
 
@@ -148,6 +155,20 @@ class Bursting:
         with self.store.tx() as c:
             return self._result(self._row(c,tenant,id))
 
+    @staticmethod
+    def _standby_valid(c,tenant,intent,now):
+        link=c.execute("""SELECT l.cancelled,h.state,h.end FROM burst_standby_link l
+            JOIN federation_hold h ON h.tenant=l.tenant AND h.id=l.source
+            WHERE l.tenant=? AND l.intent=?""",(tenant,intent)).fetchone()
+        return not link or (not link['cancelled'] and link['state']=='held' and now<link['end'])
+
+    def allow_create(self,tenant,id,*,now):
+        with self.store.tx() as c:
+            row=c.execute("""SELECT b.*,o.lead FROM burst_intent b JOIN burst_offer o ON b.offer=o.id
+                WHERE b.tenant=? AND b.id=?""",(tenant,id)).fetchone()
+            return bool(row and row['state']=='pending' and now<=json.loads(row['request'])['start']-row['lead']
+                        and self._standby_valid(c,tenant,id,now))
+
     def commands(self,*,now,limit=100,action=None):
         integer(limit,1,1000); integer(now,0,MAX_TIME)
         states={'provision':'pending','checkpoint-and-drain':'draining','terminate':'terminating'}
@@ -168,7 +189,7 @@ class Bursting:
                 command['offer_datasets']=json.loads(command['offer_datasets'])
                 if verb=='provision':
                     command['create_by']=command['request']['start']-r['lead']
-                    command['allow_create']=now<=command['create_by']
+                    command['allow_create']=now<=command['create_by'] and self._standby_valid(c,r['tenant'],r['id'],now)
                 commands.append(command)
             return commands
 
@@ -213,7 +234,11 @@ class Bursting:
                 c.execute('INSERT INTO workload_node VALUES (?,?,?)',(cluster,pool,node))
                 c.execute('INSERT INTO workload_node_identity VALUES (?,?,?,?)',(cluster,pool,node_uid,provider_id))
 
-            state='ready' if now < req['end'] and cluster not in req['exclude_clusters'] else 'draining'
+            link=c.execute('SELECT source FROM burst_standby_link WHERE tenant=? AND intent=?',(tenant,id)).fetchone()
+            if link:
+                c.execute('INSERT INTO federation_standby VALUES (?,?,?,?,NULL)',(cluster,pool,tenant,link['source']))
+            state='ready' if (now < req['end'] and cluster not in req['exclude_clusters']
+                              and self._standby_valid(c,tenant,id,now)) else 'draining'
             if state=='draining':
                 c.execute('INSERT INTO federation_pool_fence VALUES (?,?)',(cluster,pool))
             c.execute("""UPDATE burst_intent SET instance=?,cluster=?,pool=?,state=?,updated=?
@@ -262,6 +287,29 @@ class Bursting:
                 WHERE tenant=? AND id=?""",(now,notice_deadline,tenant,id))
             return self._result(self._row(c,tenant,id))
 
+    def interrupt(self,tenant,id,*,incident,observed,now):
+        """Atomically persist an interruption fence and recovery incident."""
+        incident=label(incident)
+        integer(now,0,MAX_TIME);integer(observed,0,now)
+        with self.store.tx() as c:
+            r=self._row(c,tenant,id)
+            if r['state'] not in ('ready','draining') or r['pool'] is None:
+                raise ValueError('registered drainable allocation required')
+            cluster,pool=r['cluster'],r['pool']
+            active=c.execute('SELECT incident FROM federation_quarantine WHERE cluster=? AND pool=? AND cleared IS NULL',
+                             (cluster,pool)).fetchone()
+            if active:
+                incident=active['incident']
+            else:
+                old=c.execute('SELECT incident FROM federation_quarantine WHERE cluster=? AND pool=? AND incident=?',
+                              (cluster,pool,incident)).fetchone()
+                if old:
+                    raise ValueError('previously cleared interruption replay')
+                c.execute('INSERT INTO federation_quarantine VALUES (?,?,?,?,?,NULL)',(cluster,pool,incident,'maintenance',observed))
+            c.execute('INSERT OR IGNORE INTO federation_pool_fence VALUES (?,?)',(cluster,pool))
+            c.execute("UPDATE burst_intent SET state='draining',updated=? WHERE tenant=? AND id=?",(now,tenant,id))
+            return incident
+
     def drained(self,tenant,id,*,confirmed_no_workloads,now):
         if confirmed_no_workloads is not True:
             raise ValueError('workload drain must be independently confirmed')
@@ -296,7 +344,10 @@ class Bursting:
         with self.store.tx() as c:
             reclaimed=[]
             for r in c.execute("SELECT * FROM burst_intent WHERE state='ready'").fetchall():
-                if json.loads(r['request'])['end'] > now:
+                standby=c.execute('SELECT target FROM federation_standby WHERE cluster=? AND pool=?',
+                                  (r['cluster'],r['pool'])).fetchone()
+                invalid=bool(standby and standby['target'] is None and not self._standby_valid(c,r['tenant'],r['id'],now))
+                if json.loads(r['request'])['end'] > now and not invalid:
                     continue
                 c.execute('INSERT OR IGNORE INTO federation_pool_fence VALUES (?,?)',(r['cluster'],r['pool']))
                 c.execute("UPDATE burst_intent SET state='draining',updated=? WHERE tenant=? AND id=?",(now,r['tenant'],r['id']))

@@ -140,3 +140,5 @@ approval, insufficient budget, unconfirmed termination and quarantine.
 No actual GPU failure, live Kubernetes node drain, cloud provisioning,
 storage-class durability or training performance is validated by this PR.
 Recovery uses independent admin approvals; automatic checkpoint capture remains external. The optional native worker orchestrates approved destination restore and workload enrollment.
+
+Approved [standby pools](STANDBY.md) are hidden from ordinary placement until a matching verified recovery transfer consumes them.

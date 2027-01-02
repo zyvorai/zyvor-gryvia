@@ -76,6 +76,17 @@ class RecoveryTest(unittest.TestCase):
         dest.begin(2,'replacement',2)
         self.assertEqual(dest.restore(3,'replacement',1),(b'rank1',4))
 
+    def test_standby_consumed_only_by_verified_transfer(self):
+        with self.store.tx() as c:
+            c.execute("INSERT INTO federation_standby VALUES ('target','p','alice','old',NULL)")
+        with self.assertRaises(ValueError):
+            self.recover(max_charge=1)
+        with self.store.tx() as c:
+            self.assertIsNone(c.execute('SELECT target FROM federation_standby').fetchone()[0])
+        self.assertEqual(self.recover()['target']['pool'],'p')
+        with self.store.tx() as c:
+            self.assertEqual(c.execute('SELECT target FROM federation_standby').fetchone()[0],'new')
+
     def test_failed_admission_rolls_back_source(self):
         with self.assertRaises(ValueError):
             self.recover(max_charge=1)
