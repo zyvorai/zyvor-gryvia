@@ -128,3 +128,5 @@ Native GPU host bootstrap and controlled inventory publishing: [GPU bootstrap](G
 Proactive Spot standby provisioning and isolated recovery capacity: [Standby](STANDBY.md).
 
 Native lifecycle risk analytics and quote-backed GPU capacity recommendations: [Spot intelligence](SPOT_INTELLIGENCE.md).
+
+Read-only cloud pricing discovery, dynamic quote ledger and whole-instance GPU procurement advisory: [Cloud quotes](CLOUD_QUOTES.md).

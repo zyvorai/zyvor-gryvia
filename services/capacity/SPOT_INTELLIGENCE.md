@@ -127,3 +127,6 @@ cloud capacity, credential delivery or GPU hardware was queried or tested.
 The score and forecast are conservative heuristics, not a trained or
 validated statistical prediction model. Live provider quote collectors
 and calibrated model evaluation remain separate work.
+
+For read-only provider price collection and independently attested supply
+joins, see [Cloud quotes](CLOUD_QUOTES.md).
