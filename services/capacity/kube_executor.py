@@ -89,6 +89,12 @@ class KubeClient:
             raise KubeError('invalid node name')
         return self._request('GET','/api/v1/nodes/'+quote(name,safe=''),not_found=True)
 
+    def get_pvc(self,namespace,name):
+        if namespace not in self.namespaces or not isinstance(name,str) or not DNS.fullmatch(name):
+            raise KubeError('invalid PVC identity')
+        return self._request('GET','/api/v1/namespaces/'+quote(namespace,safe='')+
+                             '/persistentvolumeclaims/'+quote(name,safe=''),not_found=True)
+
     def get(self,namespace,name):
         return self._request('GET',self._path(namespace,'jobs',name),not_found=True)
 
@@ -151,10 +157,21 @@ def verify_job(job,manifest,expected_uid=None):
         for field in ('nodeSelector','restartPolicy','automountServiceAccountToken','securityContext'):
             if pod.get(field)!=want[field]:
                 raise KubeError('Pod execution settings mismatch')
-        if (pod.get('initContainers') or pod.get('ephemeralContainers') or pod.get('volumes')
+        if (pod.get('initContainers') or pod.get('ephemeralContainers')
                 or pod.get('hostNetwork') or pod.get('hostPID') or pod.get('hostIPC')
                 or pod.get('nodeName') or pod.get('serviceAccountName','default')!='default'):
             raise KubeError('unexpected Pod privileges or placement')
+        def volumes(items):
+            normalized=[]
+            for v in items:
+                v=dict(v)
+                if 'persistentVolumeClaim' in v:
+                    v['persistentVolumeClaim']=dict(v['persistentVolumeClaim'])
+                    v['persistentVolumeClaim'].setdefault('readOnly',False)
+                normalized.append(v)
+            return normalized
+        if volumes(pod.get('volumes',[]))!=volumes(want.get('volumes',[])):
+            raise KubeError('unexpected checkpoint volume')
         for tolerance in want.get('tolerations',[]):
             if tolerance not in pod.get('tolerations',[]):
                 raise KubeError('dedicated tenant toleration missing')
@@ -164,7 +181,12 @@ def verify_job(job,manifest,expected_uid=None):
         for field in ('name','image','command','resources','securityContext'):
             if actual.get(field)!=expected[field]:
                 raise KubeError('container execution settings mismatch')
-        if any(actual.get(field) for field in ('args','env','envFrom','volumeMounts','volumeDevices','lifecycle')):
+        def mounts(items):
+            return [dict({'readOnly':False},**x) for x in items]
+        if (actual.get('env',[])!=expected.get('env',[]) or
+                mounts(actual.get('volumeMounts',[]))!=mounts(expected.get('volumeMounts',[]))):
+            raise KubeError('checkpoint mount or environment mismatch')
+        if any(actual.get(field) for field in ('args','envFrom','volumeDevices','lifecycle')):
             raise KubeError('unexpected container configuration')
         return uid
     except (KeyError,TypeError,ValueError,AttributeError):
@@ -228,6 +250,19 @@ class Executor:
                                and t.get('effect')=='NoSchedule' for t in node.get('spec',{}).get('taints',[]))):
                 raise KubeError('live node identity or scheduling state mismatch')
 
+    def _check_checkpoint(self,row,client,manifest):
+        annotations=manifest['metadata']['annotations']
+        expected=annotations.get('gryvia.io/checkpoint-pvc-uid')
+        if expected is not None:
+            claim=manifest['spec']['template']['spec']['volumes'][0]['persistentVolumeClaim']['claimName']
+            pvc=client.get_pvc(row['namespace'],claim)
+            if (not pvc or pvc.get('metadata',{}).get('uid')!=expected
+                    or pvc.get('metadata',{}).get('name')!=claim
+                    or pvc.get('metadata',{}).get('namespace')!=row['namespace']
+                    or pvc.get('metadata',{}).get('deletionTimestamp')
+                    or pvc.get('status',{}).get('phase')!='Bound'):
+                raise KubeError('checkpoint PVC identity or bound state mismatch')
+
     def _claim(self,row,manifest):
         with self.store.tx() as c:
             # Recheck active reservation and fencing immediately before the
@@ -264,6 +299,7 @@ class Executor:
             prepared=self.binding.prepare(tenant,hold,image=row['image'],command=json.loads(row['command']),now=self.clock())
             manifest=prepared['manifest']
             self._check_node(row,client)
+            self._check_checkpoint(row,client,manifest)
             if not self._claim(row,manifest):
                 return 'claim-skipped'
             # Never issue a second POST after an ambiguous result or crash.

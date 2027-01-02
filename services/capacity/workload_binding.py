@@ -37,6 +37,13 @@ class WorkloadBinding:
                 PRIMARY KEY(tenant,hold),UNIQUE(cluster,namespace,name),
                 FOREIGN KEY(tenant,hold) REFERENCES federation_hold(tenant,id))''')
 
+            c.execute("""CREATE TABLE IF NOT EXISTS recovery_execution(
+                tenant TEXT NOT NULL,hold TEXT NOT NULL,source TEXT NOT NULL,manifest TEXT NOT NULL,
+                config TEXT NOT NULL,root TEXT NOT NULL UNIQUE,store_id TEXT NOT NULL UNIQUE,
+                attempt TEXT NOT NULL,generation INTEGER NOT NULL,state TEXT NOT NULL,
+                updated INTEGER NOT NULL,PRIMARY KEY(tenant,hold),
+                FOREIGN KEY(tenant,hold) REFERENCES federation_hold(tenant,id))""")
+
     def namespace(self, tenant, cluster, namespace):
         tenant, cluster = label(tenant), label(cluster)
         if not isinstance(namespace,str) or not DNS.fullmatch(namespace):
@@ -94,6 +101,12 @@ class WorkloadBinding:
         fingerprint=digest([tenant,hold,image,command])
         with self.store.tx() as c:
             h,p,node,namespace=self._admission(c,tenant,hold,now)
+            recovery=c.execute('SELECT * FROM recovery_execution WHERE tenant=? AND hold=?',(tenant,hold)).fetchone()
+            if recovery:
+                config=json.loads(recovery['config'])
+                if recovery['state']!='active' or (image,command)!=(config['image'],config['command']):
+                    raise ValueError('verified recovery activation and approved workload required')
+                fingerprint=digest([tenant,hold,image,command,recovery['manifest'],recovery['attempt'],recovery['generation'],config['pvc_uid']])
             old=c.execute('SELECT * FROM workload_binding WHERE tenant=? AND hold=?',(tenant,hold)).fetchone()
             if old and (old['fingerprint'] != fingerprint or old['state']!='prepared'):
                 raise ValueError('binding already used or conflicting workload')
@@ -108,6 +121,19 @@ class WorkloadBinding:
                 job['spec']['template']['spec']['tolerations']=[
                     {'key':'gryvia.io/dedicated','operator':'Equal','value':tenant,'effect':'NoSchedule'}]
             annotations={'gryvia.io/binding':fingerprint,'gryvia.io/reservation-end':str(h['end'])}
+            if recovery:
+                pod=job['spec']['template']['spec']
+                pod['volumes']=[{'name':'checkpoint','persistentVolumeClaim':{'claimName':config['pvc'],'readOnly':False}}]
+                container=pod['containers'][0]
+                container['volumeMounts']=[{'name':'checkpoint','mountPath':'/gryvia/checkpoint','readOnly':False}]
+                env={'GRYVIA_FENCED_ROOT':'/gryvia/checkpoint','GRYVIA_FENCED_STORE_ID':recovery['store_id'],
+                     'GRYVIA_FENCED_GENERATION':str(recovery['generation']),'GRYVIA_FENCED_ATTEMPT':recovery['attempt'],
+                     'GRYVIA_JOB_UID':config['logical_job'],'GRYVIA_MODEL_DIGEST':config['model'],
+                     'GRYVIA_DATASET_DIGEST':config['dataset'],'GRYVIA_TRAIN_DEVICE':'cuda'}
+                container['env']=[{'name':k,'value':v} for k,v in sorted(env.items())]
+                annotations.update({'gryvia.io/checkpoint-manifest':recovery['manifest'],
+                                    'gryvia.io/checkpoint-pvc-uid':config['pvc_uid']})
+
             job['metadata']['annotations']=annotations
             job['spec']['template']['metadata']['annotations']=dict(annotations)
             if not old:
