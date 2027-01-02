@@ -21,6 +21,9 @@ cleanup() { for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null || true; done; rm -r
 trap cleanup EXIT
 
 echo "build Zyntra from $ZYNTRA_DIR"
+# Zyntra embeds its console (web/dist), which a fresh checkout does not have. This test only uses the API, so a
+# placeholder page is enough.
+[ -e "$ZYNTRA_DIR/web/dist/index.html" ] || { mkdir -p "$ZYNTRA_DIR/web/dist"; echo '<!doctype html>' >"$ZYNTRA_DIR/web/dist/index.html"; }
 (cd "$ZYNTRA_DIR" && go build -o "$WORK/zyntra" ./cmd/zyntra)
 
 echo "render the chart's agent token and Zyntra policy"
