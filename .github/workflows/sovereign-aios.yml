@@ -40,7 +40,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # zyvor-zyntra is private. Without SIBLING_REPO_TOKEN the jobs that check it out are skipped, not failed.
+  access:
+    name: Check access to Zyntra
+    runs-on: ubuntu-latest
+    outputs:
+      zyntra: ${{ steps.check.outputs.zyntra }}
+    steps:
+      - id: check
+        env:
+          TOKEN: ${{ secrets.SIBLING_REPO_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then
+            echo "zyntra=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "zyntra=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::SIBLING_REPO_TOKEN is not set: the Zyntra integration, hardening and air-gap checks were NOT run."
+          fi
+
   sovereign-aios:
+    needs: access
+    if: needs.access.outputs.zyntra == 'true'
     name: Chart and agent against Zyntra
     runs-on: ubuntu-latest
     steps:
@@ -53,8 +73,8 @@ jobs:
           ref: ${{ env.ZYNTRA_REF }}
           path: zyntra
           # zyvor-zyntra is private: the default token cannot read another repository. Set the SIBLING_REPO_TOKEN
-          # secret (a fine-grained token with Contents: read on zyvor-zyntra) for these jobs to pass.
-          token: ${{ secrets.SIBLING_REPO_TOKEN || github.token }}
+          # secret (a fine-grained token with Contents: read on zyvor-zyntra) for these jobs to run.
+          token: ${{ secrets.SIBLING_REPO_TOKEN }}
       - uses: actions/checkout@v7
         with:
           repository: zyvorai/zyvor-netra
@@ -76,6 +96,8 @@ jobs:
         run: make sovereign-aios-agent-test
 
   hardening-airgap:
+    needs: access
+    if: needs.access.outputs.zyntra == 'true'
     name: Hardening and air gap
     runs-on: ubuntu-latest
     steps:
@@ -88,8 +110,8 @@ jobs:
           ref: ${{ env.ZYNTRA_REF }}
           path: zyntra
           # zyvor-zyntra is private: the default token cannot read another repository. Set the SIBLING_REPO_TOKEN
-          # secret (a fine-grained token with Contents: read on zyvor-zyntra) for these jobs to pass.
-          token: ${{ secrets.SIBLING_REPO_TOKEN || github.token }}
+          # secret (a fine-grained token with Contents: read on zyvor-zyntra) for these jobs to run.
+          token: ${{ secrets.SIBLING_REPO_TOKEN }}
       - uses: actions/checkout@v7
         with:
           repository: zyvorai/zyvor-netra
