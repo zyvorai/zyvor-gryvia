@@ -106,6 +106,6 @@ components:
   - ghcr.io/zyvorai/gryvia-quota-operator:0.1.0
   - ghcr.io/zyvorai/netra-agent:0.35.0
   - ghcr.io/zyvorai/netra:0.35.0
-  - ghcr.io/zyvorai/zyntra:0.4.0-dev
+  - ghcr.io/zyvorai/zyntra:0.8.0
   - nvcr.io/nvidia/k8s-device-plugin:v0.17.0
   - nvcr.io/nvidia/k8s/dcgm-exporter:3.3.9-3.6.1-ubuntu22.04

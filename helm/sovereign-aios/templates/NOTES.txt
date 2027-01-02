@@ -16,8 +16,8 @@ Keys (Secret {{ .Values.credentials.secretName }}):
 {{- end }}
 {{- if .Values.zyntra.enabled }}
 
-Zyntra signs in as admin with the password in ZYNTRA_ADMIN_PASSWORD of its own Secret, or Admin@321 until you set
-zyntra.auth.adminPassword. Its AI answers need a model published on the Gryvia LLM gateway: set zyntra.ai.model.
+Zyntra signs in as admin with zyntra.auth.adminPassword. If you leave it empty, Zyntra generates a password at
+start and logs it once; set your own to keep it across restarts. Its AI answers need a model published on the Gryvia LLM gateway: set zyntra.ai.model.
 {{- if eq (toString .Values.zyntra.execute) "apply" }}
 Approved Gryvia changes (priorities, GPU sharing, job suspend) are applied by Zyntra through the Kubernetes API.
 {{- else }}
