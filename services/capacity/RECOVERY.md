@@ -123,7 +123,7 @@ silently renewing source-fence authorization. Ensure archive availability
 and re-verify its contents at restore. If the approval expires, stop and
 request an independent supervisor review rather than editing its timestamp.
 
-The target hold alone does not launch training: prepare a digest-pinned
+The optional [native recovery execution worker](RECOVERY_EXECUTION.md) can restore, activate and enroll the approved destination trainer using a pinned PVC. Without that worker, the target hold alone does not launch training: prepare a digest-pinned
 recovery workload with the correct checkpoint mount, identity and fresh
 attempt credentials, and explicitly enroll it in the executor if appropriate.
 The standard Job renderer does not mount a checkpoint volume; a trusted
@@ -139,5 +139,4 @@ and restore payload bytes. Other tests simulate corruption, concurrent
 approval, insufficient budget, unconfirmed termination and quarantine.
 No actual GPU failure, live Kubernetes node drain, cloud provisioning,
 storage-class durability or training performance is validated by this PR.
-Recovery uses independent admin approvals; automatic checkpoint capture,
-mount orchestration and workload launch are not implemented.
+Recovery uses independent admin approvals; automatic checkpoint capture remains external. The optional native worker orchestrates approved destination restore and workload enrollment.
