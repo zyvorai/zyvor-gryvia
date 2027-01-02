@@ -79,6 +79,21 @@ class WorkloadBinding:
         if (not p or not p['ready'] or not 0<=now-p['observed']<=30
                 or self.federation.blocked(c,h['cluster'],h['pool'])):
             raise ValueError('pool unavailable or fenced')
+        group=c.execute('SELECT gang FROM gang_pool WHERE tenant=? AND hold=?',(tenant,hold)).fetchone()
+        if group:
+            # Admission of any member requires fresh capacity across the
+            # entire reserved gang, not just the node receiving this Job.
+            siblings=c.execute("""SELECT h.state,h.count AS held_count,h.request,p.* FROM gang_pool g
+                JOIN federation_pool p ON p.cluster=g.cluster AND p.pool=g.pool
+                LEFT JOIN federation_hold h ON h.tenant=g.tenant AND h.id=g.hold
+                WHERE g.tenant=? AND g.gang=?""",(tenant,group['gang'])).fetchall()
+            for sibling in siblings:
+                if (sibling['state']!='held' or not sibling['ready'] or not 0<=now-sibling['observed']<=30
+                        or sibling['held_count']>sibling['count'] or not set(json.loads(sibling['request'])['datasets']).issubset(json.loads(sibling['datasets']))
+                        or self.federation.blocked(c,sibling['cluster'],sibling['pool'])):
+                    raise ValueError('gang member unavailable')
+            if any(s['held_count'] is None for s in siblings):
+                raise ValueError('gang hold missing')
         request=json.loads(h['request'])
         if not set(request['datasets']).issubset(json.loads(p['datasets'])):
             raise ValueError('dataset locality unavailable')

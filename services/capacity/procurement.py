@@ -186,8 +186,9 @@ class Procurement:
         limit=c.execute('SELECT * FROM procurement_limit WHERE tenant=?',(tenant,)).fetchone()
         commitments=c.execute("""SELECT a.charge,b.count,b.state FROM procurement_attempt a
             JOIN burst_intent b ON b.tenant=a.tenant AND b.id=a.intent WHERE a.tenant=?""",(tenant,)).fetchall()
-        used=sum(int(a['charge']) for a in commitments)
-        active=sum(a['count'] for a in commitments if a['state'] not in ('failed','terminated'))
+        gangs=c.execute('SELECT charge,count,state FROM gang_order WHERE tenant=?',(tenant,)).fetchall()
+        used=sum(int(a['charge']) for a in commitments)+sum(int(g['charge']) for g in gangs)
+        active=sum(a['count'] for a in commitments if a['state'] not in ('failed','terminated'))+sum(g['count'] for g in gangs if g['state']!='closed')
         budget=min(int(limit['charge'])-used,req['max_charge']-sum(int(a['charge']) for a in attempts))
         if budget<0 or active+req['count']>limit['max_gpus']:
             return dict(result,state='waiting',reason='commitment_limit')

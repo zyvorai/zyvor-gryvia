@@ -110,3 +110,6 @@ python -m unittest discover
 
 The tests use local SQLite and simulated provider responses. Production
 provisioning requires explicit operator opt-in and configured cloud access.
+
+For homogeneous multi-node AWS/GCP reservations with shared estimate
+budgets and coordinated rollback, see [Gangs](GANGS.md).

@@ -82,6 +82,17 @@ class FederatedCapacity:
                 FOREIGN KEY(cluster,pool) REFERENCES workload_node(cluster,pool))''')
             c.execute('CREATE INDEX IF NOT EXISTS federation_pool_window ON federation_hold(cluster,pool,state,start,end)')
             c.execute('CREATE INDEX IF NOT EXISTS federation_tenant_window ON federation_hold(tenant,state,start,end)')
+            c.execute("""CREATE TABLE IF NOT EXISTS gang_order(
+                tenant TEXT NOT NULL REFERENCES federation_policy(tenant),id TEXT NOT NULL,
+                spec TEXT NOT NULL,count INTEGER NOT NULL,charge TEXT NOT NULL,
+                state TEXT NOT NULL,launch_until INTEGER NOT NULL,price_at INTEGER NOT NULL,
+                quota_at INTEGER NOT NULL,supply_at INTEGER NOT NULL,reason TEXT,
+                PRIMARY KEY(tenant,id))""")
+            c.execute("""CREATE TABLE IF NOT EXISTS gang_pool(
+                cluster TEXT NOT NULL,pool TEXT NOT NULL,tenant TEXT NOT NULL,gang TEXT NOT NULL,
+                hold TEXT NOT NULL,PRIMARY KEY(cluster,pool),UNIQUE(tenant,hold),
+                FOREIGN KEY(cluster,pool) REFERENCES federation_pool(cluster,pool),
+                FOREIGN KEY(tenant,gang) REFERENCES gang_order(tenant,id))""")
 
     def policy(self, tenant, gpu_limit, regions):
         # Policy is provisioned once; shrinking or changing sovereignty of an
@@ -122,7 +133,12 @@ class FederatedCapacity:
     def blocked(c,cluster,pool):
         return bool(c.execute('SELECT 1 FROM federation_pool_fence WHERE cluster=? AND pool=?',(cluster,pool)).fetchone()
                     or c.execute('SELECT 1 FROM federation_quarantine WHERE cluster=? AND pool=? AND cleared IS NULL',
-                                 (cluster,pool)).fetchone())
+                                 (cluster,pool)).fetchone()
+                    or c.execute("""SELECT 1 FROM gang_pool g JOIN gang_order o ON o.tenant=g.tenant AND o.id=g.gang
+                        WHERE g.cluster=? AND g.pool=? AND (o.state<>'reserved' OR EXISTS (
+                        SELECT 1 FROM gang_pool m LEFT JOIN federation_pool_fence f ON f.cluster=m.cluster AND f.pool=m.pool
+                        LEFT JOIN federation_quarantine q ON q.cluster=m.cluster AND q.pool=m.pool AND q.cleared IS NULL
+                        WHERE m.tenant=g.tenant AND m.gang=g.gang AND (f.cluster IS NOT NULL OR q.cluster IS NOT NULL)))""",(cluster,pool)).fetchone())
 
     @staticmethod
     def _request(resource, sku, count, memory, start, end, max_charge, regions,
@@ -156,7 +172,9 @@ class FederatedCapacity:
         held = c.execute("""SELECT count,start,end FROM federation_hold
             WHERE tenant=? AND state='held' AND start<? AND end>? AND (? IS NULL OR id<>?)""",
                          (tenant,end,start,hypothetical_release,hypothetical_release))
-        quota_remaining = max(0,q['gpu_limit']-peak(held,start,end))
+        # Incomplete gangs reserve tenant headroom before any node is admitted.
+        pending_gangs=c.execute("SELECT COALESCE(SUM(count),0) FROM gang_order WHERE tenant=? AND state IN ('provisioning','aborting')",(tenant,)).fetchone()[0]
+        quota_remaining = max(0,q['gpu_limit']-peak(held,start,end)-pending_gangs)
         if count > quota_remaining:
             return dict(candidates=[], reason='tenant_quota', quota_remaining=quota_remaining)
         candidates = []
@@ -164,7 +182,8 @@ class FederatedCapacity:
         # No aggregation across pools or clusters: the entire gang belongs
         # to one pool. No assumptions about fabric topology inside that pool.
         for p in c.execute('''SELECT p.* FROM federation_pool p
-            WHERE NOT EXISTS (SELECT 1 FROM federation_pool_fence f WHERE f.cluster=p.cluster AND f.pool=p.pool)
+            WHERE NOT EXISTS (SELECT 1 FROM gang_pool g WHERE g.cluster=p.cluster AND g.pool=p.pool)
+            AND NOT EXISTS (SELECT 1 FROM federation_pool_fence f WHERE f.cluster=p.cluster AND f.pool=p.pool)
             AND NOT EXISTS (SELECT 1 FROM federation_quarantine q WHERE q.cluster=p.cluster AND q.pool=p.pool AND q.cleared IS NULL)
             AND NOT EXISTS (SELECT 1 FROM federation_pool_scope s WHERE s.cluster=p.cluster AND s.pool=p.pool
                 AND (s.tenant<>? OR s.end<?))
@@ -232,6 +251,8 @@ class FederatedCapacity:
             row = c.execute('SELECT * FROM federation_hold WHERE tenant=? AND id=?',(label(tenant),label(id))).fetchone()
             if not row:
                 raise ValueError('unknown reservation')
+            if c.execute('SELECT 1 FROM gang_pool WHERE tenant=? AND hold=?',(tenant,id)).fetchone():
+                raise ValueError('cancel gang reservation through gang controller')
             if row['state'] == 'held':
                 if now >= row['start']:
                     raise ValueError('reservation already started')

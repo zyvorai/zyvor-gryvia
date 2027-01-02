@@ -152,6 +152,8 @@ class Recovery:
                 if old['request']!=args:
                     raise ValueError('conflicting recovery replay')
                 return self._result(c,old)
+            if c.execute('SELECT 1 FROM gang_pool WHERE tenant=? AND hold=?',(tenant,source)).fetchone():
+                raise ValueError('gang recovery requires coordinated gang replacement')
             ident=c.execute('SELECT * FROM recovery_identity WHERE tenant=? AND hold=?',(tenant,source)).fetchone()
             h=c.execute('SELECT * FROM federation_hold WHERE tenant=? AND id=?',(tenant,source)).fetchone()
             b=c.execute('SELECT * FROM workload_binding WHERE tenant=? AND hold=?',(tenant,source)).fetchone()
