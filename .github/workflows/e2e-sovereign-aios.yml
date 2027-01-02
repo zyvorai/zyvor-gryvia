@@ -49,17 +49,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 80
     steps:
+      # zyvor-zyntra is private: the default token cannot read another repository. SIBLING_REPO_TOKEN is a fine-grained
+      # token with Contents: read on zyvor-zyntra.
+      - name: Check access to Zyntra
+        env:
+          TOKEN: ${{ secrets.SIBLING_REPO_TOKEN }}
+        run: |
+          [ -n "$TOKEN" ] || { echo "::error::SIBLING_REPO_TOKEN is not set: zyvorai/zyvor-zyntra cannot be checked out."; exit 1; }
       - uses: actions/checkout@v7
         with:
           path: gryvia
       - uses: actions/checkout@v7
         with:
-          repository: zyvorai/zyntra
+          repository: zyvorai/zyvor-zyntra
           ref: ${{ env.ZYNTRA_REF }}
           path: zyntra
+          token: ${{ secrets.SIBLING_REPO_TOKEN }}
       - uses: actions/checkout@v7
         with:
-          repository: zyvorai/netra
+          repository: zyvorai/zyvor-netra
           path: netra
       - uses: azure/setup-helm@v5
       - uses: helm/kind-action@v1

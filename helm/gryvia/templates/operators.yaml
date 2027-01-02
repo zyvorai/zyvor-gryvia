@@ -208,6 +208,9 @@ spec:
             {{- with $slurm.slurmdImage }}
             - --slurm-slurmd-image={{ . }}
             {{- end }}
+            {{- with $.Values.slurm.images.logfile }}
+            - --slurm-logfile-image={{ . }}
+            {{- end }}
             - --slurm-nodes-per-tenant={{ $slurm.nodesPerTenant }}
             - --slurm-gpus-per-node={{ $slurm.gpusPerNode }}
             - --slurm-oversubscribe={{ $slurm.oversubscribe }}

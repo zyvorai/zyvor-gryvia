@@ -42,6 +42,8 @@ const (
 	SlurmFinalizer = "gryvia.io/slurm-finalizer"
 	// DefaultSlurmdImage is the slurmd image of the pinned slurm chart (1.2.3, Slurm 26.05).
 	DefaultSlurmdImage = "ghcr.io/slinkyproject/slurmd:26.05-ubuntu26.04"
+	// DefaultSlurmLogfileImage is the image of the log sidecar Slinky adds to every slurmd pod, as in the chart.
+	DefaultSlurmLogfileImage = "docker.io/library/alpine:3.22"
 )
 
 // NodeSetGVK is Slinky's NodeSet.
@@ -59,6 +61,9 @@ type GryviaSlurmReconciler struct {
 	Controller string
 	// SlurmdImage is the slurmd container image (default DefaultSlurmdImage).
 	SlurmdImage string
+	// LogfileImage is the log sidecar image (default DefaultSlurmLogfileImage). The slurm-operator has no default of
+	// its own: without an image the API server rejects the slurmd pods.
+	LogfileImage string
 	// NodesPerTenant is the node count of a tenant without a GPU quota, or when GPUsPerNode is 0 (default 1).
 	NodesPerTenant int32
 	// GPUsPerNode is requested (nvidia.com/gpu) by every slurmd pod; the tenant's GPU quota divided by it, rounded
@@ -100,6 +105,10 @@ func (r *GryviaSlurmReconciler) BuildNodeSet(tenant *gryviav1.GryviaTenant, quot
 	if image == "" {
 		image = DefaultSlurmdImage
 	}
+	logfileImage := r.LogfileImage
+	if logfileImage == "" {
+		logfileImage = DefaultSlurmLogfileImage
+	}
 	slurmd := map[string]interface{}{"image": image}
 	if r.GPUsPerNode > 0 {
 		slurmd["resources"] = map[string]interface{}{
@@ -121,6 +130,7 @@ func (r *GryviaSlurmReconciler) BuildNodeSet(tenant *gryviav1.GryviaTenant, quot
 			"scalingMode":       "StatefulSet",
 			"oversubscribeNode": r.Oversubscribe,
 			"slurmd":            slurmd,
+			"logfile":           map[string]interface{}{"image": logfileImage},
 			"partition": map[string]interface{}{
 				"enabled": true,
 				"config":  fmt.Sprintf("MaxNodes=%d", nodes),
