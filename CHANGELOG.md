@@ -5,6 +5,8 @@ and the project aims to follow [Semantic Versioning](https://semver.org/) once i
 
 ## [Unreleased]
 
+## [0.3.0] - 2027-01-02
+
 ### Fixed
 - A distributed job with `gpus` set and no `distributed.gpusPerNode` runs 1 GPU per pod, but placement, elastic
   capacity estimates and preflight counted `gpus` per node. Automatic elastic resize reported `CapacityUnknown`, and
