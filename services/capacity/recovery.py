@@ -179,7 +179,7 @@ class Recovery:
             # Release its logical future capacity and admit the replacement
             # atomically. Rollback preserves original hold on any failure.
             c.execute("UPDATE federation_hold SET state='recovered' WHERE tenant=? AND id=?",(tenant,source))
-            plan=self.federation._plan(c,tenant,req,now,30)
+            plan=self.federation._plan(c,tenant,req,now,30,recovery_source=source)
             choices=[p for p in plan['candidates'] if p['cluster']==destination_cluster
                      and c.execute('SELECT 1 FROM workload_node WHERE cluster=? AND pool=?',(p['cluster'],p['pool'])).fetchone()
                      and c.execute('SELECT 1 FROM workload_namespace WHERE tenant=? AND cluster=?',(tenant,p['cluster'])).fetchone()]
@@ -189,6 +189,8 @@ class Recovery:
             c.execute('INSERT INTO federation_hold VALUES (?,?,?,?,?,?,?,?,?,?)',
                       (tenant,target,p['cluster'],p['pool'],h['count'],start,h['end'],
                        json.dumps(req,sort_keys=True,separators=(',',':')),p['rate'],'held'))
+            c.execute('UPDATE federation_standby SET target=? WHERE cluster=? AND pool=? AND tenant=? AND source=? AND target IS NULL',
+                      (target,p['cluster'],p['pool'],tenant,source))
             approval=dict(manifestSHA256=manifest,sourceStoreID=ident['source_store'],
                 destinationStoreID=destination_store,sourcePermanentlyFenced=True,
                 sourceFencedGeneration=source_fenced_generation,fenceReference=fence_reference,

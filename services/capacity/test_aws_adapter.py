@@ -226,5 +226,9 @@ class AWSAdapterTest(unittest.TestCase):
                'detail':{'instance-id':INSTANCE,'instance-action':'terminate'}}
         with self.assertRaises(AdapterError):
             adapter.spot_event(self.b,dict(event,account='000000000000'))
-        self.assertTrue(adapter.spot_event(self.b,event)['draining'])
-        self.assertTrue(adapter.spot_event(self.b,event)['draining'])
+        first=adapter.spot_event(self.b,event)
+        self.assertTrue(first['draining'])
+        self.assertEqual(adapter.spot_event(self.b,event),first)
+        with self.store.tx() as c:
+            self.assertEqual(c.execute('SELECT incident FROM federation_quarantine WHERE cleared IS NULL').fetchone()[0],first['incident'])
+

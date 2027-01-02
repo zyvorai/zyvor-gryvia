@@ -59,6 +59,11 @@ class FederatedCapacity:
                 PRIMARY KEY(tenant,id), FOREIGN KEY(cluster,pool)
                 REFERENCES federation_pool(cluster,pool))""")
             c.execute('CREATE TABLE IF NOT EXISTS federation_pool_scope(cluster TEXT NOT NULL, pool TEXT NOT NULL, tenant TEXT NOT NULL, end INTEGER NOT NULL, PRIMARY KEY(cluster,pool), FOREIGN KEY(cluster,pool) REFERENCES federation_pool(cluster,pool))')
+            c.execute("""CREATE TABLE IF NOT EXISTS federation_standby(
+                cluster TEXT NOT NULL,pool TEXT NOT NULL,tenant TEXT NOT NULL,source TEXT NOT NULL,target TEXT,
+                PRIMARY KEY(cluster,pool),UNIQUE(tenant,source),
+                FOREIGN KEY(cluster,pool) REFERENCES federation_pool(cluster,pool),
+                FOREIGN KEY(tenant,source) REFERENCES federation_hold(tenant,id))""")
             c.execute('CREATE TABLE IF NOT EXISTS federation_pool_fence(cluster TEXT NOT NULL, pool TEXT NOT NULL, PRIMARY KEY(cluster,pool), FOREIGN KEY(cluster,pool) REFERENCES federation_pool(cluster,pool))')
             c.execute('''CREATE TABLE IF NOT EXISTS federation_quarantine(
                 cluster TEXT NOT NULL,pool TEXT NOT NULL,incident TEXT NOT NULL,
@@ -138,7 +143,7 @@ class FederatedCapacity:
         result['charge_microcurrency'] = result['rate'] * result['count'] * (result['end']-result['start'])
         return result
 
-    def _plan(self, c, tenant, req, now, max_age, *, hypothetical_release=None):
+    def _plan(self, c, tenant, req, now, max_age, *, hypothetical_release=None, recovery_source=None):
         q = c.execute('SELECT * FROM federation_policy WHERE tenant=?',(tenant,)).fetchone()
         if not q:
             raise ValueError('unknown federation tenant')
@@ -163,7 +168,9 @@ class FederatedCapacity:
             AND NOT EXISTS (SELECT 1 FROM federation_quarantine q WHERE q.cluster=p.cluster AND q.pool=p.pool AND q.cleared IS NULL)
             AND NOT EXISTS (SELECT 1 FROM federation_pool_scope s WHERE s.cluster=p.cluster AND s.pool=p.pool
                 AND (s.tenant<>? OR s.end<?))
-            ORDER BY p.cluster,p.pool''',(tenant,end)).fetchall():
+            AND NOT EXISTS (SELECT 1 FROM federation_standby s WHERE s.cluster=p.cluster AND s.pool=p.pool
+                AND s.target IS NULL AND (? IS NULL OR s.tenant<>? OR s.source<>?))
+            ORDER BY p.cluster,p.pool''',(tenant,end,recovery_source,tenant,recovery_source)).fetchall():
             if (p['region'] not in regions or p['cluster'] in req['exclude_clusters']
                     or p['resource'] != req['resource'] or p['sku'] != req['sku']
                     or p['memory'] < req['memory'] or not p['ready']

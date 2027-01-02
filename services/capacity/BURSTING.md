@@ -97,3 +97,5 @@ verification, automatic job migration, real billing enforcement or hardware
 test is included. The operational service needs a scheduler bridge, adapter
 integration, rate limiting, durable audit logs and HA design before production.
 Run the capacity service tests locally with python -m unittest discover -v.
+
+For optional risk-triggered, separately budgeted non-Spot replacement provisioning, see [Standby](STANDBY.md).
