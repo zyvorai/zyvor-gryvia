@@ -123,3 +123,10 @@ See [AWS_ADAPTER.md](AWS_ADAPTER.md) for the optional boto3 EC2 adapter,
 durable launch journal, ready inventory refresh and trusted Spot warning
 ingestion. It requires a separate scheduler readiness/drain probe and
 live AWS staging validation.
+
+## Native Azure and GCP adapters
+
+See [AZURE_GCP_ADAPTERS.md](AZURE_GCP_ADAPTERS.md) for native ARM/Compute
+Engine REST lifecycle adapters, exact multi-region route selection,
+durable ownership claims and inventory refresh. This also requires a
+trusted external readiness/drain probe and live provider staging tests.
