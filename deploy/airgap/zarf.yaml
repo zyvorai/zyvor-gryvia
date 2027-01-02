@@ -98,7 +98,7 @@ components:
     namespace: gryvia-system
     localPath: ../../helm/sovereign-aios
   images:
-  - docker.io/alpine/openssl:3.3.2
+  - docker.io/alpine/openssl:3.5.9
   - ghcr.io/zyvorai/gryvia-agent-runtime:0.1.0
   - ghcr.io/zyvorai/gryvia-ai-operator:0.1.0
   - ghcr.io/zyvorai/gryvia-api-gateway:0.1.0

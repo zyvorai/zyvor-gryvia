@@ -25,7 +25,7 @@ netra:
   agentImage:
     repository: harbor.sovereign.internal/zyvorai/netra-agent
   tls:
-    opensslImage: harbor.sovereign.internal/alpine/openssl:3.3.2
+    opensslImage: harbor.sovereign.internal/alpine/openssl:3.5.9
 hardening:
   kyverno:
     enabled: true
