@@ -67,6 +67,10 @@ func TestSlurmNodeSetPerTenant(t *testing.T) {
 	if img := spec["slurmd"].(map[string]interface{})["image"]; img != DefaultSlurmdImage {
 		t.Fatalf("slurmd image = %v", img)
 	}
+	// The slurm-operator takes the log sidecar image from the NodeSet; empty makes the slurmd pod invalid.
+	if img := spec["logfile"].(map[string]interface{})["image"]; img != DefaultSlurmLogfileImage {
+		t.Fatalf("logfile image = %v", img)
+	}
 	if ns.GetLabels()[kueueTenantLabel] != "research" || ns.GetLabels()[kueueManagedByLabel] != kueueManagedBy {
 		t.Fatalf("labels = %v", ns.GetLabels())
 	}
@@ -74,6 +78,14 @@ func TestSlurmNodeSetPerTenant(t *testing.T) {
 	_ = c.Get(context.Background(), types.NamespacedName{Name: "research"}, tenant)
 	if !containsString(tenant.Finalizers, SlurmFinalizer) {
 		t.Fatalf("finalizers = %v", tenant.Finalizers)
+	}
+}
+
+func TestSlurmLogfileImageOverride(t *testing.T) {
+	r := &GryviaSlurmReconciler{Namespace: slurmNS, Controller: "slurm", LogfileImage: "registry.local/alpine:3.22"}
+	spec := r.BuildNodeSet(kueueTenant("research", 0), nil).Object["spec"].(map[string]interface{})
+	if img := spec["logfile"].(map[string]interface{})["image"]; img != "registry.local/alpine:3.22" {
+		t.Fatalf("logfile image = %v", img)
 	}
 }
 

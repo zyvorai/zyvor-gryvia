@@ -51,7 +51,7 @@ func main() {
 	var webhookCertDir string
 	var budgetWebhookURL string
 	var slurmIntegration, slurmOversubscribe bool
-	var slurmNamespace, slurmController, slurmdImage, slurmRestURL, slurmTokenSecret, slurmTokenKey string
+	var slurmNamespace, slurmController, slurmdImage, slurmLogfileImage, slurmRestURL, slurmTokenSecret, slurmTokenKey string
 	var slurmNodes, slurmGPUsPerNode int
 	var slurmAccountingInterval time.Duration
 
@@ -77,6 +77,7 @@ func main() {
 	flag.StringVar(&slurmNamespace, "slurm-namespace", "", "With --slurm-integration: namespace of the Slurm Controller CR, the NodeSets and the token Secret.")
 	flag.StringVar(&slurmController, "slurm-controller", "slurm", "With --slurm-integration: name of the Slinky Controller CR.")
 	flag.StringVar(&slurmdImage, "slurm-slurmd-image", controllers.DefaultSlurmdImage, "With --slurm-integration: slurmd image of the tenant NodeSets.")
+	flag.StringVar(&slurmLogfileImage, "slurm-logfile-image", controllers.DefaultSlurmLogfileImage, "With --slurm-integration: log sidecar image of the tenant NodeSets.")
 	flag.IntVar(&slurmNodes, "slurm-nodes-per-tenant", 1, "With --slurm-integration: slurmd pods per tenant when there is no GPU quota or --slurm-gpus-per-node is 0.")
 	flag.IntVar(&slurmGPUsPerNode, "slurm-gpus-per-node", 0, "With --slurm-integration: nvidia.com/gpu per slurmd pod; the tenant GPU quota divided by it is the node count. 0 is CPU only.")
 	flag.BoolVar(&slurmOversubscribe, "slurm-oversubscribe", false, "With --slurm-integration: allow several slurmd pods on one Kubernetes node (test clusters).")
@@ -206,6 +207,7 @@ func main() {
 		}
 		if err = (&controllers.GryviaSlurmReconciler{
 			Client: mgr.GetClient(), Namespace: slurmNamespace, Controller: slurmController, SlurmdImage: slurmdImage,
+			LogfileImage:   slurmLogfileImage,
 			NodesPerTenant: int32(slurmNodes), GPUsPerNode: int32(slurmGPUsPerNode), Oversubscribe: slurmOversubscribe,
 		}).SetupWithManager(mgr); err != nil {
 			setupLog.Error(err, "unable to create controller", "controller", "GryviaSlurm")

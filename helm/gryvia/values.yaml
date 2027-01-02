@@ -637,6 +637,7 @@ slurm:
   images:
     slurmctld: ghcr.io/slinkyproject/slurmctld:26.05-ubuntu26.04
     slurmrestd: ghcr.io/slinkyproject/slurmrestd:26.05-ubuntu26.04
+    # Log sidecar of slurmctld and, with quotaOperator.slurmIntegration, of every tenant slurmd pod.
     logfile: docker.io/library/alpine:3.22
   # slurmctld state (job IDs, queue) on a PVC; off keeps it in an emptyDir and loses it on restart.
   persistence:
