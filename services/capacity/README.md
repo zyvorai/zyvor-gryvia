@@ -130,3 +130,5 @@ Proactive Spot standby provisioning and isolated recovery capacity: [Standby](ST
 Native lifecycle risk analytics and quote-backed GPU capacity recommendations: [Spot intelligence](SPOT_INTELLIGENCE.md).
 
 Read-only cloud pricing discovery, dynamic quote ledger and whole-instance GPU procurement advisory: [Cloud quotes](CLOUD_QUOTES.md).
+
+Regional GPU supply evidence, native account quota collectors and diversity-aware failover recommendations: [Cloud supply](CLOUD_SUPPLY.md).

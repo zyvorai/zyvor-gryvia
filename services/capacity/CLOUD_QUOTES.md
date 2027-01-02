@@ -108,3 +108,6 @@ are not modeled. Spot pricing is not a capacity guarantee. No live cloud
 credentials or real GPUs are needed for offline tests; production
 deployment requires provider-account validation and a separate supply
 attestation process.
+
+For independently attested supply forecasting and account quota constraints,
+see [Cloud supply](CLOUD_SUPPLY.md).
