@@ -121,3 +121,5 @@ node driver installation, Kubernetes bootstrap, signed hardware attestation,
 checkpoint creation or restoration, GCP/Azure interruption subscription or
 live cloud/GPU validation is included. Tests use simulated Kubernetes and
 host inventory.
+
+For native metadata and driver/device-plugin verification plus preconditioned inventory publishing, see [GPU bootstrap](GPU_BOOTSTRAP.md).

@@ -122,3 +122,5 @@ The provider adapters can use the optional [native Kubernetes GPU inventory and 
 Azure/GCP host interruption detection, event intake and replacement advisories: [Cloud interruption worklist](CLOUD_INTERRUPTION.md).
 
 Native fenced checkpoint restoration and trainer execution enrollment: [Recovery execution](RECOVERY_EXECUTION.md).
+
+Native GPU host bootstrap and controlled inventory publishing: [GPU bootstrap](GPU_BOOTSTRAP.md).
