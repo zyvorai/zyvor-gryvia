@@ -134,3 +134,5 @@ Read-only cloud pricing discovery, dynamic quote ledger and whole-instance GPU p
 Regional GPU supply evidence, native account quota collectors and diversity-aware failover recommendations: [Cloud supply](CLOUD_SUPPLY.md).
 
 Budget-controlled GPU procurement, demand-triggered prewarming and reconciled cross-provider retries: [Procurement](PROCUREMENT.md).
+
+Coordinated multi-node GPU capacity reservations, partial allocation rollback and read-only AWS orphan inventory: [Gangs](GANGS.md).

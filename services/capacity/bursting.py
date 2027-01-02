@@ -65,6 +65,12 @@ class Bursting:
                 FOREIGN KEY(tenant,job) REFERENCES procurement_policy(tenant,job),
                 FOREIGN KEY(tenant,intent) REFERENCES burst_intent(tenant,id))""")
 
+            c.execute("""CREATE TABLE IF NOT EXISTS gang_member(
+                tenant TEXT NOT NULL,gang TEXT NOT NULL,ordinal INTEGER NOT NULL,intent TEXT NOT NULL,
+                hold TEXT NOT NULL,PRIMARY KEY(tenant,gang,ordinal),UNIQUE(tenant,intent),UNIQUE(tenant,hold),
+                FOREIGN KEY(tenant,gang) REFERENCES gang_order(tenant,id),
+                FOREIGN KEY(tenant,intent) REFERENCES burst_intent(tenant,id))""")
+
     @staticmethod
     def _event(c,tenant,intent,event,now):
         # First durable transition only; retries and repeated drain receipts
@@ -111,7 +117,9 @@ class Bursting:
         # Conservatively count all in-flight, not just overlapping intents,
         # until ready, failed (no allocation), or terminated.
         inflight = c.execute("""SELECT COALESCE(SUM(count),0) FROM burst_intent
-            WHERE tenant=? AND state IN ('pending','draining','terminating')""",(tenant,)).fetchone()[0]
+            WHERE tenant=? AND state IN ('pending','draining','terminating')
+            AND NOT EXISTS (SELECT 1 FROM gang_member m JOIN gang_order g ON g.tenant=m.tenant AND g.id=m.gang
+                WHERE m.tenant=burst_intent.tenant AND m.intent=burst_intent.id AND g.state IN ('provisioning','aborting'))""",(tenant,)).fetchone()[0]
         if req['count']+inflight > local['quota_remaining']:
             result['reason'] = 'pending_tenant_quota'
             return result
@@ -219,13 +227,39 @@ class Bursting:
                 return False
         return True
 
+    @staticmethod
+    def _gang(c,tenant,intent):
+        return c.execute("""SELECT g.*,m.hold,b.offer FROM gang_member m
+            JOIN gang_order g ON g.tenant=m.tenant AND g.id=m.gang
+            JOIN burst_intent b ON b.tenant=m.tenant AND b.id=m.intent
+            WHERE m.tenant=? AND m.intent=?""",(tenant,intent)).fetchone()
+
+    @classmethod
+    def _gang_valid(cls,c,tenant,intent,now,*,launch):
+        g=cls._gang(c,tenant,intent)
+        if not g: return True
+        if g['state']!='provisioning' or now>json.loads(g['spec'])['request']['start']:
+            return False
+        if c.execute('SELECT 1 FROM burst_retired_offer WHERE id=?',(g['offer'],)).fetchone():
+            return False
+        if not launch: return True
+        if now>g['launch_until']: return False
+        if c.execute("""SELECT 1 FROM gang_member m JOIN burst_intent b ON b.tenant=m.tenant AND b.id=m.intent
+            WHERE m.tenant=? AND m.gang=? AND b.state IN ('failed','draining','terminating','terminated')""",
+            (tenant,g['id'])).fetchone(): return False
+        for table,key in (('cloud_price','price_at'),('supply_quota','quota_at'),('supply_attestation','supply_at')):
+            if c.execute(f'SELECT MAX(observed) FROM {table} WHERE offer=?',(g['offer'],)).fetchone()[0]!=g[key]:
+                return False
+        return True
+
     def allow_create(self,tenant,id,*,now):
         with self.store.tx() as c:
             row=c.execute("""SELECT b.*,o.lead FROM burst_intent b JOIN burst_offer o ON b.offer=o.id
                 WHERE b.tenant=? AND b.id=?""",(tenant,id)).fetchone()
             return bool(row and row['state']=='pending' and now<=json.loads(row['request'])['start']-row['lead']
                         and self._standby_valid(c,tenant,id,now)
-                        and self._procurement_valid(c,tenant,id,now,launch=True))
+                        and self._procurement_valid(c,tenant,id,now,launch=True)
+                        and self._gang_valid(c,tenant,id,now,launch=True))
 
     def commands(self,*,now,limit=100,action=None):
         integer(limit,1,1000); integer(now,0,MAX_TIME)
@@ -251,8 +285,11 @@ class Bursting:
                                     (r['tenant'],r['id'])).fetchone()
                     if guard:
                         command['create_by']=min(command['create_by'],guard['launch_until'])
+                    gang=self._gang(c,r['tenant'],r['id'])
+                    if gang: command['create_by']=min(command['create_by'],gang['launch_until'])
                     command['allow_create']=(now<=command['create_by'] and self._standby_valid(c,r['tenant'],r['id'],now)
-                                             and self._procurement_valid(c,r['tenant'],r['id'],now,launch=True))
+                                             and self._procurement_valid(c,r['tenant'],r['id'],now,launch=True)
+                                             and self._gang_valid(c,r['tenant'],r['id'],now,launch=True))
                 commands.append(command)
             return commands
 
@@ -300,9 +337,13 @@ class Bursting:
             link=c.execute('SELECT source FROM burst_standby_link WHERE tenant=? AND intent=?',(tenant,id)).fetchone()
             if link:
                 c.execute('INSERT INTO federation_standby VALUES (?,?,?,?,NULL)',(cluster,pool,tenant,link['source']))
+            gang=self._gang(c,tenant,id)
+            if gang:
+                c.execute('INSERT INTO gang_pool VALUES (?,?,?,?,?)',(cluster,pool,tenant,gang['id'],gang['hold']))
             state='ready' if (now < req['end'] and cluster not in req['exclude_clusters']
                               and self._standby_valid(c,tenant,id,now)
-                              and self._procurement_valid(c,tenant,id,now,launch=False)) else 'draining'
+                              and self._procurement_valid(c,tenant,id,now,launch=False)
+                              and self._gang_valid(c,tenant,id,now,launch=False)) else 'draining'
             if state=='draining':
                 c.execute('INSERT INTO federation_pool_fence VALUES (?,?)',(cluster,pool))
             c.execute("""UPDATE burst_intent SET instance=?,cluster=?,pool=?,state=?,updated=?

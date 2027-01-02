@@ -55,6 +55,8 @@ class Standby:
                 if (old['source_burst'],old['spec'])!=(source_burst,spec):
                     raise ValueError('standby policy immutable')
                 return
+            if c.execute('SELECT 1 FROM gang_pool WHERE tenant=? AND hold=?',(tenant,source)).fetchone():
+                raise ValueError('use coordinated gang replacement')
             h=c.execute('SELECT * FROM federation_hold WHERE tenant=? AND id=?',(tenant,source)).fetchone()
             b=c.execute("""SELECT b.*,o.spot,o.provider FROM burst_intent b JOIN burst_offer o ON b.offer=o.id
                         WHERE b.tenant=? AND b.id=?""",(tenant,source_burst)).fetchone()
