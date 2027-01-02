@@ -156,6 +156,7 @@ class Standby:
                 c.execute("""INSERT INTO burst_intent(tenant,id,offer,request,count,state,created,updated,estimate)
                              VALUES (?,?,?,?,?,'pending',?,?,?)""",
                           (tenant,intent,selected['offer'],canonical(req),selected['count'],now,now,str(selected['estimated_charge'])))
+                self.b._event(c,tenant,intent,'requested',now)
                 c.execute('INSERT INTO burst_standby_link VALUES (?,?,?,?,0)',(tenant,source,p['source_burst'],intent))
                 results.append(dict(tenant=tenant,source=source,state='pending',intent=intent,offer=selected['offer'],
                                     estimated_charge=selected['estimated_charge']))
@@ -176,6 +177,7 @@ class Standby:
                 if b['state']=='ready':
                     c.execute('INSERT OR IGNORE INTO federation_pool_fence VALUES (?,?)',(b['cluster'],b['pool']))
                     c.execute("UPDATE burst_intent SET state='draining',updated=? WHERE tenant=? AND id=?",(now,tenant,b['id']))
+                    self.b._event(c,tenant,link['intent'],'draining',now)
             c.execute('UPDATE standby_policy SET disabled=1 WHERE tenant=? AND source=?',(tenant,source))
 
     def status(self):

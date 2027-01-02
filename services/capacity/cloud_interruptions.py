@@ -152,6 +152,8 @@ class Intake:
                       (cluster,pool,incident,'maintenance',observed))
             c.execute("UPDATE burst_intent SET state='draining',updated=? WHERE tenant=? AND id=?",
                       (now,intent['tenant'],intent['id']))
+            self.b._event(c,intent['tenant'],intent['id'],'notice',now)
+            self.b._event(c,intent['tenant'],intent['id'],'draining',now)
             c.execute('INSERT INTO cloud_interruption VALUES (?,?,?,?,?,?,?,?,?,?)',
                       (incident,intent['tenant'],intent['id'],provider,row['scope'],uid,event_id,kind,observed,now))
             return dict(c.execute('SELECT * FROM cloud_interruption WHERE incident=?',(incident,)).fetchone())
