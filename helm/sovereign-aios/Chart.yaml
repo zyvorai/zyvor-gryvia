@@ -21,7 +21,7 @@ dependencies:
     repository: file://../gryvia
   # Zyntra publishes its chart to GHCR on release (zyntra .github/workflows/image.yml).
   - name: zyntra
-    version: 0.4.0
+    version: 0.8.0
     repository: oci://ghcr.io/zyvorai/charts
     condition: zyntra.enabled
   # Netra does not publish its chart yet: `make sovereign-aios-deps` copies it (and Zyntra's) from sibling
