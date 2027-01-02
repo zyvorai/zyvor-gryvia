@@ -231,6 +231,12 @@ class GPUProbe:
                 return pending
             if any(quantity(v)>0 for k,v in resources.items() if k.startswith('nvidia.com/mig-')):
                 return pending
+        # Opt-in policy for installations using the native bootstrap publisher.
+        # The protected inventory namespace remains the trust boundary.
+        if 'bootstrap_required' in self.config:
+            expected_bootstrap=self.config['bootstrap_required'][cmd['sku']]
+            if evidence.get('bootstrap')!=dict(expected_bootstrap,provider=cmd['provider']):
+                return pending
         devices=evidence['devices']
         expected=self.config['gpu_names'][cmd['sku']]
         if (not isinstance(devices,list) or len(devices)!=cmd['count']

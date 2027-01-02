@@ -89,6 +89,16 @@ class ProbeTest(unittest.TestCase):
         self.client.node['spec']['taints']=[]
         self.assertEqual(self.probe.reconcile(cmd)['status'],'pending')
 
+    def test_required_native_bootstrap_receipt(self):
+        expected=dict(driver_version='570.1.2',plugin_uid='plugin-uid',plugin_image='plugin@sha256:'+'a'*64)
+        self.probe.config['bootstrap_required']={'H100':expected}
+        cmd=self.command()
+        self.assertEqual(self.probe.reconcile(cmd)['status'],'pending')
+        self.evidence['bootstrap']=dict(expected,provider='aws')
+        self.assertEqual(self.probe.reconcile(cmd)['status'],'ready')
+        self.evidence['bootstrap']['driver_version']='wrong'
+        self.assertEqual(self.probe.reconcile(cmd)['status'],'pending')
+
     def test_wrong_node_uid_and_offer(self):
         cmd=self.command()
         with self.assertRaises(ValueError):
