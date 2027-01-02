@@ -18,7 +18,7 @@ import (
 func TestEstimateElasticWorkersCreditsOnlyOwnJob(t *testing.T) {
 	job := scoreJob(8, "", "")
 	job.UID = "gryvia-uid"
-	job.Spec.Distributed = &gryviav1.DistributedConfig{Enabled: true, Nodes: 4, Elastic: &gryviav1.ElasticConfig{MinNodes: 1}}
+	job.Spec.Distributed = &gryviav1.DistributedConfig{Enabled: true, Nodes: 4, GpusPerNode: 8, Elastic: &gryviav1.ElasticConfig{MinNodes: 1}}
 	yes := true
 	gpu := corev1.ResourceName("nvidia.com/gpu")
 	trainer := corev1.Container{Name: "trainer", Resources: corev1.ResourceRequirements{Limits: corev1.ResourceList{gpu: resource.MustParse("8")}}}

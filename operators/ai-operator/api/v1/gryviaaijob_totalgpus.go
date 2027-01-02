@@ -3,9 +3,28 @@
 
 package v1
 
+// GPUsPerPod is the number of GPUs each pod of the job asks for: distributed.gpusPerNode when a
+// distributed job sets it, otherwise 1 for a distributed job with spec.gpus set, and spec.gpus for
+// any other job (0 is CPU-only, negative counts as 1). The workload, placement, capacity estimates
+// and quota all take the per-pod count from here, so they cannot disagree.
+func (s GryviaAIJobSpec) GPUsPerPod() int32 {
+	if s.Distributed != nil && s.Distributed.Enabled {
+		if s.Distributed.GpusPerNode > 0 {
+			return s.Distributed.GpusPerNode
+		}
+		if s.GPUs == 0 {
+			return 0
+		}
+		return 1
+	}
+	if s.GPUs < 0 {
+		return 1
+	}
+	return s.GPUs
+}
+
 // TotalGPUs is the number of GPUs the job holds in total: distributed.nodes pods with
-// distributed.gpusPerNode GPUs each for a distributed job (gpusPerNode falls back to 1 when
-// spec.gpus is set and to 0 for a CPU-only job), spec.gpus otherwise. It mirrors the
+// GPUsPerPod GPUs each for a distributed job, one such pod otherwise. It mirrors the
 // controller's replica and per-pod counts and is what quota and budget checks must use.
 func (s GryviaAIJobSpec) TotalGPUs() int32 {
 	if s.Distributed != nil && s.Distributed.Enabled {
@@ -13,17 +32,7 @@ func (s GryviaAIJobSpec) TotalGPUs() int32 {
 		if nodes < 1 {
 			nodes = 1
 		}
-		per := s.Distributed.GpusPerNode
-		if per <= 0 {
-			if s.GPUs == 0 {
-				return 0
-			}
-			per = 1
-		}
-		return nodes * per
+		return nodes * s.GPUsPerPod()
 	}
-	if s.GPUs < 0 {
-		return 1
-	}
-	return s.GPUs
+	return s.GPUsPerPod()
 }

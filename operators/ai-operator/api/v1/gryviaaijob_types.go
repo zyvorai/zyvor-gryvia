@@ -18,7 +18,8 @@ type GryviaAIJobSpec struct {
 
 	// Number of GPUs required per pod. 0 is allowed and means a CPU-only job: no
 	// nvidia.com/gpu limit and no GPU node selector are added (used for CI on
-	// clusters without GPUs).
+	// clusters without GPUs). For a distributed job distributed.gpusPerNode sets the
+	// per-pod count; without it each pod gets 1 GPU when gpus is above 0.
 	GPUs int32 `json:"gpus"`
 
 	// Preferred GPU type (H100, A100, L40, V100, T4, any)
@@ -132,7 +133,8 @@ type DistributedConfig struct {
 	// Number of nodes
 	Nodes int32 `json:"nodes,omitempty"`
 
-	// GPUs per node
+	// GPUs per node (one pod per node). When unset, each pod gets 1 GPU if spec.gpus is
+	// above 0 and none if it is 0; spec.gpus is not used as the per-node count.
 	GpusPerNode int32 `json:"gpusPerNode,omitempty"`
 
 	// Backend (nccl, gloo, mpi)

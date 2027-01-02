@@ -5,6 +5,11 @@ and the project aims to follow [Semantic Versioning](https://semver.org/) once i
 
 ## [Unreleased]
 
+### Fixed
+- A distributed job with `gpus` set and no `distributed.gpusPerNode` runs 1 GPU per pod, but placement, elastic
+  capacity estimates and preflight counted `gpus` per node. Automatic elastic resize reported `CapacityUnknown`, and
+  placement could demand more free GPUs per node than the pods request. All of them now count 1.
+
 ### Changed
 - `auth.apiKey` now defaults to empty: a random key is generated on the first install and the installed key is kept
   on upgrades, by the chart and by `install.sh`, `install-k3s-gpu.sh` and `deploy-remote.sh`. Existing installs keep

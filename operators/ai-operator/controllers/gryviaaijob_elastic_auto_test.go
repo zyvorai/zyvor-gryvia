@@ -165,3 +165,31 @@ func TestAutoResizeGrowsOnlyAfterCheckpoint(t *testing.T) {
 		t.Fatalf("auto grow did not apply: %+v", got.Spec)
 	}
 }
+
+// A distributed job with spec.gpus but no gpusPerNode gets one GPU per pod, and the
+// capacity estimate must count that pod shape, not spec.gpus (it was CapacityUnknown).
+func TestAutoResizeEstimateWithoutGpusPerNode(t *testing.T) {
+	ctx := context.Background()
+	j := elasticJob(1, 3)
+	j.Namespace, j.UID = "default", "gryvia-owner"
+	j.Spec.GPUs = 8
+	j.Annotations = map[string]string{AnnotationElasticAutoscale: "true"}
+	j.Status.Checkpoint = &gryviav1.AIJobCheckpoint{StatusConfigMap: checkpointStatusName(j)}
+	r, _ := newAIJobReconciler(j, gpuNode("a"), gpuNode("b"), gpuNode("c"))
+	r.CheckpointGuard = true
+	bj, err := r.buildJob(j)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bj.UID = "batch-owner"
+	owner := true
+	bj.OwnerReferences = []metav1.OwnerReference{{UID: j.UID, Controller: &owner}}
+	bj.Status.Ready = new(int32)
+	*bj.Status.Ready = 2
+
+	n, ok := r.resizeTarget(ctx, j, bj, 2)
+	_, reason, message := condition(j, ConditionElasticAutoscale)
+	if !ok || n != 3 || reason != "CapacityEstimated" {
+		t.Fatalf("target=%d ok=%v reason=%s message=%q, want 3 CapacityEstimated", n, ok, reason, message)
+	}
+}

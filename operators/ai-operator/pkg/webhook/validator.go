@@ -211,10 +211,7 @@ func (v *GryviaAIJobValidator) clusterWarnings(ctx context.Context, job *gryviav
 	}
 	var warnings []string
 
-	gpusPerNode := job.Spec.GPUs
-	if job.Spec.Distributed != nil && job.Spec.Distributed.Enabled && job.Spec.Distributed.GpusPerNode > 0 {
-		gpusPerNode = job.Spec.Distributed.GpusPerNode
-	}
+	gpusPerNode := job.Spec.GPUsPerPod()
 	maxNodeGPUs := int32(0)
 	types := map[string]bool{}
 	for _, node := range nodes.Items {
