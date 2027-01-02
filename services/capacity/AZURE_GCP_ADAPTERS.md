@@ -122,7 +122,8 @@ the provider's immutable VM/instance UID and configured shape. No second
 create is sent after an uncertain response, even if a GET is empty.
 An expired command that was never attempted is atomically closed.
 
-A running VM alone is not capacity. The trusted probe receives cloud
+A running VM alone is not capacity. The optional shipped
+[native Kubernetes inventory probe](GPU_PROBE.md) implements the contract. The trusted probe receives cloud
 resource name, UID, scope, expected cluster, pool and probe_action
 (inventory or drain). It must provide the existing independently attested
 ready/drained response contract, including fresh exact GPU inventory,

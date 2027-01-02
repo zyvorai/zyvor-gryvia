@@ -67,6 +67,14 @@ class FederatedCapacity:
                 FOREIGN KEY(cluster,pool) REFERENCES federation_pool(cluster,pool))''')
             c.execute('''CREATE UNIQUE INDEX IF NOT EXISTS federation_active_quarantine
                 ON federation_quarantine(cluster,pool) WHERE cleared IS NULL''')
+            c.execute('''CREATE TABLE IF NOT EXISTS workload_node(
+                cluster TEXT NOT NULL,pool TEXT NOT NULL,node TEXT NOT NULL,
+                PRIMARY KEY(cluster,pool),UNIQUE(cluster,node),
+                FOREIGN KEY(cluster,pool) REFERENCES federation_pool(cluster,pool))''')
+            c.execute('''CREATE TABLE IF NOT EXISTS workload_node_identity(
+                cluster TEXT NOT NULL,pool TEXT NOT NULL,node_uid TEXT NOT NULL,provider_id TEXT NOT NULL,
+                PRIMARY KEY(cluster,pool),UNIQUE(cluster,node_uid),UNIQUE(cluster,provider_id),
+                FOREIGN KEY(cluster,pool) REFERENCES workload_node(cluster,pool))''')
             c.execute('CREATE INDEX IF NOT EXISTS federation_pool_window ON federation_hold(cluster,pool,state,start,end)')
             c.execute('CREATE INDEX IF NOT EXISTS federation_tenant_window ON federation_hold(tenant,state,start,end)')
 

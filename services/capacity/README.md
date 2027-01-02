@@ -116,3 +116,5 @@ clearance guards and a local verified-archive recovery placement workflow.
 It atomically replaces a reservation only after verified checkpoint evidence
 and independently confirmed source termination/fencing; trainer restart
 and storage mounting remain operator-controlled.
+
+The provider adapters can use the optional [native Kubernetes GPU inventory and drain probe](GPU_PROBE.md).

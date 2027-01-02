@@ -100,6 +100,13 @@ class WorkloadBinding:
             name='gryvia-'+digest([tenant,hold,h['cluster']])[:48]
             job=render_job(namespace,name,image,node,p['resource'],h['count'],command,
                            timeout=min(86400,h['end']-now))
+            identity=c.execute('SELECT * FROM workload_node_identity WHERE cluster=? AND pool=?',
+                               (h['cluster'],h['pool'])).fetchone()
+            if identity:
+                # This toleration is scoped to the reservation's tenant;
+                # admission policy must prevent arbitrary workloads using it.
+                job['spec']['template']['spec']['tolerations']=[
+                    {'key':'gryvia.io/dedicated','operator':'Equal','value':tenant,'effect':'NoSchedule'}]
             annotations={'gryvia.io/binding':fingerprint,'gryvia.io/reservation-end':str(h['end'])}
             job['metadata']['annotations']=annotations
             job['spec']['template']['metadata']['annotations']=dict(annotations)

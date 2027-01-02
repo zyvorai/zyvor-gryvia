@@ -59,14 +59,14 @@ class KubeClient:
             raise KubeError('invalid resource')
         return path+('/'+quote(name,safe='') if name is not None else '')
 
-    def _request(self,method,path,body=None,not_found=False):
+    def _request(self,method,path,body=None,not_found=False,content_type='application/json'):
         try:
             token=self.token_file.read_text().strip()
             if not token or any(c.isspace() for c in token):
                 raise KubeError('invalid token file')
             data=json.dumps(body).encode() if body is not None else None
             req=Request(self.server+path,data=data,method=method,
-                        headers={'Authorization':'Bearer '+token,'Content-Type':'application/json',
+                        headers={'Authorization':'Bearer '+token,'Content-Type':content_type,
                                  'Accept':'application/json'})
             with self.opener.open(req,timeout=self.timeout) as response:
                 raw=response.read(4*1024*1024+1)
@@ -82,6 +82,12 @@ class KubeClient:
             raise KubeError('Kubernetes HTTP '+str(exc.code)) from None
         except (OSError,URLError,ValueError,UnicodeError) as exc:
             raise KubeError('Kubernetes request failed') from None
+
+    def get_node(self,name):
+        from runtime import NODE
+        if not isinstance(name,str) or not NODE.fullmatch(name):
+            raise KubeError('invalid node name')
+        return self._request('GET','/api/v1/nodes/'+quote(name,safe=''),not_found=True)
 
     def get(self,namespace,name):
         return self._request('GET',self._path(namespace,'jobs',name),not_found=True)
@@ -149,6 +155,9 @@ def verify_job(job,manifest,expected_uid=None):
                 or pod.get('hostNetwork') or pod.get('hostPID') or pod.get('hostIPC')
                 or pod.get('nodeName') or pod.get('serviceAccountName','default')!='default'):
             raise KubeError('unexpected Pod privileges or placement')
+        for tolerance in want.get('tolerations',[]):
+            if tolerance not in pod.get('tolerations',[]):
+                raise KubeError('dedicated tenant toleration missing')
         if len(pod['containers'])!=1:
             raise KubeError('unexpected containers')
         actual,expected=pod['containers'][0],want['containers'][0]
@@ -202,6 +211,23 @@ class Executor:
             c.execute('UPDATE workload_execution SET outcome=?,updated=? WHERE tenant=? AND hold=?',
                       (value,self.clock(),row['tenant'],row['hold']))
 
+    def _check_node(self,row,client):
+        with self.store.tx() as c:
+            mapping=c.execute('''SELECT n.node,i.node_uid,i.provider_id FROM federation_hold h
+                JOIN workload_node n ON n.cluster=h.cluster AND n.pool=h.pool
+                JOIN workload_node_identity i ON i.cluster=n.cluster AND i.pool=n.pool
+                WHERE h.tenant=? AND h.id=?''',(row['tenant'],row['hold'])).fetchone()
+        if mapping:
+            node=client.get_node(mapping['node'])
+            if (not node or node.get('metadata',{}).get('uid')!=mapping['node_uid']
+                    or node.get('spec',{}).get('providerID')!=mapping['provider_id']
+                    or node.get('spec',{}).get('unschedulable')
+                    or node.get('metadata',{}).get('deletionTimestamp')
+                    or not any(c.get('type')=='Ready' and c.get('status')=='True' for c in node.get('status',{}).get('conditions',[]))
+                    or not any(t.get('key')=='gryvia.io/dedicated' and t.get('value')==row['tenant']
+                               and t.get('effect')=='NoSchedule' for t in node.get('spec',{}).get('taints',[]))):
+                raise KubeError('live node identity or scheduling state mismatch')
+
     def _claim(self,row,manifest):
         with self.store.tx() as c:
             # Recheck active reservation and fencing immediately before the
@@ -237,6 +263,7 @@ class Executor:
                 return 'identity-conflict'
             prepared=self.binding.prepare(tenant,hold,image=row['image'],command=json.loads(row['command']),now=self.clock())
             manifest=prepared['manifest']
+            self._check_node(row,client)
             if not self._claim(row,manifest):
                 return 'claim-skipped'
             # Never issue a second POST after an ambiguous result or crash.
