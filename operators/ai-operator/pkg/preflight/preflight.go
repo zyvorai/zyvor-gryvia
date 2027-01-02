@@ -115,12 +115,9 @@ func FromJob(job *gryviav1.GryviaAIJob) (in Input, requested bool, errs []string
 	if in.GPUType == "any" {
 		in.GPUType = ""
 	}
-	in.Nodes, in.GPUsPerNode = 1, job.Spec.GPUs
+	in.Nodes, in.GPUsPerNode = 1, job.Spec.GPUsPerPod()
 	if d := job.Spec.Distributed; d != nil && d.Enabled {
 		in.Nodes = d.Nodes
-		if d.GpusPerNode > 0 {
-			in.GPUsPerNode = d.GpusPerNode
-		}
 	}
 	in.RequireRDMA = job.Spec.Network == "rdma"
 	in.WeightBits, in.TensorParallel = 16, 1

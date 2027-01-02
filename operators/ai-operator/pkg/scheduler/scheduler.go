@@ -34,13 +34,10 @@ func FindOptimalNodesHeld(ctx context.Context, k8sClient client.Client, job *gry
 	return p.Nodes, err
 }
 
-// GPUsPerPlacedNode is how many GPUs the placement looks for on each node it picks: GpusPerNode for a
-// distributed job that sets it, otherwise spec.gpus.
+// GPUsPerPlacedNode is how many GPUs the placement looks for on each node it picks: what one pod of
+// the job asks for, as each node is picked for one pod.
 func GPUsPerPlacedNode(job *gryviav1.GryviaAIJob) int32 {
-	if job.Spec.Distributed != nil && job.Spec.Distributed.Enabled && job.Spec.Distributed.GpusPerNode > 0 {
-		return job.Spec.Distributed.GpusPerNode
-	}
-	return job.Spec.GPUs
+	return job.Spec.GPUsPerPod()
 }
 
 // FindOptimalNodesFabric is FindOptimalNodes with fabric-aware ranking: fresh

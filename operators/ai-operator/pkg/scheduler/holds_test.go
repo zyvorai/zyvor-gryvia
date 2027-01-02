@@ -159,8 +159,8 @@ func TestGPUsPerPlacedNodeMatchesThePlacement(t *testing.T) {
 		t.Errorf("single-node job: %d, want spec.gpus (4)", got)
 	}
 	noPer := &gryviav1.GryviaAIJob{Spec: gryviav1.GryviaAIJobSpec{GPUs: 2, Distributed: &gryviav1.DistributedConfig{Enabled: true, Nodes: 2}}}
-	if got := GPUsPerPlacedNode(noPer); got != 2 {
-		t.Errorf("distributed without GpusPerNode: %d, want spec.gpus (2), as findOptimalNodes always did", got)
+	if got := GPUsPerPlacedNode(noPer); got != 1 {
+		t.Errorf("distributed without GpusPerNode: %d, want 1, what each pod requests", got)
 	}
 }
 

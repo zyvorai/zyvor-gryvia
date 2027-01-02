@@ -1179,19 +1179,7 @@ func (r *GryviaAIJobReconciler) getReplicaCount(job *gryviav1.GryviaAIJob) int32
 }
 
 func (r *GryviaAIJobReconciler) getGPUsPerPod(job *gryviav1.GryviaAIJob) int32 {
-	if job.Spec.Distributed != nil && job.Spec.Distributed.Enabled {
-		if job.Spec.Distributed.GpusPerNode > 0 {
-			return job.Spec.Distributed.GpusPerNode
-		}
-		if job.Spec.GPUs == 0 {
-			return 0 // CPU-only
-		}
-		return 1
-	}
-	if job.Spec.GPUs < 0 {
-		return 1
-	}
-	return job.Spec.GPUs // 0 = CPU-only
+	return job.Spec.GPUsPerPod()
 }
 
 func (r *GryviaAIJobReconciler) updateCondition(job *gryviav1.GryviaAIJob, condType string, status metav1.ConditionStatus, reason, message string) {
