@@ -154,7 +154,9 @@ Scan routes only matched ready pools, checks their registered cloud identity,
 and refreshes independently verified inventory. Explicit unready state
 fences the pool through the existing drain workflow. Missing or ambiguous
 resources are not refreshed; stale inventory blocks new admissions.
-Provider interruption event subscriptions are not included for Azure/GCP.
+The optional [host interruption worker](CLOUD_INTERRUPTION.md) provides
+Azure/GCP metadata polling and durable event intake. Managed event subscriptions
+and authenticated telemetry delivery remain operator integrations.
 
 ## References and validation
 

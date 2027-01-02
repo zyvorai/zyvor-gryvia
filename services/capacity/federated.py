@@ -138,7 +138,7 @@ class FederatedCapacity:
         result['charge_microcurrency'] = result['rate'] * result['count'] * (result['end']-result['start'])
         return result
 
-    def _plan(self, c, tenant, req, now, max_age):
+    def _plan(self, c, tenant, req, now, max_age, *, hypothetical_release=None):
         q = c.execute('SELECT * FROM federation_policy WHERE tenant=?',(tenant,)).fetchone()
         if not q:
             raise ValueError('unknown federation tenant')
@@ -149,7 +149,8 @@ class FederatedCapacity:
         if req['regions']:
             regions &= set(req['regions'])
         held = c.execute("""SELECT count,start,end FROM federation_hold
-            WHERE tenant=? AND state='held' AND start<? AND end>?""",(tenant,end,start))
+            WHERE tenant=? AND state='held' AND start<? AND end>? AND (? IS NULL OR id<>?)""",
+                         (tenant,end,start,hypothetical_release,hypothetical_release))
         quota_remaining = max(0,q['gpu_limit']-peak(held,start,end))
         if count > quota_remaining:
             return dict(candidates=[], reason='tenant_quota', quota_remaining=quota_remaining)
