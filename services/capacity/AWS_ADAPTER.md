@@ -130,5 +130,5 @@ Unit tests simulate EC2 calls, SDK response shapes, readiness receipts,
 concurrent launch claims, lost responses, scope validation, spot warnings,
 drain, termination and ready-pool refresh. No actual AWS credentials,
 cloud resources, SDK installation, Kubernetes nodes or GPU hardware were
-used. The probe is an external integration, not shipped as an actual
-Kubernetes inventory collector. Azure and GCP adapters remain pending.
+used. The optional native [Kubernetes inventory probe](GPU_PROBE.md) and
+[Azure/GCP adapters](AZURE_GCP_ADAPTERS.md) are now available.

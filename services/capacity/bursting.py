@@ -10,6 +10,7 @@ import json
 from capacity import integer
 from federated import FederatedCapacity, MAX_TIME, label, labels
 from placement import RESOURCE
+from runtime import NODE
 
 
 def canonical(value):
@@ -171,13 +172,30 @@ class Bursting:
                 commands.append(command)
             return commands
 
-    def ready(self,tenant,id,*,instance,cluster,pool,observed,now):
+    def verify_node_identity(self,cluster,pool,receipt):
+        with self.store.tx() as c:
+            mapping=c.execute('SELECT n.node,i.node_uid,i.provider_id FROM workload_node n JOIN workload_node_identity i ON i.cluster=n.cluster AND i.pool=n.pool WHERE n.cluster=? AND n.pool=?',(cluster,pool)).fetchone()
+            identity=tuple(receipt.get(k) for k in ('node','node_uid','provider_id'))
+            if (mapping or any(x is not None for x in identity)) and (not mapping or tuple(mapping)!=identity):
+                raise ValueError('immutable node identity mismatch')
+
+    def ready(self,tenant,id,*,instance,cluster,pool,observed,now,node=None,node_uid=None,provider_id=None):
         instance,cluster,pool=map(label,(instance,cluster,pool))
         integer(now,0,MAX_TIME); integer(observed,max(0,now-30),now)
+        if any(v is not None for v in (node,node_uid,provider_id)):
+            if not isinstance(node,str) or not NODE.fullmatch(node):
+                raise ValueError('invalid trusted node mapping')
+            label(node_uid)
+            if not isinstance(provider_id,str) or not 1<=len(provider_id)<=512 or any(c.isspace() for c in provider_id):
+                raise ValueError('invalid provider identity')
+
         with self.store.tx() as c:
             r=self._row(c,tenant,id)
             if r['state'] != 'pending':
                 if (r['instance'],r['cluster'],r['pool']) == (instance,cluster,pool):
+                    mapping=c.execute('SELECT n.node,i.node_uid,i.provider_id FROM workload_node n JOIN workload_node_identity i ON i.cluster=n.cluster AND i.pool=n.pool WHERE n.cluster=? AND n.pool=?',(cluster,pool)).fetchone()
+                    if (mapping or node is not None) and (not mapping or tuple(mapping)!=(node,node_uid,provider_id)):
+                        raise ValueError('immutable node identity mismatch')
                     return self._result(r)
                 raise ValueError('not pending')
             req=json.loads(r['request'])
@@ -191,6 +209,10 @@ class Bursting:
                     r['count'],o['memory'],o['rate'],observed,1,json.dumps(json.loads(o['datasets'])))
             self.federation._observe(c,record)
             c.execute('INSERT INTO federation_pool_scope VALUES (?,?,?,?)',(cluster,pool,tenant,req['end']))
+            if node is not None:
+                c.execute('INSERT INTO workload_node VALUES (?,?,?)',(cluster,pool,node))
+                c.execute('INSERT INTO workload_node_identity VALUES (?,?,?,?)',(cluster,pool,node_uid,provider_id))
+
             state='ready' if now < req['end'] and cluster not in req['exclude_clusters'] else 'draining'
             if state=='draining':
                 c.execute('INSERT INTO federation_pool_fence VALUES (?,?)',(cluster,pool))

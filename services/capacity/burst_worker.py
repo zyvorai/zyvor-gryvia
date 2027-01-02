@@ -109,7 +109,8 @@ class BurstWorker:
                         or not set(required).issubset(datasets)):
                     raise AdapterError('allocation verification incomplete')
                 b.ready(tenant, ident, instance=response['instance'], cluster=response['cluster'],
-                        pool=response['pool'], observed=response['observed'], now=now)
+                        pool=response['pool'], observed=response['observed'], now=now,
+                        **{k:response[k] for k in ('node','node_uid','provider_id') if k in response})
             elif status == 'allocated-unready':
                 b.allocated_unready(tenant, ident, instance=response['instance'], now=now)
             elif status == 'absent':

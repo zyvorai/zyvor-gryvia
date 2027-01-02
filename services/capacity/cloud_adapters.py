@@ -398,7 +398,8 @@ class CloudAdapter:
         now=self.clock()
         integer(probe['observed'],max(0,now-30),now)
         return {**result,**{k:probe[k] for k in ('status','instance','cluster','pool','observed','datasets','exclusive',
-                                                'provider','region','resource','sku','count','memory')}}
+                                                'provider','region','resource','sku','count','memory')},
+                **{k:probe[k] for k in ('node','node_uid','provider_id') if k in probe}}
 
     def scan(self,bursting):
         """Refresh ready pools without initiating new cloud allocation."""
@@ -429,6 +430,7 @@ class CloudAdapter:
                     result['unknown']+=1
                     continue
                 if receipt['status']=='ready':
+                    bursting.verify_node_identity(cmd['cluster'],cmd['pool'],receipt)
                     bursting.federation.observe(cmd['cluster'],cmd['pool'],cmd['region'],cmd['provider'],
                         cmd['resource'],cmd['sku'],cmd['count'],cmd['memory'],cmd['rate'],
                         receipt['observed'],True,cmd['offer_datasets'],self.clock())

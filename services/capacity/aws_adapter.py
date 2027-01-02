@@ -222,7 +222,8 @@ class EC2Adapter:
             raise AdapterError('probe did not verify inventory')
         return dict(status='ready',instance=self._identity(ident),cluster=self.cluster,
                     pool=self._identity(ident),observed=observed,exclusive=True,datasets=datasets,
-                    **{k:command[k] for k in ('provider','region','resource','sku','count','memory')})
+                    **{k:command[k] for k in ('provider','region','resource','sku','count','memory')},
+                    **{k:receipt[k] for k in ('node','node_uid','provider_id') if k in receipt})
 
     def reconcile(self,command):
         tenant,ident=label(command['tenant']),label(command['id'])
@@ -339,6 +340,7 @@ class EC2Adapter:
                     continue
                 receipt=self._ready(cmd,instance)
                 if receipt['status']=='ready':
+                    bursting.verify_node_identity(cmd['cluster'],cmd['pool'],receipt)
                     bursting.federation.observe(cmd['cluster'],cmd['pool'],cmd['region'],cmd['provider'],
                         cmd['resource'],cmd['sku'],cmd['count'],cmd['memory'],cmd['rate'],
                         receipt['observed'],True,cmd['offer_datasets'],self.clock())
