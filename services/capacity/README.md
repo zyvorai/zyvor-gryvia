@@ -118,3 +118,5 @@ and independently confirmed source termination/fencing; trainer restart
 and storage mounting remain operator-controlled.
 
 The provider adapters can use the optional [native Kubernetes GPU inventory and drain probe](GPU_PROBE.md).
+
+Azure/GCP host interruption detection, event intake and replacement advisories: [Cloud interruption worklist](CLOUD_INTERRUPTION.md).
